@@ -4,8 +4,10 @@ on:
   workflow_dispatch:
   push:
     branches:
+      - '**'
+  pull_request:
+    branches:
       - main
-      - feature/nexa-pulse-mvp
 
 permissions:
   contents: read
@@ -14,6 +16,7 @@ jobs:
   assemble-debug:
     name: Assemble debug APK
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     timeout-minutes: 45
     steps:
       - name: Checkout source
