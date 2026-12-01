@@ -19,6 +19,8 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +54,8 @@ fun WorldsScreen(
     val category by viewModel.category.collectAsStateWithLifecycle()
     val joinedOnly by viewModel.joinedOnly.collectAsStateWithLifecycle()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val invitations by viewModel.invitations.collectAsStateWithLifecycle()
+    val loadingMore by viewModel.loadingMore.collectAsStateWithLifecycle()
 
     val joinLabel = stringResource(R.string.action_join)
     val leaveLabel = stringResource(R.string.action_leave)
@@ -99,6 +103,31 @@ fun WorldsScreen(
                 leadingIcon = Icons.Filled.Public,
                 modifier = Modifier.padding(horizontal = NexaSpacing.lg)
             )
+        }
+
+        if (invitations.isNotEmpty()) {
+            item(key = "world-invitations") {
+                NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
+                    Text("دعوات الانضمام إلى العوالم", style = MaterialTheme.typography.titleMedium)
+                    invitations.forEach { invitation ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(invitation.worldName.ifBlank { "دعوة إلى عالم" },
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
+                            TextButton(onClick = {
+                                viewModel.answerInvitation(invitation.id, true)
+                            }) { Text("قبول") }
+                            TextButton(onClick = {
+                                viewModel.answerInvitation(invitation.id, false)
+                            }) { Text("رفض") }
+                        }
+                    }
+                }
+            }
         }
 
         item {
@@ -196,6 +225,17 @@ fun WorldsScreen(
                 onOpen = onOpenCommunity,
                 onToggleJoin = viewModel::toggleMembership
             )
+            if (!joinedOnly && search.isBlank()) item(key = "world-load-more") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.lg),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    TextButton(onClick = viewModel::loadMore, enabled = !loadingMore) {
+                        if (loadingMore) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        else Text("استعراض المزيد من العوالم")
+                    }
+                }
+            }
         }
     }
 }
