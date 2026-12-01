@@ -5,6 +5,7 @@ import com.nexa.social.domain.model.Group
 import com.nexa.social.domain.model.GroupComment
 import com.nexa.social.domain.model.GroupInvite
 import com.nexa.social.domain.model.GroupMember
+import com.nexa.social.domain.model.GroupModerationEntry
 import com.nexa.social.domain.model.GroupPost
 import com.nexa.social.domain.model.GroupPostReport
 import com.nexa.social.domain.model.GroupSearchResult
@@ -90,6 +91,8 @@ interface GroupRepository {
         Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
     suspend fun submitGroupPostReport(groupId: String, postId: String, postPreview: String, reason: String, note: String): Resource<Unit>
     suspend fun getGroupPostReports(groupId: String): Resource<List<GroupPostReport>>
+    suspend fun getGroupModerationLog(groupId: String): Resource<List<GroupModerationEntry>> =
+        Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
     suspend fun reviewGroupPostReport(reportId: String): Resource<Unit>
     suspend fun reactToPost(postId: String, kind: ReactionKind?): Resource<Unit>
 
