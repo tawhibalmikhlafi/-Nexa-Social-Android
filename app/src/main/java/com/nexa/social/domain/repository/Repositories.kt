@@ -256,6 +256,7 @@ interface CommunityRepository {
     suspend fun worldMembershipRequests(communityId: String): List<WorldJoinRequest> = emptyList()
     suspend fun reviewWorldRequest(requestId: String, approve: Boolean): Boolean = false
     suspend fun inviteWorldMember(communityId: String, recipientId: String): Boolean = false
+    suspend fun inviteWorldMemberByUsername(communityId: String, username: String): Boolean = false
     suspend fun worldInvitations(): List<WorldInvitation> = emptyList()
     suspend fun respondWorldInvitation(invitationId: String, accept: Boolean): Boolean = false
     suspend fun setWorldMemberRole(communityId: String, memberId: String, role: CommunityRole): Boolean = false
