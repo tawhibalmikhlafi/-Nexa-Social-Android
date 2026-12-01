@@ -34,7 +34,7 @@ jobs:
           } > local.properties
           chmod 600 local.properties
 
-      # Revalidate credentials after repository secret updates.
+      # Revalidate credentials after the latest repository secret updates.
       - name: Verify Supabase endpoint and authentication API
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
