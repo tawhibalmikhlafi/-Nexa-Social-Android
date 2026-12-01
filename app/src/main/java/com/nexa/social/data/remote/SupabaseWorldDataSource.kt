@@ -8,6 +8,7 @@ import com.nexa.social.core.common.Ids
 import com.nexa.social.core.supabase.string
 import com.nexa.social.domain.model.Community
 import com.nexa.social.domain.model.CommunityCategory
+import com.nexa.social.domain.model.isNewWorld
 import com.nexa.social.domain.model.WorldPrivacy
 import com.nexa.social.domain.model.CommunityPost
 import com.nexa.social.domain.model.CommunityMember
@@ -723,8 +724,9 @@ class SupabaseWorldDataSource(
             category = category,
             sampleMemberCount = 1,
             isJoinedLocally = owner == userId,
-            isNew = runCatching { Instant.parse(row.string("created_at"))
-                .isAfter(Instant.now().minusSeconds(7L * 24 * 3600)) }.getOrDefault(false),
+            isNew = isNewWorld(runCatching {
+                Instant.parse(row.string("created_at")).toEpochMilli()
+            }.getOrDefault(0L)),
             channels = emptyList(),
             rules = rules,
             events = emptyList(),
