@@ -432,6 +432,14 @@ class CommunityRepositoryImpl(
     override suspend fun dismissWorldReport(reportId: String): Boolean =
         remoteWorlds?.dismissReport(reportId) == true
 
+    override suspend fun setWorldEventAttendance(
+        communityId: String, eventId: String, attending: Boolean
+    ): Boolean {
+        val ok = remoteWorlds?.setEventAttendance(eventId, attending) == true
+        if (ok) refreshCommunityMembers(communityId)
+        return ok
+    }
+
     override suspend fun createWorldEvent(communityId: String, title: String, location: String, startsAt: Long): Boolean {
         val ok = remoteWorlds?.createEvent(communityId, title, location, startsAt) == true
         if (ok) refreshCommunityMembers(communityId)
