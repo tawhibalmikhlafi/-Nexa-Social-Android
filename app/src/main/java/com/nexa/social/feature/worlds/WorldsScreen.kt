@@ -38,6 +38,7 @@ import com.nexa.social.domain.model.CommunityCategory
 import com.nexa.social.ui.components.CommunityCard
 import com.nexa.social.ui.components.NexaCard
 import com.nexa.social.ui.components.NexaEmptyState
+import com.nexa.social.ui.components.NexaPrimaryButton
 import com.nexa.social.ui.components.NexaTextField
 import com.nexa.social.ui.components.NexaWordmark
 import com.nexa.social.ui.components.SectionHeader
@@ -187,9 +188,28 @@ fun WorldsScreen(
             item {
                 NexaEmptyState(
                     icon = Icons.Filled.SearchOff,
-                    title = stringResource(R.string.state_no_results),
-                    body = stringResource(R.string.worlds_search_hint)
+                    title = if (search.isBlank() && !joinedOnly) "ابدأ عالمك الأول"
+                        else stringResource(R.string.state_no_results),
+                    body = if (search.isBlank() && !joinedOnly)
+                        "أنشئ مجتمعًا جديدًا واجمع المهتمين بالأفكار التي تحبها."
+                    else stringResource(R.string.worlds_search_hint)
                 )
+            }
+            if (search.isBlank() && !joinedOnly) {
+                item {
+                    NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
+                        Text("مساحة خاصة بأفكارك ومجتمعك",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleMedium)
+                        Text("أضف اسمًا وغلافًا، وحدد خصوصيتك، وشارك أول منشور بعد الإنشاء.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium)
+                        NexaPrimaryButton(
+                            text = "إنشاء عالم جديد",
+                            onClick = onCreateWorld
+                        )
+                    }
+                }
             }
         } else {
             worldSection(
