@@ -121,6 +121,7 @@ data class GroupComment(
     val createdAt: Long,
     val editedAt: Long?,
     val isAuthor: Boolean = false,
+    val pendingSync: Boolean = false,
 )
 
 data class GroupInvite(
