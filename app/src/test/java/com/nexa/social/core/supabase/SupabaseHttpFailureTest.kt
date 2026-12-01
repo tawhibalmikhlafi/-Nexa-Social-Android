@@ -38,8 +38,8 @@ class SupabaseHttpFailureTest {
     }
 
     @Test
-    fun `maps server errors to network`() {
-        assertEquals(FailureReason.NETWORK, reason(503, "upstream unavailable"))
+    fun `maps server errors to generic rather than device network outage`() {
+        assertEquals(FailureReason.GENERIC, reason(503, "upstream unavailable"))
     }
 
     @Test
