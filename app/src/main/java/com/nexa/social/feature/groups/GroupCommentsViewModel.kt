@@ -19,6 +19,8 @@ data class GroupCommentsUiState(
     val isLoading: Boolean = true,
     val comments: List<GroupComment> = emptyList(),
     val isSaving: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val hasMore: Boolean = true,
     val canManage: Boolean = false,
     val error: String? = null,
 )
@@ -48,14 +50,38 @@ class GroupCommentsViewModel(
 
     fun load() = viewModelScope.launch {
         _state.update { it.copy(isLoading = true, error = null) }
-        when (val result = repo.getPostComments(postId)) {
+        when (val result = repo.getPostCommentsPage(postId, null, COMMENTS_PAGE_SIZE)) {
             is Resource.Success -> _state.update {
-                it.copy(comments = result.data, isLoading = false)
+                it.copy(
+                    comments = result.data.distinctBy { comment -> comment.id },
+                    isLoading = false,
+                    hasMore = result.data.count { comment -> !comment.pendingSync } == COMMENTS_PAGE_SIZE,
+                )
             }
             is Resource.Failure -> _state.update {
                 it.copy(isLoading = false, error = "load_failed")
             }
             Resource.Loading -> Unit
+        }
+    }
+
+    fun loadMore() {
+        val current = _state.value
+        if (current.isLoading || current.isLoadingMore || !current.hasMore) return
+        val cursor = current.comments.lastOrNull { !it.pendingSync } ?: return
+        _state.update { it.copy(isLoadingMore = true) }
+        viewModelScope.launch {
+            when (val result = repo.getPostCommentsPage(postId, cursor, COMMENTS_PAGE_SIZE)) {
+                is Resource.Success -> _state.update {
+                    it.copy(
+                        comments = (it.comments + result.data).distinctBy { comment -> comment.id },
+                        isLoadingMore = false,
+                        hasMore = result.data.count { comment -> !comment.pendingSync } == COMMENTS_PAGE_SIZE,
+                    )
+                }
+                is Resource.Failure -> _state.update { it.copy(isLoadingMore = false, error = "load_more_failed") }
+                Resource.Loading -> _state.update { it.copy(isLoadingMore = false) }
+            }
         }
     }
 
@@ -92,6 +118,8 @@ class GroupCommentsViewModel(
     }
 
     companion object {
+        private const val COMMENTS_PAGE_SIZE = 50
+
         fun factory(groupId: String, postId: String): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 GroupCommentsViewModel(
