@@ -9,6 +9,7 @@ import com.nexa.social.core.common.Resource
 import com.nexa.social.core.ui.nexaApplication
 import com.nexa.social.domain.model.Group
 import com.nexa.social.domain.model.GroupMember
+import com.nexa.social.domain.model.GroupModerationEvent
 import com.nexa.social.domain.model.GroupDraft
 import com.nexa.social.domain.model.GroupPost
 import com.nexa.social.domain.model.GroupPostReport
@@ -31,6 +32,9 @@ data class GroupDetailUiState(
     val stats: GroupStats? = null,
     val groupPostReports: List<GroupPostReport> = emptyList(),
     val isLoadingReports: Boolean = false,
+    val moderationEvents: List<GroupModerationEvent> = emptyList(),
+    val isLoadingModeration: Boolean = false,
+    val moderationError: Boolean = false,
     val isSaving: Boolean = false,
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = true,
@@ -257,6 +261,17 @@ class GroupDetailViewModel(
             is Resource.Success -> _state.update { it.copy(successMessage = "report_sent") }
             is Resource.Failure -> _state.update { it.copy(error = "report_failed") }
             Resource.Loading -> Unit
+        }
+    }
+
+    fun loadModerationLog() = viewModelScope.launch {
+        if (_state.value.group?.canManage != true) return@launch
+        _state.update { it.copy(isLoadingModeration = true, moderationError = false) }
+        when (val result = repo.getModerationLog(groupId)) {
+            is Resource.Success -> _state.update {
+                it.copy(moderationEvents = result.data, isLoadingModeration = false)
+            }
+            else -> _state.update { it.copy(isLoadingModeration = false, moderationError = true) }
         }
     }
 
