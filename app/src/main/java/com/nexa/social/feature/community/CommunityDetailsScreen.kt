@@ -189,7 +189,7 @@ fun CommunityDetailsScreen(
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        text = { Text(stringResource(R.string.community_tab_channels)) }
+                        text = { Text("المساحات") }
                     )
                     Tab(
                         selected = selectedTab == 2,
@@ -267,33 +267,34 @@ fun CommunityDetailsScreen(
                             onClick = { onOpenSpaces(current.id) },
                             modifier = Modifier.padding(horizontal = NexaSpacing.lg)
                         ) {
-                            Text("المساحات المشتركة", style = MaterialTheme.typography.titleMedium)
-                            Text("افتح مساحات العالم وموارده وتحدياته",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    if (current.channels.isEmpty()) {
-                        item {
-                            NexaEmptyState(
-                                icon = Icons.Filled.Tag,
-                                title = stringResource(R.string.community_channels_empty),
-                                body = stringResource(R.string.community_tab_channels)
-                            )
-                        }
-                    } else {
-                        items(current.channels, key = { it.id }) { channel ->
-                            NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.Tag, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Column(modifier = Modifier.padding(start = NexaSpacing.sm)) {
-                                        Text(text = channel.name, style = MaterialTheme.typography.titleMedium)
-                                        Text(
-                                            text = channel.topic,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.MenuBook,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                                Column {
+                                    Text(
+                                        "مساحات العالم المشتركة",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                                    )
+                                    Text(
+                                        "افتح المساحات والموارد والتحديات التي يتشاركها الأعضاء",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        "استعراض المساحات",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                                    )
                                 }
                             }
                         }
