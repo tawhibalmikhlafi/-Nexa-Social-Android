@@ -27,6 +27,8 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.concurrent.ConcurrentHashMap
 
+data class DeletedClipMedia(val videoPath: String, val coverPath: String?)
+
 /** Supabase-backed short video feed. The device cache remains the offline read source. */
 class SupabaseClipDataSource(
     private val config: SupabaseConfig,
@@ -37,17 +39,46 @@ class SupabaseClipDataSource(
 ) {
     private val signedUrlCache = ConcurrentHashMap<String, Pair<Long, String>>()
     private val refreshSignal = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val pageSize = ClipFeedPaging.PAGE_SIZE
+    @Volatile private var requestedPages = 1
+    @Volatile private var lastFetchedCount = 0
     private val restUrl get() = config.restUrl
 
     fun notifyChanged() { refreshSignal.tryEmit(Unit) }
+
+    /** Fetch subsequent feed batches only when the user approaches the last loaded row. */
+    fun requestNextPage() {
+        if (lastFetchedCount >= requestedPages * pageSize && requestedPages < 20) {
+            requestedPages += 1
+            notifyChanged()
+        }
+    }
 
     fun observeClips(): Flow<List<Clip>> = flow {
         while (currentCoroutineContext().isActive) {
             val uid = currentUid()
             val token = accessToken()
             if (token != null) {
-                val rows = fetchRows("clips?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)&order=created_at.desc&limit=100", token)
+                val fetched = mutableListOf<JsonObject>()
+                var cursor: ClipFeedCursor? = null
+                var failed = false
+                for (index in 0 until requestedPages) {
+                    val page = fetchRows(ClipFeedPaging.query(cursor), token)
+                    if (page == null) {
+                        failed = true
+                        break
+                    }
+                    fetched.addAll(page)
+                    if (page.size < pageSize) break
+                    val last = page.last()
+                    val created = last.string("created_at")
+                    val id = last.string("id")
+                    if (created.isNullOrBlank() || id.isNullOrBlank()) break
+                    cursor = ClipFeedCursor(created, id)
+                }
+                val rows = if (failed) null else fetched
                 if (rows != null) {
+                    lastFetchedCount = rows.size
                     val likes = fetchRows("clip_likes?select=clip_id&user_id=eq.${encode(uid.orEmpty())}", token)
                         ?.mapNotNull { it.string("clip_id") }?.toSet().orEmpty()
                     val saves = fetchRows("clip_saves?select=clip_id&user_id=eq.${encode(uid.orEmpty())}", token)
@@ -69,8 +100,31 @@ class SupabaseClipDataSource(
                     })
                 }
             }
-            withTimeoutOrNull(8_000L) { refreshSignal.first() }
+            withTimeoutOrNull(30_000L) { refreshSignal.first() }
         }
+    }
+
+    /** Resolves a shared reel even if it is older than the loaded feed pages. */
+    suspend fun fetchClipById(id: String): Clip? {
+        val token = accessToken() ?: return null
+        val uid = currentUid()
+        val row = fetchRows(
+            "clips?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)&id=eq.${encode(id)}&limit=1",
+            token
+        )?.firstOrNull() ?: return null
+        val likes = fetchRows(
+            "clip_likes?select=clip_id&clip_id=eq.${encode(id)}&user_id=eq.${encode(uid.orEmpty())}",
+            token
+        )?.mapNotNull { it.string("clip_id") }?.toSet().orEmpty()
+        val saves = fetchRows(
+            "clip_saves?select=clip_id&clip_id=eq.${encode(id)}&user_id=eq.${encode(uid.orEmpty())}",
+            token
+        )?.mapNotNull { it.string("clip_id") }?.toSet().orEmpty()
+        val clip = parseClip(row, likes, saves, uid) ?: return null
+        return clip.copy(
+            videoUri = resolveStoredUrl(MediaBucket.CLIPS, row.string("video_path") ?: clip.videoUri, uid),
+            coverUrl = resolveStoredUrl(MediaBucket.CLIP_COVERS, row.string("cover_url") ?: clip.coverUrl, uid)
+        )
     }
 
     suspend fun createClip(author: UserSummary, videoPath: String, videoUrl: String, caption: String, clipId: String = Ids.newId(), coverUrl: String? = null): Clip? {
@@ -128,10 +182,15 @@ class SupabaseClipDataSource(
         val path = "clip_comments?select=*,author:profiles!author_id(id,display_name,username,avatar_url)&clip_id=eq." + encode(clipId) + "&is_deleted=eq.false&order=created_at.asc"
         val rows = fetchRows(path, token) ?: return null
         return rows.mapNotNull { row ->
-            val author = row.getAsJsonObject("author") ?: return@mapNotNull null
-            val authorId = author.string("id") ?: return@mapNotNull null
-            val username = author.string("username") ?: "user"
-            ClipComment(row.string("id") ?: return@mapNotNull null, clipId, authorId, author.string("display_name") ?: username, author.string("avatar_url"), row.string("content").orEmpty(), parseMillis(row.string("created_at")), authorId == uid)
+            val commentId = row.string("id") ?: return@mapNotNull null
+            val authorId = row.string("author_id") ?: return@mapNotNull null
+            // Never discard a real DB comment just because its author profile is unavailable.
+            val author = row.get("author")?.takeIf { it.isJsonObject }?.asJsonObject
+            val name = author?.string("display_name")?.takeIf { it.isNotBlank() }
+                ?: author?.string("username")?.takeIf { it.isNotBlank() }
+                ?: authorId.take(8)
+            ClipComment(commentId, clipId, authorId, name, author?.string("avatar_url"),
+                row.string("content").orEmpty(), parseMillis(row.string("created_at")), authorId == uid)
         }
     }
     suspend fun addComment(clipId: String, content: String, commentId: String = Ids.newId()): ClipComment? {
@@ -214,18 +273,24 @@ class SupabaseClipDataSource(
         if (response.successful) notifyChanged()
         return response.successful
     }
-    suspend fun deleteClip(clipId: String): String? {
+    suspend fun deleteClip(clipId: String): DeletedClipMedia? {
         val uid = currentUid() ?: return null
         val token = accessToken() ?: return null
         val rows = fetchRows("clips?select=video_path&id=eq.${encode(clipId)}&author_id=eq.${encode(uid)}", token)
             ?: return null
-        val path = rows.firstOrNull()?.string("video_path") ?: return null
+        val row = rows.firstOrNull() ?: return null
+        val path = row.string("video_path") ?: return null
+        val coverPath = row.string("cover_url")?.let { cover ->
+            if ("/clip-covers/" in cover) {
+                URLDecoder.decode(cover.substringAfter("/clip-covers/").substringBefore("?").replace("+", "%2B"), "UTF-8")
+            } else if (!cover.startsWith("http")) cover else null
+        }
         val response = http.execute(http.authenticatedRequest(
             "$restUrl/clips?id=eq.${encode(clipId)}&author_id=eq.${encode(uid)}", token
         ).delete().build()).getOrNull() ?: return null
         if (!response.successful) return null
         notifyChanged()
-        return path
+        return DeletedClipMedia(path, coverPath)
     }
 
     private suspend fun resolveStoredUrl(bucket: MediaBucket, value: String?, uid: String?): String? {

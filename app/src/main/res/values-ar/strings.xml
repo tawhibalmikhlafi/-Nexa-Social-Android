@@ -1191,4 +1191,9 @@
     <string name="notif_type_group_post_report">بلاغات منشورات المجموعات</string>
     <string name="notif_group_post_report">أبلغ أحد أعضاء المجموعة عن منشور. يرجى مراجعته.</string>
     <string name="verify_unavailable_release">تعذر إكمال التحقق حالياً. يرجى المحاولة لاحقاً أو تسجيل الدخول بعد توفر الخدمة.</string>
+    <string name="worlds_joined_only">عوالم انضممت إليها</string>
+    <string name="worlds_results_count">%1$d عالم</string>
+    <string name="worlds_new_badge">جديد</string>
+    <string name="world_post_save_failed">تعذر نشر المنشور. تحقق من الاتصال وحاول مرة أخرى.</string>
+    <string name="world_owner">مالك العالم</string>
 </resources>

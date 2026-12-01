@@ -3,9 +3,6 @@ package com.nexa.social.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -19,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.lerp
 import com.nexa.social.ui.theme.NexaSpacing
 
 /** Themed surface used for cards across the app. */
@@ -27,35 +25,19 @@ fun NexaCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     padding: Int = 16,
+    emphasized: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val darkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
-    val cardBackground = if (darkSurface) {
-        Brush.linearGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f),
-                MaterialTheme.colorScheme.surface,
-                Color(0xFF24103D).copy(alpha = 0.42f)
-            )
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.surface,
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-            )
-        )
-    }
+    val shape = MaterialTheme.shapes.large
+    val cardColor = if (emphasized) lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceVariant, 0.70f) else MaterialTheme.colorScheme.surface
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(cardBackground, shape)
+            .background(cardColor, shape)
             .border(
                 width = 1.dp,
-                color = if (darkSurface) MaterialTheme.colorScheme.primary.copy(alpha = 0.48f)
-                else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                color = if (emphasized) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant,
                 shape = shape
             )
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
@@ -78,7 +60,7 @@ fun SectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = title, style = MaterialTheme.typography.titleMedium)
+        Text(text = title, style = MaterialTheme.typography.titleLarge)
         if (actionLabel != null && onAction != null) {
             Text(
                 text = actionLabel,
@@ -87,7 +69,7 @@ fun SectionHeader(
                 modifier = Modifier
                     .clip(MaterialTheme.shapes.small)
                     .clickable { onAction() }
-                    .padding(horizontal = NexaSpacing.sm, vertical = NexaSpacing.xs)
+                    .padding(horizontal = NexaSpacing.md, vertical = 14.dp)
             )
         }
     }

@@ -66,6 +66,8 @@ import com.nexa.social.data.remote.SupabasePostDataSource
 import com.nexa.social.data.remote.SupabaseSafetyDataSource
 import com.nexa.social.data.remote.SupabaseStorageDataSource
 import com.nexa.social.data.remote.SupabaseStoryDataSource
+import com.nexa.social.data.remote.SupabaseWorldDataSource
+import com.nexa.social.data.remote.SupabaseWorldRealtime
 import com.nexa.social.data.remote.SupabaseUserDataSource
 import com.nexa.social.data.remote.SupabaseProfileExperienceDataSource
 import com.nexa.social.data.remote.SupabaseOwnerAdminDataSource
@@ -451,7 +453,18 @@ class DefaultAppContainer(context: Context) : AppContainer {
             communityLocal,
             userRepository,
             preferenceStorage.session,
-            achievementRepository
+            achievementRepository,
+            mediaStorage = mediaStorage,
+            realtime = supabaseHttp?.let { http ->
+                SupabaseWorldRealtime(http.config) { supabaseTokens?.currentSession()?.accessToken }
+            },
+            remoteWorlds = supabaseHttp?.let { http ->
+                SupabaseWorldDataSource(
+                    http = http,
+                    token = { supabaseTokens?.currentSession()?.accessToken },
+                    uid = { supabaseTokens?.currentSession()?.userId }
+                )
+            }
         )
     override val storyRepository: StoryRepository =
         StoryRepositoryImpl(
@@ -464,7 +477,16 @@ class DefaultAppContainer(context: Context) : AppContainer {
             remote = remoteStories
         )
     override val spaceRepository: SpaceRepository =
-        SpaceRepositoryImpl(spaceLocal, userRepository, preferenceStorage.session)
+        SpaceRepositoryImpl(
+            spaceLocal, userRepository, preferenceStorage.session,
+            remoteWorlds = supabaseHttp?.let { http ->
+                SupabaseWorldDataSource(
+                    http = http,
+                    token = { supabaseTokens?.currentSession()?.accessToken },
+                    uid = { supabaseTokens?.currentSession()?.userId }
+                )
+            }
+        )
     override val clipRepository: ClipRepository =
         ClipRepositoryImpl(clipLocal, userRepository, preferenceStorage.session, achievementRepository, mediaStorage, remoteClips, appContext)
     override val messageRepository: MessageRepository =

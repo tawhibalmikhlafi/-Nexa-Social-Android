@@ -11,6 +11,7 @@ enum class MediaBucket(val id: String) {
     MESSAGES("message-media"),
     CLIPS("clips-media"),
     CLIP_COVERS("clip-covers"),
+    WORLDS("world-media"),
     PULSE("nexa-pulse"),
     PULSE_VIDEO("nexa-pulse-video")
 }

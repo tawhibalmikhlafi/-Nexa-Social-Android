@@ -12,6 +12,10 @@ import com.nexa.social.core.storage.PreferenceStorage
 import com.nexa.social.domain.model.Clip
 import com.nexa.social.domain.model.ClipComment
 import com.nexa.social.domain.model.SessionState
+import com.nexa.social.domain.model.ReportReason
+import com.nexa.social.domain.model.ReportTargetType
+import com.nexa.social.domain.model.UserSummary
+import com.nexa.social.domain.repository.SafetyRepository
 import com.nexa.social.domain.repository.ClipRepository
 import com.nexa.social.domain.repository.UserRepository
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,17 +24,37 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class ClipsViewModel(
     private val clipRepository: ClipRepository,
     private val preferenceStorage: PreferenceStorage,
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
+    private val safetyRepository: SafetyRepository
 ) : ViewModel() {
 
-    val clips: StateFlow<List<Clip>> = clipRepository.observeClips()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val followingIds: StateFlow<Set<String>> = userRepository.observeFollowingIds()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val uploadProgress: StateFlow<Int> = clipRepository.uploadProgress
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    private val directClip = MutableStateFlow<Clip?>(null)
+    val clips: StateFlow<List<Clip>> = combine(clipRepository.observeClips(), directClip) { feed, linked ->
+        if (linked != null && feed.none { it.id == linked.id }) listOf(linked) + feed else feed
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun ensureClipLoaded(id: String, onResult: (Boolean) -> Unit = {}) = viewModelScope.launch {
+        if (clips.value.any { it.id == id }) {
+            onResult(true)
+            return@launch
+        }
+        val fetched = clipRepository.fetchClipById(id)
+        if (fetched != null) directClip.value = fetched
+        onResult(fetched != null)
+    }
 
     val currentUserId: StateFlow<String?> = preferenceStorage.session
         .map { session -> when (session) { is SessionState.RemoteAccount -> session.userId; is SessionState.LocalAccount -> session.userId; else -> null } }
@@ -77,28 +101,39 @@ class ClipsViewModel(
 
     private val _comments = MutableStateFlow<List<ClipComment>>(emptyList())
     val comments = _comments.asStateFlow()
+    private var commentsClipId: String? = null
     private val _commentsLoading = MutableStateFlow(false)
     val commentsLoading = _commentsLoading.asStateFlow()
     private val _commentError = MutableStateFlow(false)
     val commentError = _commentError.asStateFlow()
 
     fun loadComments(clipId: String) = viewModelScope.launch {
+        if (commentsClipId != clipId) {
+            commentsClipId = clipId
+            _comments.value = emptyList()
+            _commentError.value = false
+        }
         _commentsLoading.value = true
         when (val result = clipRepository.getComments(clipId)) {
-            is Resource.Success -> { _comments.value = result.data; _commentError.value = false }
-            is Resource.Failure -> _commentError.value = true
+            is Resource.Success -> if (commentsClipId == clipId) {
+                _comments.value = result.data
+                _commentError.value = false
+            }
+            is Resource.Failure -> if (commentsClipId == clipId) _commentError.value = true
             Resource.Loading -> Unit
         }
-        _commentsLoading.value = false
+        if (commentsClipId == clipId) _commentsLoading.value = false
     }
 
     fun addComment(clipId: String, content: String, onResult: (Boolean) -> Unit = {}) = viewModelScope.launch {
         _commentError.value = false
         when (val result = clipRepository.addComment(clipId, content)) {
             is Resource.Success -> {
-                _comments.value = _comments.value + result.data
+                _comments.value = (_comments.value + result.data).distinctBy { it.id }
                 _commentError.value = false
                 onResult(true)
+                // Reconcile optimistic UI with the authoritative Supabase comment rows.
+                loadComments(clipId)
             }
             is Resource.Failure -> {
                 _commentError.value = true
@@ -112,6 +147,19 @@ class ClipsViewModel(
         if (clipRepository.deleteComment(commentId)) _comments.update { list -> list.filterNot { it.id == commentId } }
     }
 
+    fun loadMore() = viewModelScope.launch { clipRepository.loadMore() }
+
+    fun reportClip(clipId: String, reason: ReportReason, onResult: (Boolean) -> Unit) =
+        viewModelScope.launch {
+            val result = safetyRepository.submitReport(ReportTargetType.CLIP, clipId, reason, "")
+            onResult(result is Resource.Success)
+        }
+
+    fun blockAuthor(author: UserSummary, onResult: (Boolean) -> Unit) =
+        viewModelScope.launch {
+            onResult(safetyRepository.block(author) is Resource.Success)
+        }
+
     fun recordView(clipId: String) = viewModelScope.launch { clipRepository.recordView(clipId) }
     fun toggleLike(clipId: String) = viewModelScope.launch { clipRepository.toggleLike(clipId) }
 
@@ -123,11 +171,17 @@ class ClipsViewModel(
         onResult(clipRepository.updateCaption(clipId, caption))
     }
 
-    fun addClip(videoUri: String, caption: String, coverUri: String? = null, onResult: (FailureReason?) -> Unit) {
+    /** isUploaded distinguishes confirmed Supabase publishing from a queued offline reel. */
+    fun addClip(
+        videoUri: String, caption: String, coverUri: String? = null,
+        onResult: (reason: FailureReason?, isUploaded: Boolean) -> Unit
+    ) {
         viewModelScope.launch {
             when (val result = clipRepository.addClip(videoUri, caption, coverUri)) {
-                is Resource.Success -> onResult(null)
-                is Resource.Failure -> onResult(result.reason)
+                is Resource.Success -> onResult(
+                    null, !result.data.isLocal && result.data.uploadState == null
+                )
+                is Resource.Failure -> onResult(result.reason, false)
                 Resource.Loading -> Unit
             }
         }
@@ -137,7 +191,7 @@ class ClipsViewModel(
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val container = nexaApplication().container
-                ClipsViewModel(container.clipRepository, container.preferenceStorage, container.userRepository)
+                ClipsViewModel(container.clipRepository, container.preferenceStorage, container.userRepository, container.safetyRepository)
             }
         }
     }

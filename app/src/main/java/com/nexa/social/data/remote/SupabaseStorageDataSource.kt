@@ -601,7 +601,8 @@ class SupabaseStorageDataSource(
         private val PRIVATE_MEDIA_BUCKETS = setOf(
             MediaBucket.STORIES,
             MediaBucket.CLIPS,
-            MediaBucket.CLIP_COVERS
+            MediaBucket.CLIP_COVERS,
+            MediaBucket.GROUPS
         )
         const val MAX_IMAGE_BYTES: Long = 10L * 1024L * 1024L
         private const val MAX_CLIP_BYTES: Long = 500L * 1024L * 1024L

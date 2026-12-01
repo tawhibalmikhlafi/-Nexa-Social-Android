@@ -23,6 +23,8 @@ data class GroupsUiState(
     val isLoading: Boolean = true,
     val myGroups: List<Group> = emptyList(),
     val invites: List<GroupInvite> = emptyList(),
+    val discoverGroups: List<GroupSearchResult> = emptyList(),
+    val isDiscovering: Boolean = false,
     val searchQuery: String = "",
     val searchResults: List<GroupSearchResult> = emptyList(),
     val isSearching: Boolean = false,
@@ -42,6 +44,7 @@ class GroupsViewModel(private val repo: GroupRepository) : ViewModel() {
             }
         }
         refresh()
+        discover()
     }
 
     fun refresh() = viewModelScope.launch {
@@ -55,6 +58,19 @@ class GroupsViewModel(private val repo: GroupRepository) : ViewModel() {
             else -> Unit
         }
         _state.update { it.copy(isLoading = false) }
+    }
+
+    fun discover(category: String? = null) = viewModelScope.launch {
+        _state.update { it.copy(isDiscovering = true) }
+        when (val result = repo.searchGroups("", category)) {
+            is Resource.Success -> _state.update {
+                it.copy(discoverGroups = result.data, isDiscovering = false)
+            }
+            is Resource.Failure -> _state.update {
+                it.copy(isDiscovering = false, error = "discovery_failed")
+            }
+            Resource.Loading -> _state.update { it.copy(isDiscovering = false) }
+        }
     }
 
     fun onSearchQuery(query: String) {

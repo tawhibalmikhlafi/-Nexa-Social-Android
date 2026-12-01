@@ -13,6 +13,8 @@ import com.nexa.social.domain.model.CommunityCategory
 import com.nexa.social.domain.model.WorldPrivacy
 import com.nexa.social.domain.repository.CommunityRepository
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -23,6 +25,21 @@ class CreateWorldViewModel(
 ) : ViewModel() {
 
     val isEditing: Boolean = communityId != null
+
+    private val _isLoading = MutableStateFlow(communityId != null)
+    val isLoading = _isLoading.asStateFlow()
+
+    init {
+        if (communityId != null) {
+            viewModelScope.launch {
+                try {
+                    runCatching { communityRepository.fetchWorld(communityId) }
+                } finally {
+                    _isLoading.value = false
+                }
+            }
+        }
+    }
 
     val existing: StateFlow<Community?> = if (communityId == null) {
         kotlinx.coroutines.flow.flowOf(null).stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -39,26 +56,58 @@ class CreateWorldViewModel(
         category: CommunityCategory,
         privacy: WorldPrivacy,
         rules: List<String>,
-        onResult: (FailureReason?, String?) -> Unit
+        coverUri: String?,
+        removeCover: Boolean,
+        onResult: (FailureReason?, String?, Boolean) -> Unit
     ) {
+        if (WorldFormValidation.nameError(name) != null ||
+            WorldFormValidation.descriptionError(description) != null ||
+            rules.size > WorldFormValidation.MAX_RULES ||
+            rules.any { it.length > WorldFormValidation.RULE_MAX }) {
+            onResult(FailureReason.REQUIRED, null, false)
+            return
+        }
         viewModelScope.launch {
-            if (communityId == null) {
-                when (val result = communityRepository.createCommunity(name, description, category, privacy, rules)) {
-                    is Resource.Success -> onResult(null, result.data.id)
-                    is Resource.Failure -> onResult(result.reason, null)
-                    Resource.Loading -> Unit
+            try {
+                if (communityId == null) {
+                    when (val result = communityRepository.createCommunity(
+                        name.trim(), description.trim(), category, privacy, rules
+                    )) {
+                        is Resource.Success -> {
+                            val coverFailed = privacy != WorldPrivacy.PRIVATE &&
+                                coverUri != null &&
+                                !communityRepository.updateWorldCover(result.data.id, coverUri)
+                            onResult(null, result.data.id, coverFailed)
+                        }
+                        is Resource.Failure -> onResult(result.reason, null, false)
+                        Resource.Loading -> Unit
+                    }
+                } else {
+                    val updated = communityRepository.updateCommunity(
+                        communityId, name.trim(), description.trim(), category, privacy, rules
+                    )
+                    if (updated != null) {
+                        val coverFailed = if (privacy == WorldPrivacy.PRIVATE) false
+                            else when {
+                                coverUri != null ->
+                                    !communityRepository.updateWorldCover(updated.id, coverUri)
+                                removeCover -> !communityRepository.removeWorldCover(updated.id)
+                                else -> false
+                            }
+                        onResult(null, updated.id, coverFailed)
+                    } else onResult(FailureReason.GENERIC, null, false)
                 }
-            } else {
-                val updated = communityRepository.updateCommunity(communityId, name, description, category, privacy)
-                if (updated != null) onResult(null, updated.id) else onResult(FailureReason.GENERIC, null)
+            } catch (_: Exception) {
+                onResult(FailureReason.GENERIC, null, false)
             }
         }
     }
 
-    fun delete(onDone: () -> Unit) {
+    fun delete(onResult: (Boolean) -> Unit) {
         val id = communityId ?: return
         viewModelScope.launch {
-            if (communityRepository.deleteCommunity(id)) onDone()
+            val success = runCatching { communityRepository.deleteCommunity(id) }.getOrDefault(false)
+            onResult(success)
         }
     }
 

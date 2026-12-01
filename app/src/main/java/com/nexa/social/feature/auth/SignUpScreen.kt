@@ -84,7 +84,7 @@ fun SignUpScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = NexaSpacing.xxl, vertical = NexaSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(NexaSpacing.md)
+            verticalArrangement = Arrangement.spacedBy(NexaSpacing.lg)
         ) {
             Text(
                 text = stringResource(R.string.signup_subtitle),

@@ -28,7 +28,7 @@ import java.net.URLEncoder
 import java.time.Instant
 import java.time.OffsetDateTime
 
-private const val POLL_MS = 6_000L
+private const val POLL_MS = 15_000L
 
 class SupabaseMessageDataSource(
     private val config: SupabaseConfig,
@@ -52,7 +52,10 @@ class SupabaseMessageDataSource(
     }
 
     fun observeConversations(uid: String): Flow<List<Conversation>> = flow {
-        while (currentCoroutineContext().isActive) {
+        val realtime = MessageRealtimeBridge(config, accessToken, ::refresh)
+        try {
+            while (currentCoroutineContext().isActive) {
+                realtime.tick()
             val rows = fetchRows(
                 "conversations?select=*," +
                     "participant_a:profiles!user_a(id,username,display_name,avatar_url,account_origin)," +
@@ -64,6 +67,17 @@ class SupabaseMessageDataSource(
                 awaitNextPoll()
                 continue
             }
+            // Last visible message and unread counters both respect per-user message RLS.
+            val inboxMetadata = fetchRows("rpc/nexa_message_inbox_metadata?select=*")
+                ?.mapNotNull { metadata ->
+                    val id = metadata.string("conversation_id") ?: return@mapNotNull null
+                    id to Triple(
+                        (metadata.long("unread_count") ?: 0L)
+                            .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                        metadata.string("last_message_preview").orEmpty(),
+                        parseMillis(metadata.string("last_message_at"))
+                    )
+                }?.toMap().orEmpty()
             val conversations = mutableListOf<Conversation>()
             rows.forEach { row ->
                 val id = row.string("id") ?: return@forEach
@@ -92,25 +106,20 @@ class SupabaseMessageDataSource(
                 } ?: remoteUsers?.getProfile(otherUid, includePrivate = false)?.let {
                     UserSummary.from(it)
                 } ?: UserSummary(otherUid, "user", "User", null, AccountOrigin.REMOTE_ACCOUNT)
-                val suffix = "&conversation_id=eq.${encode(id)}&order=created_at.desc&limit=100"
-                val msgRows = fetchRows(
-                    "messages?select=*,reactions:message_reactions(emoji,user_id),stars:message_stars(user_id)$suffix"
-                ) ?: fetchRows("messages?select=*$suffix")
-                val messages = if (msgRows != null) {
-                    msgRows.mapNotNull { parseMessage(it, uid) }
-                        .reversed()
-                        .also { messageCache[id] = it }
-                } else {
-                    messageCache[id].orEmpty()
-                }
-                val unreadCount = messages.count { !it.isRead && !it.isMine }
+                // Load message history only while its conversation is open.
+                val messages = emptyList<Message>()
+                val metadata = inboxMetadata[id]
+                val unreadCount = metadata?.first ?: 0
 
                 conversations.add(
                     Conversation(
                         id = id,
                         participant = participant,
-                        lastMessagePreview = row.string("last_message_preview").orEmpty(),
-                        lastTimestamp = parseMillis(row.string("last_message_at")),
+                        // Never surface the cached conversation preview; it can refer to a
+                        // message the current participant deleted only for themselves.
+                        lastMessagePreview = metadata?.second.orEmpty(),
+                        lastTimestamp = metadata?.third?.takeIf { it > 0L }
+                            ?: parseMillis(row.string("created_at")),
                         unreadCount = unreadCount,
                         messages = messages,
                         isLocalSample = false
@@ -118,6 +127,74 @@ class SupabaseMessageDataSource(
                 )
             }
             emit(conversations)
+            awaitNextPoll()
+            }
+        } finally {
+            realtime.close()
+        }
+    }
+
+
+    /** The inbox is metadata-only; open conversations poll their own history. */
+    fun cachedMessages(userId: String, conversationId: String): List<Message> =
+        messageCache["$userId:$conversationId"].orEmpty()
+
+    fun observeMessages(uid: String, conversationId: String): Flow<List<Message>> = flow {
+        val key = "$uid:$conversationId"
+        while (currentCoroutineContext().isActive) {
+            val page = loadMessagePage(uid, conversationId)
+            if (page != null) {
+                messageCache[key] = page
+                emit(page)
+            } else {
+                // Do not overwrite a durable offline cache with an empty failed response.
+                messageCache[key]?.let { emit(it) }
+            }
+            awaitNextPoll()
+        }
+    }
+
+    suspend fun loadMessagesBefore(uid: String, conversationId: String, oldest: Message): List<Message>? =
+        loadMessagePage(uid, conversationId, oldest)
+
+    private suspend fun loadMessagePage(
+        uid: String,
+        conversationId: String,
+        before: Message? = null,
+        limit: Int = 50
+    ): List<Message>? {
+        val cursor = when {
+            before == null -> ""
+            before.serverCreatedAt != null -> {
+                val encodedDate = encode(before.serverCreatedAt)
+                "&or=(created_at.lt.$encodedDate,and(created_at.eq.$encodedDate,id.lt.${encode(before.id)}))"
+            }
+            else -> "&created_at=lt.${encode(Instant.ofEpochMilli(before.timestamp).toString())}"
+        }
+        val suffix = "&conversation_id=eq.${encode(conversationId)}$cursor&order=created_at.desc,id.desc&limit=$limit"
+        val rows = fetchRows("messages?select=*,reactions:message_reactions(emoji,user_id),stars:message_stars(user_id)$suffix")
+            ?: fetchRows("messages?select=*$suffix") ?: return null
+        return rows.mapNotNull { parseMessage(it, uid) }.reversed()
+    }
+
+    /** Server-side content search, scoped automatically by the messages SELECT RLS policy. */
+    suspend fun findConversationIdsContaining(query: String): Set<String> {
+        val trimmed = query.trim().take(80)
+        if (trimmed.length < 2) return emptySet()
+        val escaped = trimmed.replace("%", "\\\\%").replace("_", "\\\\_")
+        val rows = fetchRows("messages?select=conversation_id&text=ilike.*${encode(escaped)}*&limit=250")
+            ?: return emptySet()
+        return rows.mapNotNull { it.string("conversation_id") }.toSet()
+    }
+
+    fun observeStarredMessages(uid: String): Flow<List<Message>> = flow {
+        while (currentCoroutineContext().isActive) {
+            val rows = fetchRows(
+                "messages?select=*,reactions:message_reactions(emoji,user_id)," +
+                    "stars:message_stars!inner(user_id)&stars.user_id=eq.${encode(uid)}" +
+                    "&order=created_at.desc&limit=200"
+            )
+            if (rows != null) emit(rows.mapNotNull { parseMessage(it, uid) })
             awaitNextPoll()
         }
     }
@@ -164,7 +241,7 @@ class SupabaseMessageDataSource(
             senderId = senderId,
             text = text.trim(),
             timestamp = now,
-            isRead = true,
+            isRead = false,
             isMine = true,
             isLocal = false,
             attachmentPath = attachmentPath,
@@ -245,25 +322,20 @@ class SupabaseMessageDataSource(
         return response?.successful == true
     }
 
-    suspend fun deleteConversationForMe(conversationId: String, uid: String): Boolean {
-        val rows = fetchRows(
-            "messages?select=id&conversation_id=eq.${encode(conversationId)}&order=created_at.asc&limit=1000"
-        ) ?: return false
+    suspend fun deleteConversationForMe(conversationId: String, uid: String): Boolean =
+        runConversationActionRpc("nexa_delete_conversation_for_me", conversationId)
+
+    /** Deletes only the signed-in user's messages for both participants. */
+    suspend fun deleteOwnConversationMessages(conversationId: String): Boolean =
+        runConversationActionRpc("nexa_delete_own_conversation_messages", conversationId)
+
+    private suspend fun runConversationActionRpc(functionName: String, conversationId: String): Boolean {
         val token = accessToken() ?: return false
-        for (row in rows) {
-            val messageId = row.string("id") ?: continue
-            val payload = JsonObject().apply {
-                addProperty("message_id", messageId)
-                addProperty("user_id", uid)
-            }
-            val response = execute(
-                http.authenticatedRequest("$restUrl/message_deletions?on_conflict=message_id,user_id", token)
-                    .header("Prefer", "resolution=ignore-duplicates,return=minimal")
-                    .post(http.jsonBody(payload)).build()
-            )
-            if (response?.successful != true) return false
-        }
-        return true
+        val body = JsonObject().apply { addProperty("p_conversation_id", conversationId) }
+        return execute(
+            http.authenticatedRequest("$restUrl/rpc/$functionName", token)
+                .post(http.jsonBody(body)).build()
+        )?.successful == true
     }
 
     suspend fun deleteForMe(messageId: String, uid: String): Boolean {
@@ -373,7 +445,9 @@ class SupabaseMessageDataSource(
             senderId = senderId,
             text = text,
             timestamp = createdAt,
-            isRead = readAt != null || isMine,
+            serverCreatedAt = row.string("created_at"),
+            // Outgoing messages are read only after the recipient's read_at is set.
+            isRead = readAt != null,
             isMine = isMine,
             isLocal = false,
             attachmentPath = row.string("attachment_path"),

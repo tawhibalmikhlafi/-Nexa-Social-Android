@@ -19,6 +19,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -65,6 +69,8 @@ fun GroupSettingsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val group = state.group
     val snackbar = LocalSnackbarHostState.current
+    var settingsSection by remember { mutableStateOf("identity") }
+    var showUnsavedDialog by remember { mutableStateOf(false) }
 
     var name by remember(group?.id) { mutableStateOf(group?.name.orEmpty()) }
     var description by remember(group?.id) { mutableStateOf(group?.description.orEmpty()) }
@@ -159,7 +165,7 @@ fun GroupSettingsScreen(
         topBar = {
             NexaTopBar(
                 title = stringResource(R.string.groups_settings_title),
-                onBack = onBack,
+                onBack = { if (hasChanges) showUnsavedDialog = true else onBack() },
             )
         },
     ) { padding ->
@@ -199,6 +205,24 @@ fun GroupSettingsScreen(
                 .padding(NexaSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(NexaSpacing.md),
         ) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 0.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(listOf(
+                    "identity" to "الهوية",
+                    "privacy" to "الخصوصية والأذونات",
+                    "advanced" to "الإدارة المتقدمة"
+                )) { (key, label) ->
+                    FilterChip(
+                        selected = settingsSection == key,
+                        onClick = { settingsSection = key },
+                        label = { Text(label) }
+                    )
+                }
+            }
+            when (settingsSection) {
+                "identity" -> {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -227,23 +251,6 @@ fun GroupSettingsScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Text(
-                text = stringResource(R.string.groups_privacy_label),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(
-                    selected = privacy == "public",
-                    onClick = { privacy = "public" },
-                )
-                Text(stringResource(R.string.groups_public))
-                Spacer(Modifier.width(16.dp))
-                RadioButton(
-                    selected = privacy == "private",
-                    onClick = { privacy = "private" },
-                )
-                Text(stringResource(R.string.groups_private))
-            }
             CoverSetting(
                 imageUri = coverLocalUri ?: coverUrl.takeIf { it.isNotBlank() },
                 onPick = pickCover,
@@ -265,6 +272,25 @@ fun GroupSettingsScreen(
                     Text(stringResource(R.string.groups_change_avatar))
                 }
             }
+                }
+                "privacy" -> {
+            Text(
+                text = stringResource(R.string.groups_privacy_label),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(
+                    selected = privacy == "public",
+                    onClick = { privacy = "public" },
+                )
+                Text(stringResource(R.string.groups_public))
+                Spacer(Modifier.width(16.dp))
+                RadioButton(
+                    selected = privacy == "private",
+                    onClick = { privacy = "private" },
+                )
+                Text(stringResource(R.string.groups_private))
+            }
             SwitchRow(
                 label = stringResource(R.string.groups_allow_member_posts),
                 checked = allowMemberPosts,
@@ -280,6 +306,8 @@ fun GroupSettingsScreen(
                 checked = requireJoinApproval,
                 onCheckedChange = { requireJoinApproval = it },
             )
+                }
+                else -> {
             SwitchRow(
                 label = stringResource(
                     if (group.isArchived) {
@@ -292,6 +320,8 @@ fun GroupSettingsScreen(
                 enabled = !state.isArchiving && !state.isSaving && !state.isDeleting,
                 onCheckedChange = { viewModel.setArchived(it) },
             )
+                }
+            }
             Button(
                 onClick = {
                     viewModel.save(
@@ -321,6 +351,7 @@ fun GroupSettingsScreen(
                     Text(stringResource(R.string.groups_save))
                 }
             }
+            if (settingsSection == "advanced") {
             if (group.isMember && !group.isOwner) {
                 OutlinedButton(
                     onClick = { viewModel.leave() },
@@ -352,8 +383,26 @@ fun GroupSettingsScreen(
                         Text(stringResource(R.string.groups_delete))
                     }
                 }
-            }
+            }            }
         }
+    }
+
+    if (showUnsavedDialog) {
+        AlertDialog(
+            onDismissRequest = { showUnsavedDialog = false },
+            title = { Text("تغييرات غير محفوظة") },
+            text = { Text("هناك تعديلات لم تحفظها. هل تريد الخروج دون حفظها؟") },
+            confirmButton = {
+                TextButton(onClick = { showUnsavedDialog = false; onBack() }) {
+                    Text("الخروج دون حفظ")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUnsavedDialog = false }) {
+                    Text("متابعة التعديل")
+                }
+            }
+        )
     }
 
     if (showDeleteDialog) {

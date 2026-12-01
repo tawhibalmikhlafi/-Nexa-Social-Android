@@ -1,5 +1,7 @@
 package com.nexa.social.feature.groups
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,12 +23,23 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -42,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +64,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,6 +89,7 @@ import com.nexa.social.ui.components.NexaCover
 import com.nexa.social.ui.components.NexaPrimaryButton
 import com.nexa.social.ui.components.NexaSecondaryButton
 import com.nexa.social.ui.components.NexaTopBar
+import com.nexa.social.ui.components.rememberMultipleImagePicker
 import com.nexa.social.ui.components.SectionHeader
 import com.nexa.social.ui.theme.NexaRadius
 import com.nexa.social.ui.theme.NexaSpacing
@@ -89,20 +106,33 @@ fun GroupDetailScreen(
     viewModel: GroupDetailViewModel = viewModel(factory = GroupDetailViewModel.factory(groupId)),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var postText by remember { mutableStateOf("") }
+    var postText by rememberGroupDraftText("post", groupId)
+    var postImageUris by rememberSaveable(groupId) { mutableStateOf<List<String>>(emptyList()) }
+    val pickPostImages = rememberMultipleImagePicker(5) { picked ->
+        postImageUris = (postImageUris + picked.map { it.toString() }).distinct().take(5)
+    }
+    var selectedTab by rememberSaveable(groupId) { mutableStateOf("posts") }
+    var showModerationHistory by rememberSaveable(groupId) { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var joinMessage by remember { mutableStateOf("") }
     var postToDelete by remember { mutableStateOf<GroupPost?>(null) }
+    var postToEdit by remember { mutableStateOf<GroupPost?>(null) }
+    var editedPostText by remember { mutableStateOf("") }
     var postToReport by remember { mutableStateOf<GroupPost?>(null) }
     var reportReason by remember { mutableStateOf("spam") }
     var reportNote by remember { mutableStateOf("") }
     var showGroupReports by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
+    val shareContext = LocalContext.current
 
     val errorMessage = when (state.error) {
         "load_failed" -> stringResource(R.string.groups_load_failed)
         "delete_failed" -> stringResource(R.string.groups_delete_failed)
         "post_failed" -> stringResource(R.string.groups_post_failed)
+        "upload_failed" -> "تعذر رفع الصورة. بقيت المسودة لتتمكن من المحاولة مجددًا."
+        "edit_failed" -> "تعذر تعديل المنشور"
+        "save_failed" -> "تعذر حفظ المنشور"
+        "pin_failed" -> "تعذر تثبيت المنشور"
         "join_failed" -> stringResource(R.string.groups_join_failed)
         "leave_failed" -> stringResource(R.string.groups_leave_failed)
         "reaction_failed" -> stringResource(R.string.groups_reaction_failed)
@@ -212,78 +242,203 @@ fun GroupDetailScreen(
                         }
                     }
 
-                    if (group.description.isNotBlank() ||
-                        group.rules.isNotBlank() ||
-                        !group.category.isNullOrBlank()
-                    ) {
-                        item {
+                    item {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = NexaSpacing.md),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val tabs = buildList {
+                                add("posts" to "المنشورات")
+                                add("about" to "حول")
+                                add("members" to "الأعضاء")
+                                add("media" to "الوسائط")
+                                if (group.canManage) add("admin" to "الإدارة")
+                            }
+                            items(tabs) { (key, label) ->
+                                FilterChip(
+                                    selected = selectedTab == key,
+                                    onClick = { selectedTab = key },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                    }
+
+                    when (selectedTab) {
+                        "about" -> item {
                             AboutCard(
                                 group = group,
-                                modifier = Modifier.padding(horizontal = NexaSpacing.md),
+                                modifier = Modifier.padding(horizontal = NexaSpacing.md)
                             )
+                        }
+                        "members" -> {
+                            if (activeMembers.isEmpty()) item { EmptyPosts() }
+                            else item {
+                                MembersStrip(
+                                    members = activeMembers,
+                                    onSeeAll = { onOpenMembers(groupId) },
+                                    onOpenProfile = onOpenProfile
+                                )
+                            }
+                            item {
+                                NexaSecondaryButton(
+                                    text = stringResource(R.string.groups_see_all),
+                                    onClick = { onOpenMembers(groupId) },
+                                    modifier = Modifier.padding(horizontal = NexaSpacing.md)
+                                )
+                            }
+                        }
+                        "admin" -> {
+                            if (group.canManage) {
+                                if (state.stats != null) item {
+                                    StatsCard(
+                                        stats = state.stats!!,
+                                        modifier = Modifier.padding(horizontal = NexaSpacing.md)
+                                    )
+                                }
+                                item {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.md),
+                                        horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+                                    ) {
+                                        TextButton(onClick = { onOpenRequests(groupId) }) {
+                                            Text("طلبات الانضمام")
+                                        }
+                                        TextButton(onClick = {
+                                            showGroupReports = true
+                                            viewModel.loadGroupPostReports()
+                                        }) { Text("البلاغات") }
+                                        TextButton(onClick = { onOpenSettings(groupId) }) {
+                                            Text("الإعدادات")
+                                        }
+                                    }
+                                }
+                                item {
+                                    TextButton(
+                                        onClick = {
+                                            showModerationHistory = !showModerationHistory
+                                            if (showModerationHistory) viewModel.loadModerationLog()
+                                        },
+                                        modifier = Modifier.padding(horizontal = NexaSpacing.md),
+                                    ) { Text(if (showModerationHistory) "إخفاء سجل الإدارة" else "سجل القرارات الإدارية") }
+                                }
+                                if (showModerationHistory) {
+                                    if (state.isLoadingModerationLog) item {
+                                        CircularProgressIndicator(modifier = Modifier.padding(NexaSpacing.lg))
+                                    }
+                                    if (!state.isLoadingModerationLog && state.moderationLog.isEmpty()) item {
+                                        Text(
+                                            "لا توجد قرارات إدارية مسجلة أو تعذر تحميلها",
+                                            modifier = Modifier.padding(horizontal = NexaSpacing.lg),
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                    items(state.moderationLog, key = { "moderation_${it.id}" }) { entry ->
+                                        Column(modifier = Modifier.fillMaxWidth().padding(
+                                            horizontal = NexaSpacing.lg,
+                                            vertical = NexaSpacing.sm,
+                                        )) {
+                                            Text(entry.action, style = MaterialTheme.typography.bodyMedium)
+                                            Text(
+                                                "بواسطة ${entry.actorId.take(8)}" +
+                                                    (entry.targetUserId?.let { " • على ${it.take(8)}" } ?: "") +
+                                                    " • ${TimeUtils.relativeFromNow(entry.createdAt)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "media" -> {
+                            val mediaPosts = state.posts.filter { it.mediaUrls.isNotEmpty() || !it.mediaUrl.isNullOrBlank() }
+                            if (mediaPosts.isEmpty()) {
+                                item { EmptyPosts() }
+                            } else {
+                                items(mediaPosts, key = { "media_${it.id}" }) { post ->
+                                    GroupPostCard(
+                                        post = post,
+                                        canManage = group.canManage,
+                                        canReport = group.isMember && !post.isAuthor,
+                                        onReact = { kind -> viewModel.react(post.id, kind) },
+                                        onComments = { onOpenComments(groupId, post.id) },
+                                        onDelete = { postToDelete = post },
+                                        onReport = { postToReport = post },
+                                        onSave = { viewModel.toggleSaved(post.id) },
+                                        onPin = { viewModel.togglePinned(post.id) },
+                                        onEdit = { editedPostText = post.content; postToEdit = post },
+                                        onShare = {
+                                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_TEXT,
+                                                    com.nexa.social.core.navigation.DeepLinkRouter.groupPostLink(groupId, post.id))
+                                            }
+                                            runCatching { shareContext.startActivity(Intent.createChooser(intent, "مشاركة المنشور")) }
+                                        },
+                                        onOpenProfile = onOpenProfile,
+                                        modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+                                    )
+                                }
+                            }
+                        }
+                        else -> {
+                            if (group.canPost) {
+                                item {
+                                    GroupComposer(
+                                        text = postText,
+                                        onTextChange = { postText = it },
+                                        imageUris = postImageUris,
+                                        onPickImages = pickPostImages,
+                                        onRemoveImage = { image -> postImageUris = postImageUris - image },
+                                        isSaving = state.isSaving,
+                                        onPublish = {
+                                            val submitted = postText
+                                            val images = postImageUris
+                                            viewModel.createPost(submitted, images) {
+                                                if (postText == submitted) postText = ""
+                                                if (postImageUris == images) postImageUris = emptyList()
+                                            }
+                                        },
+                                        modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+                                    )
+                                }
+                            }
+                            item {
+                                SectionHeader(
+                                    title = stringResource(R.string.groups_posts_title),
+                                    modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+                                )
+                            }
+                            if (state.posts.isEmpty()) item { EmptyPosts() }
+                            else items(state.posts, key = { it.id }) { post ->
+                                GroupPostCard(
+                                    post = post,
+                                    canManage = group.canManage,
+                                    canReport = group.isMember && !post.isAuthor,
+                                    onReact = { kind -> viewModel.react(post.id, kind) },
+                                    onComments = { onOpenComments(groupId, post.id) },
+                                    onDelete = { postToDelete = post },
+                                    onReport = { postToReport = post },
+                                    onSave = { viewModel.toggleSaved(post.id) },
+                                    onPin = { viewModel.togglePinned(post.id) },
+                                    onEdit = { editedPostText = post.content; postToEdit = post },
+                                    onShare = {
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT,
+                                                com.nexa.social.core.navigation.DeepLinkRouter.groupPostLink(groupId, post.id))
+                                        }
+                                        runCatching { shareContext.startActivity(Intent.createChooser(intent, "مشاركة المنشور")) }
+                                    },
+                                    onOpenProfile = onOpenProfile,
+                                    modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+                                )
+                            }
                         }
                     }
 
-                    if (group.canManage && state.stats != null) {
-                        item {
-                            StatsCard(
-                                stats = state.stats!!,
-                                modifier = Modifier.padding(horizontal = NexaSpacing.md),
-                            )
-                        }
-                    }
-
-                    if (activeMembers.isNotEmpty()) {
-                        item {
-                            MembersStrip(
-                                members = activeMembers,
-                                onSeeAll = { onOpenMembers(groupId) },
-                                onOpenProfile = onOpenProfile,
-                            )
-                        }
-                    }
-
-                    if (group.canPost) {
-                        item {
-                            GroupComposer(
-                                text = postText,
-                                onTextChange = { postText = it },
-                                isSaving = state.isSaving,
-                                onPublish = {
-                                    viewModel.createPost(postText, null)
-                                    postText = ""
-                                },
-                                modifier = Modifier.padding(horizontal = NexaSpacing.lg),
-                            )
-                        }
-                    }
-
-                    item {
-                        SectionHeader(
-                            title = stringResource(R.string.groups_posts_title),
-                            modifier = Modifier.padding(horizontal = NexaSpacing.lg),
-                        )
-                    }
-
-                    if (state.posts.isEmpty()) {
-                        item { EmptyPosts() }
-                    } else {
-                        items(state.posts, key = { it.id }) { post ->
-                            GroupPostCard(
-                                post = post,
-                                canManage = group.canManage,
-                                canReport = group.isMember && !post.isAuthor,
-                                onReact = { kind -> viewModel.react(post.id, kind) },
-                                onComments = { onOpenComments(groupId, post.id) },
-                                onDelete = { postToDelete = post },
-                                onReport = { postToReport = post },
-                                onOpenProfile = onOpenProfile,
-                                modifier = Modifier.padding(horizontal = NexaSpacing.lg),
-                            )
-                        }
-                    }
-
-                    if (state.hasMore && state.posts.isNotEmpty()) {
+                    if ((selectedTab == "posts" || selectedTab == "media") && state.hasMore && state.posts.isNotEmpty()) {
                         item {
                             NexaSecondaryButton(
                                 text = stringResource(R.string.groups_load_more),
@@ -296,6 +451,36 @@ fun GroupDetailScreen(
                 }
             }
         }
+    }
+
+    if (postToEdit != null) {
+        AlertDialog(
+            onDismissRequest = { postToEdit = null },
+            title = { Text("تعديل منشور المجموعة") },
+            text = {
+                OutlinedTextField(
+                    value = editedPostText,
+                    onValueChange = { editedPostText = it.take(4000) },
+                    minLines = 3, maxLines = 6,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = editedPostText.isNotBlank(),
+                    onClick = {
+                        postToEdit?.let { post ->
+                            viewModel.editPost(post.id, editedPostText) { ok ->
+                                if (ok) postToEdit = null
+                            }
+                        }
+                    }
+                ) { Text("حفظ التعديل") }
+            },
+            dismissButton = {
+                TextButton(onClick = { postToEdit = null }) { Text("إلغاء") }
+            }
+        )
     }
 
     if (postToReport != null) {
@@ -448,9 +633,9 @@ private fun GroupHero(
             seed = group.id.hashCode().toLong(),
             coverUri = group.coverUrl,
             modifier = Modifier.fillMaxWidth(),
-            height = 150.dp,
+            height = 116.dp,
         )
-        Column(modifier = Modifier.padding(NexaSpacing.lg)) {
+        Column(modifier = Modifier.padding(NexaSpacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 NexaAvatar(
                     displayName = group.name,
@@ -702,26 +887,72 @@ private fun roleLabel(role: GroupRole): String = when (role) {
 private fun GroupComposer(
     text: String,
     onTextChange: (String) -> Unit,
+    imageUris: List<String>,
+    onPickImages: () -> Unit,
+    onRemoveImage: (String) -> Unit,
     isSaving: Boolean,
     onPublish: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    NexaCard(modifier = modifier) {
+    NexaCard(modifier = modifier, padding = 12) {
         OutlinedTextField(
             value = text,
-            onValueChange = onTextChange,
+            onValueChange = { onTextChange(it.take(4000)) },
             placeholder = { Text(stringResource(R.string.groups_post_hint)) },
             modifier = Modifier.fillMaxWidth(),
+            minLines = 2,
             maxLines = 5,
             shape = RoundedCornerShape(NexaRadius.chip),
+            enabled = !isSaving
         )
+        if (imageUris.isNotEmpty()) {
+            Spacer(Modifier.height(NexaSpacing.sm))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(imageUris, key = { it }) { uri ->
+                    Box {
+                        AsyncImage(
+                            model = uri,
+                            contentDescription = "معاينة الصورة قبل النشر",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.width(150.dp).height(150.dp)
+                                .clip(RoundedCornerShape(NexaRadius.chip))
+                        )
+                        IconButton(
+                            onClick = { onRemoveImage(uri) },
+                            enabled = !isSaving,
+                            modifier = Modifier.align(Alignment.TopEnd)
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.90f), CircleShape)
+                        ) { Icon(Icons.Filled.Close, contentDescription = "إزالة الصورة") }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(NexaSpacing.sm))
-        NexaPrimaryButton(
-            text = stringResource(R.string.groups_publish),
-            onClick = onPublish,
-            enabled = text.isNotBlank() && !isSaving,
-            loading = isSaving,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+        ) {
+            IconButton(onClick = onPickImages, enabled = !isSaving && imageUris.size < 5) {
+                Icon(Icons.Filled.Image, contentDescription = "إضافة صورة",
+                    tint = MaterialTheme.colorScheme.primary)
+            }
+            Text(
+                text = if (isSaving) "جارٍ تجهيز المنشور..." else "صور: ${imageUris.size}/5",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            androidx.compose.material3.Button(
+                enabled = (text.isNotBlank() || imageUris.isNotEmpty()) && !isSaving,
+                onClick = onPublish,
+                shape = RoundedCornerShape(NexaRadius.chip)
+            ) {
+                Text(stringResource(R.string.groups_publish))
+            }
+        }
     }
 }
 
@@ -734,9 +965,14 @@ private fun GroupPostCard(
     onComments: () -> Unit,
     onDelete: () -> Unit,
     onReport: () -> Unit,
+    onSave: () -> Unit,
+    onPin: () -> Unit,
+    onEdit: () -> Unit,
+    onShare: () -> Unit,
     onOpenProfile: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var menuOpen by remember(post.id) { mutableStateOf(false) }
     val meta = buildString {
         append(TimeUtils.relativeFromNow(post.createdAt))
         if (post.editedAt != null) {
@@ -767,6 +1003,11 @@ private fun GroupPostCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (post.pendingSync) Text(
+                        "بانتظار إرسال المنشور",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     Text(
                         text = meta,
                         style = MaterialTheme.typography.bodySmall,
@@ -775,24 +1016,58 @@ private fun GroupPostCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (canReport) {
-                    IconButton(onClick = onReport) {
-                        Icon(
-                            imageVector = Icons.Filled.Flag,
-                            contentDescription = stringResource(R.string.groups_report_post),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "خيارات المنشور",
+                            tint = MaterialTheme.colorScheme.onSurface)
                     }
-                }
-                if (post.isAuthor || canManage) {
-                    IconButton(onClick = onDelete) {
-                        Icon(
-                            imageVector = Icons.Filled.Delete,
-                            contentDescription = stringResource(R.string.groups_delete_post),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (post.pendingSync) {
+                            DropdownMenuItem(
+                                text = { Text("إلغاء المنشور المعلّق") },
+                                leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                                onClick = { menuOpen = false; onDelete() },
+                            )
+                        } else {
+                        DropdownMenuItem(
+                            text = { Text(if (post.savedByMe) "إزالة من المحفوظات" else "حفظ المنشور") },
+                            leadingIcon = { Icon(if (post.savedByMe) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, null) },
+                            onClick = { menuOpen = false; onSave() }
                         )
+                        DropdownMenuItem(
+                            text = { Text("مشاركة الرابط") },
+                            leadingIcon = { Icon(Icons.Filled.Share, null) },
+                            onClick = { menuOpen = false; onShare() }
+                        )
+                        if (canManage) {
+                            DropdownMenuItem(
+                                text = { Text(if (post.pinnedAt != null) "إلغاء التثبيت" else "تثبيت المنشور") },
+                                leadingIcon = { Icon(Icons.Filled.PushPin, null) },
+                                onClick = { menuOpen = false; onPin() }
+                            )
+                        }
+                        if (post.isAuthor) {
+                            DropdownMenuItem(
+                                text = { Text("تعديل المنشور") },
+                                leadingIcon = { Icon(Icons.Filled.Edit, null) },
+                                onClick = { menuOpen = false; onEdit() }
+                            )
+                        }
+                        if (canReport) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.groups_report_post)) },
+                                leadingIcon = { Icon(Icons.Filled.Flag, null) },
+                                onClick = { menuOpen = false; onReport() }
+                            )
+                        }
+                        if (post.isAuthor || canManage) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.groups_delete_post)) },
+                                leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                                onClick = { menuOpen = false; onDelete() }
+                            )
+                        }
+                        }
                     }
                 }
             }
@@ -806,23 +1081,36 @@ private fun GroupPostCard(
             }
         }
 
-        if (!post.mediaUrl.isNullOrBlank()) {
+        val images = post.mediaUrls.ifEmpty { listOfNotNull(post.mediaUrl) }
+        if (images.size == 1) {
             AsyncImage(
-                model = post.mediaUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = NexaSpacing.lg)
-                    .height(230.dp)
-                    .clip(RoundedCornerShape(20.dp)),
+                model = images.first(),
+                contentDescription = "صورة المنشور",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.md)
+                    .height(250.dp).clip(RoundedCornerShape(20.dp))
             )
+        } else if (images.isNotEmpty()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = NexaSpacing.md),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(images, key = { it }) { uri ->
+                    AsyncImage(
+                        model = uri,
+                        contentDescription = "صورة من صور المنشور",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.width(235.dp).height(240.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(NexaSpacing.md))
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
 
-        Row(
+        if (!post.pendingSync) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.xs),
@@ -841,24 +1129,30 @@ private fun GroupPostCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ReactionAction(
     post: GroupPost,
     onReact: (ReactionKind?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showReactions by remember(post.id) { mutableStateOf(false) }
     val active = post.myReaction != null
     val tint = if (active) {
         MaterialTheme.colorScheme.primary
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
+    Box(modifier = modifier) {
     Row(
-        modifier = modifier
+        modifier = Modifier.fillMaxWidth()
             .height(44.dp)
             .clip(RoundedCornerShape(NexaRadius.pill))
             .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-            .clickable { onReact(if (active) null else ReactionKind.LIKE) },
+            .combinedClickable(
+                onClick = { onReact(if (active) null else ReactionKind.LIKE) },
+                onLongClick = { showReactions = true }
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -885,8 +1179,25 @@ private fun ReactionAction(
             maxLines = 1,
         )
     }
+    DropdownMenu(expanded = showReactions, onDismissRequest = { showReactions = false }) {
+        listOf(
+            ReactionKind.LIKE to "إعجاب",
+            ReactionKind.LOVE to "حب",
+            ReactionKind.HAHA to "ضحك",
+            ReactionKind.SAD to "حزن",
+            ReactionKind.ANGRY to "غضب"
+        ).forEach { (kind, label) ->
+            DropdownMenuItem(
+                text = { Text("${reactionEmoji(kind)}  $label") },
+                onClick = {
+                    showReactions = false
+                    onReact(if (post.myReaction == kind) null else kind)
+                }
+            )
+        }
+    }
+    }
 }
-
 @Composable
 private fun CommentAction(
     post: GroupPost,

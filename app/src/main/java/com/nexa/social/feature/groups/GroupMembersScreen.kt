@@ -8,13 +8,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -51,6 +55,7 @@ fun GroupMembersScreen(
     viewModel: GroupMembersViewModel = viewModel(factory = GroupMembersViewModel.factory(groupId)),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var showInviteDialog by remember { mutableStateOf(false) }
     val query = state.searchQuery.trim().lowercase()
     val filtered = state.members.filter { member ->
         query.isEmpty() ||
@@ -65,6 +70,13 @@ fun GroupMembersScreen(
             NexaTopBar(
                 title = stringResource(R.string.groups_members_title),
                 onBack = onBack,
+                actions = {
+                    if (state.canInvite) {
+                        IconButton(onClick = { showInviteDialog = true }) {
+                            Icon(Icons.Filled.PersonAdd, contentDescription = "دعوة عضو")
+                        }
+                    }
+                },
             )
         },
     ) { padding ->
@@ -98,7 +110,7 @@ fun GroupMembersScreen(
                         item {
                             Text(
                                 text = when (state.error) {
-                                    "role_failed", "remove_failed" ->
+                                    "role_failed", "remove_failed", "invite_failed" ->
                                         stringResource(R.string.groups_action_failed)
                                     else -> stringResource(R.string.groups_members_failed)
                                 },
@@ -152,6 +164,59 @@ fun GroupMembersScreen(
             }
         }
     }
+    if (showInviteDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!state.isInviting) showInviteDialog = false },
+            title = { Text("دعوة عضو إلى المجموعة") },
+            text = {
+                Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = state.inviteQuery,
+                        onValueChange = viewModel::searchInviteCandidates,
+                        singleLine = true,
+                        label = { Text("ابحث باسم المستخدم") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (state.isSearchingInvites) {
+                        CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+                    }
+                    if (state.inviteMessage != null) {
+                        Text(state.inviteMessage.orEmpty(), color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (state.error == "invite_failed") {
+                        Text("تعذر إرسال الدعوة", color = MaterialTheme.colorScheme.error)
+                    }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 330.dp)
+                    ) {
+                        items(state.inviteCandidates, key = { it.id }) { user ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
+                            ) {
+                                NexaAvatar(
+                                    displayName = user.displayName,
+                                    avatarUri = user.avatarUri,
+                                    size = 36.dp
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(user.displayName.ifBlank { user.username },
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                TextButton(onClick = { viewModel.invite(user.id) },
+                                    enabled = !state.isInviting) { Text("دعوة") }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showInviteDialog = false }) { Text("إغلاق") }
+            }
+        )
+    }
+
 }
 
 @Composable
@@ -189,7 +254,8 @@ private fun MemberRow(
     onBan: () -> Unit,
     onUnban: () -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember(member.userId) { mutableStateOf(false) }
+    var pendingAction by remember(member.userId) { mutableStateOf<String?>(null) }
     val canManage = myRole == GroupRole.OWNER || myRole == GroupRole.ADMIN
     val canActOnTarget = member.role != GroupRole.OWNER &&
         (myRole == GroupRole.OWNER || member.role == GroupRole.MEMBER)
@@ -258,7 +324,7 @@ private fun MemberRow(
                                 text = { Text(stringResource(R.string.groups_make_admin)) },
                                 onClick = {
                                     menuOpen = false
-                                    onRole(GroupRole.ADMIN.wire)
+                                    pendingAction = "promote"
                                 },
                             )
                         }
@@ -267,7 +333,7 @@ private fun MemberRow(
                                 text = { Text(stringResource(R.string.groups_make_member)) },
                                 onClick = {
                                     menuOpen = false
-                                    onRole(GroupRole.MEMBER.wire)
+                                    pendingAction = "demote"
                                 },
                             )
                         }
@@ -275,14 +341,14 @@ private fun MemberRow(
                             text = { Text(stringResource(R.string.groups_remove_member)) },
                             onClick = {
                                 menuOpen = false
-                                onRemove()
+                                pendingAction = "remove"
                             },
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.groups_ban_member)) },
                             onClick = {
                                 menuOpen = false
-                                onBan()
+                                pendingAction = "ban"
                             },
                         )
                     }
@@ -290,6 +356,38 @@ private fun MemberRow(
             }
         }
     }
+    val action = pendingAction
+    if (action != null) {
+        AlertDialog(
+            onDismissRequest = { pendingAction = null },
+            title = {
+                Text(
+                    when (action) {
+                        "promote" -> "تعيين مشرف؟"
+                        "demote" -> "إلغاء الإشراف؟"
+                        "ban" -> "حظر العضو؟"
+                        else -> "إزالة العضو؟"
+                    }
+                )
+            },
+            text = { Text("هل تريد تنفيذ هذا الإجراء على ${member.displayName.ifBlank { member.username }}؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingAction = null
+                    when (action) {
+                        "promote" -> onRole(GroupRole.ADMIN.wire)
+                        "demote" -> onRole(GroupRole.MEMBER.wire)
+                        "ban" -> onBan()
+                        "remove" -> onRemove()
+                    }
+                }) { Text("تأكيد") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingAction = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
 }
 
 @Composable

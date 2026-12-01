@@ -18,6 +18,9 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +38,7 @@ import com.nexa.social.domain.model.CommunityCategory
 import com.nexa.social.ui.components.CommunityCard
 import com.nexa.social.ui.components.NexaCard
 import com.nexa.social.ui.components.NexaEmptyState
+import com.nexa.social.ui.components.NexaPrimaryButton
 import com.nexa.social.ui.components.NexaTextField
 import com.nexa.social.ui.components.NexaWordmark
 import com.nexa.social.ui.components.SectionHeader
@@ -49,7 +53,10 @@ fun WorldsScreen(
 ) {
     val search by viewModel.search.collectAsStateWithLifecycle()
     val category by viewModel.category.collectAsStateWithLifecycle()
+    val joinedOnly by viewModel.joinedOnly.collectAsStateWithLifecycle()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val invitations by viewModel.invitations.collectAsStateWithLifecycle()
+    val loadingMore by viewModel.loadingMore.collectAsStateWithLifecycle()
 
     val joinLabel = stringResource(R.string.action_join)
     val leaveLabel = stringResource(R.string.action_leave)
@@ -99,11 +106,50 @@ fun WorldsScreen(
             )
         }
 
+        if (invitations.isNotEmpty()) {
+            item(key = "world-invitations") {
+                NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
+                    Text("دعوات الانضمام إلى العوالم", style = MaterialTheme.typography.titleMedium)
+                    invitations.forEach { invitation ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(invitation.worldName.ifBlank { "دعوة إلى عالم" },
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
+                            TextButton(onClick = {
+                                viewModel.answerInvitation(invitation.id, true)
+                            }) { Text("قبول") }
+                            TextButton(onClick = {
+                                viewModel.answerInvitation(invitation.id, false)
+                            }) { Text("رفض") }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             LazyCategoryChips(
                 selected = category,
                 onSelect = viewModel::setCategory
             )
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.lg),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = stringResource(R.string.worlds_joined_only), style = MaterialTheme.typography.titleSmall)
+                    Text(text = stringResource(R.string.worlds_results_count, state.totalCount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = joinedOnly, onCheckedChange = viewModel::setJoinedOnly)
+            }
         }
 
         item {
@@ -142,9 +188,28 @@ fun WorldsScreen(
             item {
                 NexaEmptyState(
                     icon = Icons.Filled.SearchOff,
-                    title = stringResource(R.string.state_no_results),
-                    body = stringResource(R.string.worlds_search_hint)
+                    title = if (search.isBlank() && !joinedOnly) "ابدأ عالمك الأول"
+                        else stringResource(R.string.state_no_results),
+                    body = if (search.isBlank() && !joinedOnly)
+                        "أنشئ مجتمعًا جديدًا واجمع المهتمين بالأفكار التي تحبها."
+                    else stringResource(R.string.worlds_search_hint)
                 )
+            }
+            if (search.isBlank() && !joinedOnly) {
+                item {
+                    NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
+                        Text("مساحة خاصة بأفكارك ومجتمعك",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleMedium)
+                        Text("أضف اسمًا وغلافًا، وحدد خصوصيتك، وشارك أول منشور بعد الإنشاء.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium)
+                        NexaPrimaryButton(
+                            text = "إنشاء عالم جديد",
+                            onClick = onCreateWorld
+                        )
+                    }
+                }
             }
         } else {
             worldSection(
@@ -180,6 +245,17 @@ fun WorldsScreen(
                 onOpen = onOpenCommunity,
                 onToggleJoin = viewModel::toggleMembership
             )
+            if (!joinedOnly && search.isBlank()) item(key = "world-load-more") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.lg),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    TextButton(onClick = viewModel::loadMore, enabled = !loadingMore) {
+                        if (loadingMore) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        else Text("استعراض المزيد من العوالم")
+                    }
+                }
+            }
         }
     }
 }

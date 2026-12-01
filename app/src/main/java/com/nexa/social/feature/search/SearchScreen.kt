@@ -106,7 +106,7 @@ fun SearchScreen(
                             onClick = viewModel::clearHistory
                         )
                     }
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(NexaSpacing.xs)) {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
                         items(history) { entry ->
                             Row(
                                 modifier = Modifier

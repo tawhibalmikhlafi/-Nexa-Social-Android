@@ -31,8 +31,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,9 +66,9 @@ fun GroupCommentsScreen(
     ),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var text by remember { mutableStateOf("") }
-    var replyToId by remember { mutableStateOf<String?>(null) }
-    var replyToName by remember { mutableStateOf<String?>(null) }
+    var text by rememberGroupDraftText("comment", postId)
+    var replyToId by rememberSaveable(postId) { mutableStateOf<String?>(null) }
+    var replyToName by rememberSaveable(postId) { mutableStateOf<String?>(null) }
     val threaded = remember(state.comments) { threadComments(state.comments) }
 
     val title = if (state.comments.isEmpty()) {
@@ -101,6 +103,7 @@ fun GroupCommentsScreen(
 
                 state.comments.isEmpty() -> EmptyComments(
                     error = state.error != null,
+                    onRetry = { viewModel.load() },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
@@ -127,17 +130,33 @@ fun GroupCommentsScreen(
                             )
                         }
                     }
-                    items(threaded, key = { it.id }) { comment ->
+                    items(threaded, key = { it.comment.id }) { entry ->
+                        val comment = entry.comment
                         CommentItem(
                             comment = comment,
+                            depth = entry.depth,
                             canDelete = comment.isAuthor || state.canManage,
                             onOpenProfile = { onOpenProfile(comment.authorId) },
                             onReply = {
-                                replyToId = comment.parentId ?: comment.id
+                                replyToId = comment.id
                                 replyToName = comment.authorName
                             },
                             onDelete = { viewModel.delete(comment.id) },
                         )
+                    }
+                    if (state.hasMore) {
+                        item(key = "load_more_group_comments") {
+                            TextButton(
+                                onClick = viewModel::loadMore,
+                                enabled = !state.isLoadingMore,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                if (state.isLoadingMore) CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                ) else Text(if (state.error == "load_more_failed") "إعادة تحميل التعليقات" else "عرض المزيد من التعليقات")
+                            }
+                        }
                     }
                 }
             }
@@ -157,46 +176,23 @@ fun GroupCommentsScreen(
                 onTextChange = { text = it },
                 enabled = text.isNotBlank() && !state.isSaving,
                 onSend = {
-                    viewModel.add(text, replyToId)
-                    text = ""
-                    replyToId = null
-                    replyToName = null
+                    val submitted = text
+                    val target = replyToId
+                    viewModel.add(submitted, target) {
+                        if (text == submitted) {
+                            text = ""
+                            replyToId = null
+                            replyToName = null
+                        }
+                    }
                 },
             )
         }
     }
 }
 
-/** Keeps each reply directly under its parent while preserving chronological order. */
-private fun threadComments(comments: List<GroupComment>): List<GroupComment> {
-    val ids = comments.map { it.id }.toSet()
-    val repliesByParent = comments
-        .filter { it.parentId != null }
-        .groupBy { it.parentId }
-    val ordered = mutableListOf<GroupComment>()
-    val seen = mutableSetOf<String>()
-
-    comments
-        .filter { comment ->
-            val parent = comment.parentId
-            parent == null || parent !in ids
-        }
-        .forEach { root ->
-            if (seen.add(root.id)) ordered += root
-            repliesByParent[root.id]
-                ?.sortedBy { it.createdAt }
-                ?.forEach { reply ->
-                    if (seen.add(reply.id)) ordered += reply
-                }
-        }
-    comments.forEach { comment ->
-        if (seen.add(comment.id)) ordered += comment
-    }
-    return ordered
-}
-
 @Composable
-private fun EmptyComments(error: Boolean, modifier: Modifier = Modifier) {
+private fun EmptyComments(error: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier.padding(NexaSpacing.lg),
         contentAlignment = Alignment.Center,
@@ -229,6 +225,7 @@ private fun EmptyComments(error: Boolean, modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                 )
+                TextButton(onClick = onRetry) { Text("إعادة المحاولة") }
             }
         }
     }
@@ -255,16 +252,17 @@ private fun ErrorPill(text: String) {
 @Composable
 private fun CommentItem(
     comment: GroupComment,
+    depth: Int,
     canDelete: Boolean,
     onOpenProfile: () -> Unit,
     onReply: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val isReply = comment.parentId != null
+    val isReply = depth > 0
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = if (isReply) NexaSpacing.xxl else 0.dp),
+            .padding(start = (depth.coerceIn(0, 5) * 10).dp),
         verticalAlignment = Alignment.Top,
     ) {
         NexaAvatar(
@@ -304,6 +302,9 @@ private fun CommentItem(
                     text = comment.content,
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                if (comment.pendingSync) Text("بانتظار إرسال التعليق",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary)
             }
             Row(
                 modifier = Modifier

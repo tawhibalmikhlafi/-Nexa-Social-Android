@@ -23,6 +23,7 @@ import com.nexa.social.domain.model.GroupInvite
 import com.nexa.social.domain.model.GroupMember
 import com.nexa.social.domain.model.GroupMemberStatus
 import com.nexa.social.domain.model.GroupPost
+import com.nexa.social.domain.model.GroupModerationEntry
 import com.nexa.social.domain.model.GroupPostReport
 import com.nexa.social.domain.model.GroupPrivacy
 import com.nexa.social.domain.model.GroupRole
@@ -86,7 +87,7 @@ class GroupRepositoryImpl(
                     val row = element.asJsonObject
                     val group = row.getAsJsonObject("group") ?: return@mapNotNull null
                     parseGroup(group, row.string("role"), row.string("status"))
-                }
+                }.map { resolveGroupMedia(it) }
                 val hasPending = membershipOutbox.value.any { it.userId == uid } ||
                     adminOutbox.value.any { it.userId == uid } ||
                     reactionOutbox.value.any { it.userId == uid } ||
@@ -120,8 +121,8 @@ class GroupRepositoryImpl(
                     id = row.string("id").orEmpty(),
                     name = row.string("name").orEmpty(),
                     description = row.string("description").orEmpty(),
-                    avatarUrl = row.string("avatar_url"),
-                    coverUrl = row.string("cover_url"),
+                    avatarUrl = resolveGroupMedia(row.string("avatar_url")),
+                    coverUrl = resolveGroupMedia(row.string("cover_url")),
                     privacy = GroupPrivacy.fromWire(row.string("privacy")),
                     memberCount = row.intOrZero("member_count"),
                     category = row.string("category"),
@@ -175,7 +176,7 @@ class GroupRepositoryImpl(
                 }
             }
         }
-        Resource.Success(parseGroup(group, role, status))
+        Resource.Success(resolveGroupMedia(parseGroup(group, role, status)))
     }
 
     override suspend fun getGroupStats(groupId: String): Resource<GroupStats> = withContext(Dispatchers.IO) {
@@ -311,18 +312,52 @@ class GroupRepositoryImpl(
         localUri: String,
         cover: Boolean,
     ): Resource<String> = withContext(Dispatchers.IO) {
-        val storage = mediaStorage
-            ?: return@withContext Resource.Failure(FailureReason.NOT_CONFIGURED)
-        val uid = currentUid.uid()
-            ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+        val storage = mediaStorage ?: return@withContext Resource.Failure(FailureReason.NOT_CONFIGURED)
+        val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
         val kind = if (cover) "cover" else "avatar"
-        val path = "$uid/groups/$groupId/$kind-${System.currentTimeMillis()}.jpg"
-        storage.uploadImage(
-            localUri = localUri,
-            bucket = MediaBucket.GROUPS,
-            path = path,
-        )
+        val path = "$uid/groups/$groupId/$kind-${java.util.UUID.randomUUID()}.jpg"
+        when (val result = storage.uploadImage(localUri, MediaBucket.GROUPS, path)) {
+            is Resource.Success -> Resource.Success("group-media/$path")
+            is Resource.Failure -> result
+            Resource.Loading -> Resource.Loading
+        }
     }
+
+    override suspend fun uploadGroupPostImage(groupId: String, localUri: String): Resource<String> =
+        withContext(Dispatchers.IO) {
+            val storage = mediaStorage ?: return@withContext Resource.Failure(FailureReason.NOT_CONFIGURED)
+            val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            val path = "$uid/groups/$groupId/posts/${java.util.UUID.randomUUID()}.jpg"
+            when (val result = storage.uploadImage(localUri, MediaBucket.GROUPS, path)) {
+                is Resource.Success -> Resource.Success("group-media/$path")
+                is Resource.Failure -> result
+                Resource.Loading -> Resource.Loading
+            }
+        }
+
+    private val signedGroupMediaCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, String>>()
+
+    private suspend fun resolveGroupMedia(reference: String?): String? {
+        if (reference.isNullOrBlank()) return null
+        if (reference.startsWith("http://") || reference.startsWith("https://")) return reference
+        if (!reference.startsWith("group-media/")) return null
+        val path = reference.removePrefix("group-media/")
+        val cached = signedGroupMediaCache[path]
+        if (cached != null && System.currentTimeMillis() - cached.first < 40L * 60L * 1000L)
+            return cached.second
+        return when (val result = mediaStorage?.signedUrl(MediaBucket.GROUPS, path)) {
+            is Resource.Success -> {
+                signedGroupMediaCache[path] = System.currentTimeMillis() to result.data
+                result.data
+            }
+            else -> null
+        }
+    }
+
+    private suspend fun resolveGroupMedia(group: Group): Group = group.copy(
+        avatarUrl = resolveGroupMedia(group.avatarUrl),
+        coverUrl = resolveGroupMedia(group.coverUrl)
+    )
 
 
     /** Admin mutations are stored as desired RPC calls and replayed in order after reconnect. */
@@ -582,13 +617,42 @@ class GroupRepositoryImpl(
         groupId: String,
         offset: Int,
         limit: Int,
+    ): Resource<List<GroupPost>> = fetchGroupPostsPage(groupId, limit, offset = offset)
+
+    override suspend fun getGroupPostsAfter(
+        groupId: String,
+        cursor: GroupPost,
+        limit: Int,
+    ): Resource<List<GroupPost>> = fetchGroupPostsPage(groupId, limit, cursor = cursor)
+
+    private suspend fun fetchGroupPostsPage(
+        groupId: String,
+        limit: Int,
+        offset: Int = 0,
+        cursor: GroupPost? = null,
     ): Resource<List<GroupPost>> = withContext(Dispatchers.IO) {
         val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
         val uid = currentUid.uid()
+        // Preserve pinned-first ordering while advancing by the final item's sort tuple.
+        // Unlike offset paging, inserts before the cursor cannot shift the next page.
+        val pageFilter = if (cursor == null) {
+            "&offset=$offset"
+        } else {
+            val created = encode(cursor.createdAtCursor ?: java.time.Instant.ofEpochMilli(cursor.createdAt).toString())
+            val id = encode(cursor.id)
+            val samePinAfter = "or(created_at.lt.$created,and(created_at.eq.$created,id.lt.$id))"
+            val pinned = cursor.pinnedAt
+            if (pinned == null) {
+                "&pinned_at=is.null&or=(created_at.lt.$created,and(created_at.eq.$created,id.lt.$id))"
+            } else {
+                val pin = encode(cursor.pinnedAtCursor ?: java.time.Instant.ofEpochMilli(pinned).toString())
+                "&or=(pinned_at.is.null,pinned_at.lt.$pin,and(pinned_at.eq.$pin,$samePinAfter))"
+            }
+        }
         val url = "$base/group_posts?group_id=eq.${encode(groupId)}&is_deleted=eq.false" +
             "&select=*,author:profiles!group_posts_author_id_fkey" +
             "(id,display_name,username,avatar_url)" +
-            "&order=created_at.desc&offset=$offset&limit=$limit"
+            "&order=pinned_at.desc.nullslast,created_at.desc,id.desc&pageFilter&limit=$limit"
         val request = http.authenticatedRequest(url, token).get().build()
         when (val result = executeJsonArray(request)) {
             is Resource.Success -> {
@@ -602,7 +666,10 @@ class GroupRepositoryImpl(
                 } else {
                     emptyMap()
                 }
-                Resource.Success(rows.map { element ->
+                val saved = if (uid != null && rows.size() > 0) {
+                    fetchSavedGroupPosts(uid, rows.mapNotNull { it.asJsonObject.string("id") }, token)
+                } else emptySet()
+                val remotePosts = rows.map { element ->
                     val row = element.asJsonObject
                     val author = row.getAsJsonObject("author")
                     val postId = row.string("id").orEmpty()
@@ -616,15 +683,48 @@ class GroupRepositoryImpl(
                             ?: "",
                         authorAvatarUrl = author?.string("avatar_url"),
                         content = row.string("content").orEmpty(),
-                        mediaUrl = row.string("media_url"),
+                        mediaUrl = resolveGroupMedia(row.string("media_url")),
                         createdAt = parseMillis(row.string("created_at")),
                         editedAt = parseMillisOrNull(row.string("edited_at")),
                         reactionCount = row.intOrZero("reaction_count"),
                         commentCount = row.intOrZero("comment_count"),
                         myReaction = reactions[postId],
                         isAuthor = uid != null && uid == authorId,
+                        pinnedAt = parseMillisOrNull(row.string("pinned_at")),
+                        savedByMe = postId in saved,
+                        createdAtCursor = row.string("created_at"),
+                        pinnedAtCursor = row.string("pinned_at"),
+                        mediaUrls = (row.getAsJsonArray("media_urls")?.mapNotNull { element ->
+                            runCatching { element.asString }.getOrNull()
+                        }.orEmpty().ifEmpty { listOfNotNull(row.string("media_url")) })
+                            .mapNotNull { resolveGroupMedia(it) },
                     )
-                })
+                }
+                val queued = if (cursor == null && offset == 0 && uid != null) {
+                    postOutbox.value
+                        .filter { it.userId == uid && it.groupId == groupId }
+                        .filterNot { item -> deleteOutbox.value.any { it.userId == uid && it.kind == "post" && it.targetId == item.id } }
+                        .sortedByDescending { it.createdAt }
+                        .map { item ->
+                            GroupPost(
+                                id = item.id,
+                                groupId = item.groupId,
+                                authorId = item.userId,
+                                authorName = "أنت",
+                                authorAvatarUrl = null,
+                                content = item.content,
+                                mediaUrl = null,
+                                createdAt = item.createdAt,
+                                editedAt = null,
+                                reactionCount = 0,
+                                commentCount = 0,
+                                myReaction = null,
+                                isAuthor = true,
+                                pendingSync = true,
+                            )
+                        }
+                } else emptyList()
+                Resource.Success((queued + remotePosts).distinctBy { it.id })
             }
             is Resource.Failure -> Resource.Failure(result.reason)
             Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
@@ -652,13 +752,25 @@ class GroupRepositoryImpl(
         }
     }
 
+    private suspend fun fetchSavedGroupPosts(uid: String, ids: List<String>, token: String): Set<String> {
+        if (ids.isEmpty()) return emptySet()
+        val url = "$base/group_post_saves?user_id=eq.${encode(uid)}" +
+            "&post_id=in.(${ids.joinToString(",")})&select=post_id"
+        return when (val result = executeJsonArray(
+            http.authenticatedRequest(url, token).get().build()
+        )) {
+            is Resource.Success -> result.data.mapNotNull { it.asJsonObject.string("post_id") }.toSet()
+            else -> emptySet()
+        }
+    }
+
     override suspend fun createPost(
         groupId: String,
         content: String,
         mediaUrl: String?,
     ): Resource<String> = withContext(Dispatchers.IO) {
         val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
-        if (content.isBlank()) return@withContext Resource.Failure(FailureReason.REQUIRED)
+        if (content.isBlank() && mediaUrl.isNullOrBlank()) return@withContext Resource.Failure(FailureReason.REQUIRED)
         if (!mediaUrl.isNullOrBlank()) {
             val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NETWORK)
             val id = java.util.UUID.randomUUID().toString()
@@ -674,13 +786,39 @@ class GroupRepositoryImpl(
         }
     }
 
-    private suspend fun sendGroupPost(uid: String, id: String, groupId: String, content: String, mediaUrl: String?, token: String): Boolean {
+    override suspend fun createPostWithMedia(
+        groupId: String, content: String, mediaRefs: List<String>
+    ): Resource<String> = withContext(Dispatchers.IO) {
+        if (mediaRefs.isEmpty()) return@withContext createPost(groupId, content, null)
+        val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+        val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NETWORK)
+        val id = java.util.UUID.randomUUID().toString()
+        if (sendGroupPost(uid, id, groupId, content, mediaRefs.first(), token, mediaRefs))
+            Resource.Success(id)
+        else Resource.Failure(FailureReason.NETWORK)
+    }
+
+    override suspend fun deleteUploadedGroupMedia(references: List<String>) {
+        references.filter { it.startsWith("group-media/") }.forEach { ref ->
+            mediaStorage?.deleteObject(MediaBucket.GROUPS, ref.removePrefix("group-media/"))
+        }
+    }
+
+    private suspend fun sendGroupPost(
+        uid: String, id: String, groupId: String, content: String,
+        mediaUrl: String?, token: String, allImages: List<String> = emptyList()
+    ): Boolean {
         val body = JsonObject().apply {
             addProperty("id", id)
             addProperty("group_id", groupId)
             addProperty("author_id", uid)
             addProperty("content", content.trim())
             if (!mediaUrl.isNullOrBlank()) addProperty("media_url", mediaUrl)
+            if (allImages.isNotEmpty()) {
+                add("media_urls", com.google.gson.JsonArray().apply {
+                    allImages.forEach { add(it) }
+                })
+            }
         }
         val request = http.authenticatedRequest("$base/group_posts", token)
             .addHeader("Prefer", "resolution=ignore-duplicates,return=minimal")
@@ -698,23 +836,93 @@ class GroupRepositoryImpl(
         } finally { postOutboxLock.unlock() }
     }
 
-    private suspend fun removeGroupPost(id: String) {
+    /** Atomically cancel an unsent post; waits for any in-flight sync to finish. */
+    private suspend fun cancelQueuedGroupPost(uid: String, id: String): Boolean {
         postOutboxLock.lock()
         try {
-            val next = postOutbox.value.filterNot { it.id == id }
-            postOutbox.value = next
-            withContext(Dispatchers.IO) { jsonStore?.writeList("group_post_outbox.json", next) }
-        } finally { postOutboxLock.unlock() }
+            if (postOutbox.value.none { it.userId == uid && it.id == id }) return false
+            val remaining = postOutbox.value.filterNot { it.userId == uid && it.id == id }
+            postOutbox.value = remaining
+            withContext(Dispatchers.IO) { jsonStore?.writeList("group_post_outbox.json", remaining) }
+            return true
+        } finally {
+            postOutboxLock.unlock()
+        }
     }
 
     private suspend fun drainPostOutbox(uid: String, token: String) {
-        for (item in postOutbox.value.filter { it.userId == uid }) {
-            if (!sendGroupPost(uid, item.id, item.groupId, item.content, null, token)) break
-            removeGroupPost(item.id)
+        while (true) {
+            // Lock across upload + persistence: user cancellation cannot race an upload.
+            postOutboxLock.lock()
+            try {
+                val item = postOutbox.value.firstOrNull { it.userId == uid } ?: return
+                if (!sendGroupPost(uid, item.id, item.groupId, item.content, null, token)) return
+                val remaining = postOutbox.value.filterNot { it.id == item.id }
+                postOutbox.value = remaining
+                withContext(Dispatchers.IO) { jsonStore?.writeList("group_post_outbox.json", remaining) }
+            } finally {
+                postOutboxLock.unlock()
+            }
         }
     }
+    override suspend fun editPost(postId: String, content: String): Resource<Unit> =
+        withContext(Dispatchers.IO) {
+            val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            if (content.trim().isBlank() || content.length > 4000) return@withContext Resource.Failure(FailureReason.REQUIRED)
+            val body = JsonObject().apply { addProperty("content", content.trim()) }
+            val request = http.authenticatedRequest("$base/group_posts?id=eq.${encode(postId)}", token)
+                .addHeader("Prefer", "return=minimal").patch(http.jsonBody(body)).build()
+            when (val result = execute(request)) {
+                is Resource.Success -> Resource.Success(Unit)
+                is Resource.Failure -> Resource.Failure(result.reason)
+                Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
+            }
+        }
+
+    override suspend fun savePost(postId: String, saved: Boolean): Resource<Unit> =
+        withContext(Dispatchers.IO) {
+            val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            val request = if (saved) {
+                val body = JsonObject().apply {
+                    addProperty("post_id", postId)
+                    addProperty("user_id", uid)
+                }
+                http.authenticatedRequest("$base/group_post_saves", token)
+                    .addHeader("Prefer", "resolution=ignore-duplicates,return=minimal")
+                    .post(http.jsonBody(body)).build()
+            } else {
+                http.authenticatedRequest("$base/group_post_saves?post_id=eq.${encode(postId)}&user_id=eq.${encode(uid)}", token)
+                    .delete().build()
+            }
+            when (val result = execute(request)) {
+                is Resource.Success -> Resource.Success(Unit)
+                is Resource.Failure -> Resource.Failure(result.reason)
+                Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
+            }
+        }
+
+    override suspend fun pinPost(postId: String, pinned: Boolean): Resource<Unit> =
+        withContext(Dispatchers.IO) {
+            val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            val body = JsonObject().apply {
+                addProperty("p_post_id", postId)
+                addProperty("p_pinned", pinned)
+            }
+            val request = http.authenticatedRequest("$base/rpc/nexa_set_group_post_pin", token)
+                .post(http.jsonBody(body)).build()
+            when (val result = execute(request)) {
+                is Resource.Success -> Resource.Success(Unit)
+                is Resource.Failure -> Resource.Failure(result.reason)
+                Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
+            }
+        }
+
     override suspend fun deletePost(postId: String): Resource<Unit> = withContext(Dispatchers.IO) {
         val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+        if (cancelQueuedGroupPost(uid, postId)) {
+            return@withContext Resource.Success(Unit)
+        }
         val token = accessToken.token()
         if (token != null) {
             when (val result = sendGroupDelete("post", postId, token)) {
@@ -800,6 +1008,29 @@ class GroupRepositoryImpl(
             Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
         }
     }
+
+    override suspend fun getGroupModerationLog(groupId: String): Resource<List<GroupModerationEntry>> =
+        withContext(Dispatchers.IO) {
+            val token = accessToken.token()
+                ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            val url = "$base/group_moderation_log?group_id=eq.${encode(groupId)}" +
+                "&select=id,actor_id,target_user_id,action,created_at&order=created_at.desc&limit=50"
+            val request = http.authenticatedRequest(url, token).get().build()
+            when (val result = executeJsonArray(request)) {
+                is Resource.Success -> Resource.Success(result.data.map { element ->
+                    val row = element.asJsonObject
+                    GroupModerationEntry(
+                        id = row.string("id").orEmpty(),
+                        action = row.string("action").orEmpty(),
+                        actorId = row.string("actor_id").orEmpty(),
+                        targetUserId = row.string("target_user_id"),
+                        createdAt = parseMillis(row.string("created_at")),
+                    )
+                })
+                is Resource.Failure -> Resource.Failure(result.reason)
+                Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
+            }
+        }
 
     override suspend fun getGroupPostReports(groupId: String): Resource<List<GroupPostReport>> =
         withContext(Dispatchers.IO) {
@@ -913,12 +1144,30 @@ class GroupRepositoryImpl(
 
     // ── Comments ───────────────────────────────────────────────────────────
     override suspend fun getPostComments(postId: String): Resource<List<GroupComment>> =
-        withContext(Dispatchers.IO) {
+        fetchGroupCommentsPage(postId, null, null)
+
+    override suspend fun getPostCommentsPage(
+        postId: String,
+        after: GroupComment?,
+        limit: Int,
+    ): Resource<List<GroupComment>> = fetchGroupCommentsPage(postId, after, limit.coerceIn(1, 100))
+
+    private suspend fun fetchGroupCommentsPage(
+        postId: String,
+        after: GroupComment?,
+        limit: Int?,
+    ): Resource<List<GroupComment>> = withContext(Dispatchers.IO) {
             val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
             val uid = currentUid.uid()
+            val afterFilter = after?.let {
+                val created = encode(it.createdAtCursor ?: java.time.Instant.ofEpochMilli(it.createdAt).toString())
+                val id = encode(it.id)
+                "&or=(created_at.gt.$created,and(created_at.eq.$created,id.gt.$id))"
+            }.orEmpty()
+            val pageLimit = limit?.let { "&limit=$it" }.orEmpty()
             val url = "$base/group_post_comments?post_id=eq.${encode(postId)}&is_deleted=eq.false" +
                 "&select=*,author:profiles!group_post_comments_author_id_fkey" +
-                "(id,display_name,username,avatar_url)&order=created_at.asc"
+                "(id,display_name,username,avatar_url)&order=created_at.asc,id.asc$afterFilter$pageLimit"
             val request = http.authenticatedRequest(url, token).get().build()
             when (val result = executeJsonArray(request)) {
                 is Resource.Success -> Resource.Success(result.data.map { element ->
@@ -937,7 +1186,22 @@ class GroupRepositoryImpl(
                         parentId = row.string("parent_id"),
                         createdAt = parseMillis(row.string("created_at")),
                         editedAt = parseMillisOrNull(row.string("edited_at")),
+                        createdAtCursor = row.string("created_at"),
                         isAuthor = uid != null && uid == authorId,
+                    )
+                } + (if (after == null) commentOutbox.value.filter { it.userId == uid && it.postId == postId } else emptyList()).map { queued ->
+                    GroupComment(
+                        id = queued.id,
+                        postId = queued.postId,
+                        authorId = queued.userId,
+                        authorName = "أنت",
+                        authorAvatarUrl = null,
+                        content = queued.content,
+                        parentId = queued.parentId,
+                        createdAt = queued.createdAt,
+                        editedAt = null,
+                        isAuthor = true,
+                        pendingSync = true
                     )
                 })
                 is Resource.Failure -> Resource.Failure(result.reason)
@@ -1003,6 +1267,10 @@ class GroupRepositoryImpl(
 
     override suspend fun deleteComment(commentId: String): Resource<Unit> = withContext(Dispatchers.IO) {
         val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+        if (commentOutbox.value.any { it.id == commentId && it.userId == uid }) {
+            removeGroupComment(commentId)
+            return@withContext Resource.Success(Unit)
+        }
         val token = accessToken.token()
         if (token != null) {
             when (val result = sendGroupDelete("comment", commentId, token)) {
@@ -1040,7 +1308,7 @@ class GroupRepositoryImpl(
                     id = row.string("id").orEmpty(),
                     groupId = group.string("id").orEmpty(),
                     groupName = group.string("name").orEmpty(),
-                    groupAvatarUrl = group.string("avatar_url"),
+                    groupAvatarUrl = resolveGroupMedia(group.string("avatar_url")),
                     inviterId = inviter?.string("id").orEmpty(),
                     inviterName = inviter?.string("display_name")
                         ?: inviter?.string("username")

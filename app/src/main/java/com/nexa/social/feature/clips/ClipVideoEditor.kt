@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.media3.common.MediaItem
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.Effect
 import androidx.media3.effect.RgbFilter
 import androidx.media3.transformer.Composition
@@ -64,7 +66,13 @@ object ClipVideoEditor {
             .setUri(Uri.parse(inputUri))
             .setClippingConfiguration(clipping)
             .build()
-        val audio = emptyList<androidx.media3.common.audio.AudioProcessor>()
+        val gain = volume.coerceIn(0f, 1f)
+        val audio: List<androidx.media3.common.audio.AudioProcessor> =
+            if (gain >= 0.999f) emptyList()
+            else listOf(ChannelMixingAudioProcessor().apply {
+                putChannelMixingMatrix(ChannelMixingMatrix(1, 1, floatArrayOf(gain)))
+                putChannelMixingMatrix(ChannelMixingMatrix(2, 2, floatArrayOf(gain, 0f, 0f, gain)))
+            })
         val videoEffects: List<Effect> = when (filter) {
             "grayscale" -> listOf(RgbFilter.createGrayscaleFilter())
             "invert" -> listOf(RgbFilter.createInvertedFilter())

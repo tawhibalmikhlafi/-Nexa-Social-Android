@@ -125,7 +125,8 @@ class SupabaseHttp(val config: SupabaseConfig) {
             response.code == 401 -> FailureReason.NOT_AUTHENTICATED
             response.code == 403 -> FailureReason.PERMISSION_DENIED
             response.code == 404 -> FailureReason.NOT_CONFIGURED
-            response.code >= 500 -> FailureReason.NETWORK
+            // An HTTP response proves the server was reached; 5xx is not a device network outage.
+            response.code >= 500 -> FailureReason.GENERIC
             else -> FailureReason.GENERIC
         }
     }

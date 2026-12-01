@@ -18,6 +18,7 @@ class CommunityLocalDataSource(private val store: JsonFileStore) {
         const val POSTS_FILE = "community_posts.json"
         const val LOCAL_COMMUNITIES_FILE = "local_communities.json"
         const val DELETED_FILE = "deleted_communities.json"
+        const val WORLD_OUTBOX_FILE = "world_post_outbox.json"
         val LEGACY_SAMPLE_POST_IDS = setOf("cp_g1", "cp_g2", "cp_c1", "cp_t1")
     }
 
@@ -76,5 +77,22 @@ class CommunityLocalDataSource(private val store: JsonFileStore) {
         store.writeList(DELETED_FILE, ids.map { DeletedEntry(it) })
     }
 
+    @Synchronized
+    fun readWorldPostOutbox(): List<PendingWorldPost> = store.readList(WORLD_OUTBOX_FILE)
+
+    @Synchronized
+    fun writeWorldPostOutbox(items: List<PendingWorldPost>) =
+        store.writeList(WORLD_OUTBOX_FILE, items)
+
     data class DeletedEntry(val id: String)
 }
+
+/** A durable world text post. Client IDs remain the same across retries. */
+data class PendingWorldPost(
+    val id: String,
+    val worldId: String,
+    val userId: String,
+    val authorName: String,
+    val text: String,
+    val createdAt: Long
+)

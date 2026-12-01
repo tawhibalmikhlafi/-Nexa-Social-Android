@@ -361,9 +361,9 @@ fun ProfileScreen(
         Brush.linearGradient(listOf(primaryColor, secondaryColor))
     }
     
-    val darkCardBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
-    val neonPurple = Color(0xFF9D4EDD)
-    val neonBlue = Color(0xFF3A86FF)
+    val darkCardBg = MaterialTheme.colorScheme.surface
+    val neonPurple = MaterialTheme.colorScheme.primary
+    val neonBlue = MaterialTheme.colorScheme.secondary
 
     val totalLikes = remember(posts) { posts.sumOf { it.likeCount } }
 

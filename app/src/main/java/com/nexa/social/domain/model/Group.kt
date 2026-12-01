@@ -108,6 +108,13 @@ data class GroupPost(
     val commentCount: Int,
     val myReaction: ReactionKind?,
     val isAuthor: Boolean = false,
+    val pinnedAt: Long? = null,
+    val savedByMe: Boolean = false,
+    val mediaUrls: List<String> = emptyList(),
+    /** Original database timestamps retain microseconds required by keyset pagination. */
+    val createdAtCursor: String? = null,
+    val pinnedAtCursor: String? = null,
+    val pendingSync: Boolean = false,
 )
 
 data class GroupComment(
@@ -121,6 +128,9 @@ data class GroupComment(
     val createdAt: Long,
     val editedAt: Long?,
     val isAuthor: Boolean = false,
+    val pendingSync: Boolean = false,
+    /** Original server timestamp used for lossless cursor paging. */
+    val createdAtCursor: String? = null,
 )
 
 data class GroupInvite(
@@ -177,4 +187,13 @@ data class GroupPostReport(
     val note: String,
     val createdAt: Long,
     val status: String,
+)
+
+/** Audit entry written by server-side group moderation actions. */
+data class GroupModerationEntry(
+    val id: String,
+    val action: String,
+    val actorId: String,
+    val targetUserId: String?,
+    val createdAt: Long,
 )

@@ -54,6 +54,25 @@ class ConversationViewModel(
 
     private var markedUnread: Set<String> = emptySet()
 
+    private val _loadingOlder = MutableStateFlow(false)
+    val loadingOlder: StateFlow<Boolean> = _loadingOlder.asStateFlow()
+    private val _hasOlder = MutableStateFlow(true)
+    val hasOlder: StateFlow<Boolean> = _hasOlder.asStateFlow()
+
+    fun loadOlder() {
+        if (_loadingOlder.value || !_hasOlder.value) return
+        viewModelScope.launch {
+            _loadingOlder.value = true
+            try {
+                val count = messageRepository.loadOlderMessages(conversationId)
+                if (count == 0) _hasOlder.value = false
+                if (count < 0) _failure.value = FailureReason.NETWORK
+            } finally {
+                _loadingOlder.value = false
+            }
+        }
+    }
+
     init {
         viewModelScope.launch { messageRepository.markConversationRead(conversationId) }
         viewModelScope.launch {
@@ -83,21 +102,43 @@ class ConversationViewModel(
         }
     }
 
-    fun send(text: String, attachmentUri: String? = null) {
-        if (text.isBlank() && attachmentUri.isNullOrBlank()) return
+    private val _sending = MutableStateFlow(false)
+    val sending: StateFlow<Boolean> = _sending.asStateFlow()
+
+    fun send(text: String, attachmentUri: String? = null, onComplete: (Boolean) -> Unit = {}) {
+        if ((text.isBlank() && attachmentUri.isNullOrBlank()) || _sending.value) return
+        // Set synchronously so a second rapid tap cannot enqueue the same message twice.
+        _sending.value = true
         viewModelScope.launch {
-            when (val result = messageRepository.sendMessage(conversationId, text, attachmentUri)) {
-                is Resource.Success -> _failure.value = null
-                is Resource.Failure -> _failure.value = result.reason
-                Resource.Loading -> Unit
+            try {
+                when (val result = messageRepository.sendMessage(conversationId, text, attachmentUri)) {
+                    is Resource.Success -> {
+                        _failure.value = null
+                        onComplete(true)
+                    }
+                    is Resource.Failure -> {
+                        _failure.value = result.reason
+                        onComplete(false)
+                    }
+                    Resource.Loading -> onComplete(false)
+                }
+            } finally {
+                _sending.value = false
             }
         }
     }
 
-    fun edit(messageId: String, text: String) {
-        if (text.isBlank()) return
+    fun edit(messageId: String, text: String, onComplete: (Boolean) -> Unit = {}) {
+        if (text.isBlank() || _sending.value) return
+        _sending.value = true
         viewModelScope.launch {
-            apply(messageRepository.editMessage(messageId, text))
+            try {
+                val result = messageRepository.editMessage(messageId, text)
+                apply(result)
+                onComplete(result is Resource.Success<*>)
+            } finally {
+                _sending.value = false
+            }
         }
     }
 

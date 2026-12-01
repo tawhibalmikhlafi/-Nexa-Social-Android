@@ -3,6 +3,7 @@ package com.nexa.social.core.navigation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,7 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
@@ -101,6 +102,7 @@ import com.nexa.social.feature.studio.StudioScreen
 import com.nexa.social.feature.wellbeing.WellbeingScreen
 import com.nexa.social.feature.worlds.CreateWorldScreen
 import com.nexa.social.feature.worlds.WorldsScreen
+import com.nexa.social.feature.worlds.WorldManagementScreen
 import com.nexa.social.ui.components.NexaPullToRefresh
 import com.nexa.social.ui.components.rememberNexaRefresh
 
@@ -141,6 +143,12 @@ fun NexaRoot() {
         val route = when (target.kind) {
             DeepLinkTarget.Kind.POST -> NexaDestinations.post(target.id)
             DeepLinkTarget.Kind.USER -> NexaDestinations.user(target.id)
+            DeepLinkTarget.Kind.CLIP -> NexaDestinations.clip(target.id)
+            DeepLinkTarget.Kind.GROUP -> NexaDestinations.group(target.id)
+            DeepLinkTarget.Kind.GROUP_POST -> {
+                val parts = target.id.split("/")
+                NexaDestinations.groupComments(parts[0], parts[1])
+            }
         }
         navController.navigate(route) { launchSingleTop = true }
     }
@@ -154,14 +162,12 @@ fun NexaRoot() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
-                                Brush.verticalGradient(
-                                    listOf(Color(0xFF21113F), Color(0xFF100D22), Color(0xFF080A15))
-                                ),
-                                RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+                                MaterialTheme.colorScheme.surface,
+                                RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
                             )
                             .border(
                                 width = 1.dp,
-                                color = Color(0xFF9B62FF).copy(alpha = 0.48f),
+                                color = MaterialTheme.colorScheme.outlineVariant,
                                 shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
                             )
                     ) {
@@ -181,7 +187,7 @@ fun NexaRoot() {
                                                     Badge {
                                                         Text(
                                                             text = if (unreadMessagesCount > 99) "99+" else unreadMessagesCount.toString(),
-                                                            color = Color.White
+                                                            color = MaterialTheme.colorScheme.onError
                                                         )
                                                     }
                                                 }
@@ -189,7 +195,7 @@ fun NexaRoot() {
                                                 Icon(
                                                     imageVector = item.icon,
                                                     contentDescription = stringResource(item.labelRes),
-                                                    modifier = Modifier.size(24.dp)
+                                                    modifier = Modifier.size(26.dp)
                                                 )
                                             }
                                         } else {
@@ -200,13 +206,13 @@ fun NexaRoot() {
                                             )
                                         }
                                     },
-                                    label = { Text(stringResource(item.labelRes)) },
+                                    alwaysShowLabel = false,
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = Color.White,
-                                        selectedTextColor = Color(0xFFE4C8FF),
-                                        indicatorColor = Color(0xFF7546F6).copy(alpha = 0.88f),
-                                        unselectedIconColor = Color(0xFFB9A6D8),
-                                        unselectedTextColor = Color(0xFFB9A6D8)
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primary,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurface,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurface
                                     )
                                 )
                             }
@@ -603,9 +609,18 @@ fun NexaRoot() {
                         communityId = communityId,
                         onBack = { navController.popBackStack() },
                         onOpenSpaces = { id -> navController.navigate(NexaDestinations.spaces(id)) },
+                        onManageWorld = { id -> navController.navigate(NexaDestinations.worldManagement(id)) },
                         onEditWorld = { id -> navController.navigate(NexaDestinations.editWorld(id)) },
                         onOpenProfile = { id -> navController.navigate(NexaDestinations.user(id)) }
                     )
+                }
+
+                composable(
+                    route = NexaDestinations.WORLD_MANAGEMENT,
+                    arguments = listOf(navArgument(NexaDestinations.COMMUNITY_ARG) { type = NavType.StringType })
+                ) { entry ->
+                    val worldId = entry.arguments?.getString(NexaDestinations.COMMUNITY_ARG).orEmpty()
+                    WorldManagementScreen(worldId = worldId, onBack = { navController.popBackStack() })
                 }
 
                 composable(

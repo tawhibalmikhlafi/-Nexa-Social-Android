@@ -26,5 +26,6 @@ data class ClipComment(
     val authorAvatarUrl: String?,
     val content: String,
     val createdAt: Long,
-    val isAuthor: Boolean
+    val isAuthor: Boolean,
+    val pendingSync: Boolean = false
 )

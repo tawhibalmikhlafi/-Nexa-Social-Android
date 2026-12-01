@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -22,8 +25,13 @@ import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,7 +47,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nexa.social.R
 import com.nexa.social.core.common.TimeUtils
 import com.nexa.social.ui.components.CommunityPostCard
-import com.nexa.social.ui.components.LocalDataBanner
 import com.nexa.social.ui.components.NexaAvatar
 import com.nexa.social.ui.components.NexaCard
 import com.nexa.social.ui.components.NexaCover
@@ -51,11 +58,13 @@ import com.nexa.social.ui.components.NexaTopBar
 import com.nexa.social.ui.components.rememberImagePicker
 import com.nexa.social.ui.theme.NexaSpacing
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CommunityDetailsScreen(
     communityId: String,
     onBack: () -> Unit,
     onOpenSpaces: (String) -> Unit = {},
+    onManageWorld: (String) -> Unit = {},
     onEditWorld: (String) -> Unit = {},
     onOpenProfile: (String) -> Unit = {},
     viewModel: CommunityDetailsViewModel = viewModel(
@@ -65,19 +74,45 @@ fun CommunityDetailsScreen(
 ) {
     val community by viewModel.community.collectAsStateWithLifecycle()
     val posts by viewModel.posts.collectAsStateWithLifecycle()
+    val members by viewModel.members.collectAsStateWithLifecycle()
+    val postError by viewModel.postError.collectAsStateWithLifecycle()
+    val publishing by viewModel.publishing.collectAsStateWithLifecycle()
+    val myId by viewModel.myId.collectAsStateWithLifecycle()
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
+    val selectedPostId by viewModel.selectedPostId.collectAsStateWithLifecycle()
+    val selectedComments by viewModel.selectedComments.collectAsStateWithLifecycle()
+    val commentsBusy by viewModel.commentsBusy.collectAsStateWithLifecycle()
+    val loadingMore by viewModel.loadingMore.collectAsStateWithLifecycle()
+    var commentText by rememberSaveable { mutableStateOf("") }
+    var replyingTo by rememberSaveable { mutableStateOf<String?>(null) }
+    var reportPostId by rememberSaveable { mutableStateOf<String?>(null) }
+    var reportReason by rememberSaveable { mutableStateOf("") }
+    var deletePostId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     val current = community
     if (current == null) {
-        Box(Modifier.fillMaxSize()) { NexaTopBar(title = stringResource(R.string.worlds_title), onBack = onBack) }
+        Column(Modifier.fillMaxSize()) {
+            NexaTopBar(title = stringResource(R.string.worlds_title), onBack = onBack)
+            Text("جارٍ تحميل العالم أو التحقق من صلاحية الوصول",
+                modifier = Modifier.padding(NexaSpacing.lg),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         return
     }
+    val canManage = current.createdByMe ||
+        members.any { it.userId == myId && it.role == com.nexa.social.domain.model.CommunityRole.MODERATOR }
 
     Column(modifier = Modifier.fillMaxSize()) {
         NexaTopBar(
             title = current.name,
             onBack = onBack,
             actions = {
+                if (canManage) {
+                    androidx.compose.material3.IconButton(onClick = { onManageWorld(current.id) }) {
+                        Icon(Icons.Filled.Settings, contentDescription = "إدارة العالم")
+                    }
+                }
                 androidx.compose.material3.IconButton(onClick = { onOpenSpaces(current.id) }) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.MenuBook,
@@ -98,7 +133,7 @@ fun CommunityDetailsScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = NexaSpacing.xxxl),
-            verticalArrangement = Arrangement.spacedBy(NexaSpacing.md)
+            verticalArrangement = Arrangement.spacedBy(NexaSpacing.lg)
         ) {
             item {
                 Column(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
@@ -122,24 +157,31 @@ fun CommunityDetailsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(NexaSpacing.md))
-                    if (current.isJoinedLocally) {
+                    if (current.createdByMe) {
+                        Text(stringResource(R.string.world_owner), style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary)
+                    } else if (current.isJoinedLocally) {
                         NexaSecondaryButton(
                             text = stringResource(R.string.action_leave),
                             onClick = viewModel::toggleMembership
                         )
                     } else {
                         NexaPrimaryButton(
-                            text = stringResource(R.string.action_join),
+                            text = if (current.privacy == com.nexa.social.domain.model.WorldPrivacy.PRIVATE)
+                                "طلب الانضمام" else stringResource(R.string.action_join),
                             onClick = viewModel::toggleMembership
                         )
                     }
+                    notice?.let {
+                        Text(it, color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     Spacer(Modifier.height(NexaSpacing.sm))
-                    LocalDataBanner(text = stringResource(R.string.community_join_local_notice))
                 }
             }
 
             item {
-                TabRow(selectedTabIndex = selectedTab) {
+                ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 8.dp) {
                     Tab(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
@@ -148,7 +190,7 @@ fun CommunityDetailsScreen(
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        text = { Text(stringResource(R.string.community_tab_channels)) }
+                        text = { Text("المساحات") }
                     )
                     Tab(
                         selected = selectedTab == 2,
@@ -158,6 +200,11 @@ fun CommunityDetailsScreen(
                     Tab(
                         selected = selectedTab == 3,
                         onClick = { selectedTab = 3 },
+                        text = { Text(stringResource(R.string.community_members)) }
+                    )
+                    Tab(
+                        selected = selectedTab == 4,
+                        onClick = { selectedTab = 4 },
                         text = { Text(stringResource(R.string.community_tab_about)) }
                     )
                 }
@@ -168,10 +215,19 @@ fun CommunityDetailsScreen(
                     if (current.isJoinedLocally) {
                         item {
                             CommunityComposer(
-                                onPublish = { text, imageUri ->
-                                    viewModel.createPost(text, listOfNotNull(imageUri)) { }
+                                allowImages = current.privacy == com.nexa.social.domain.model.WorldPrivacy.PUBLIC_LISTED,
+                                publishing = publishing,
+                                onPublish = { text, imageUri, onSuccess ->
+                                    viewModel.createPost(text, listOfNotNull(imageUri), onSuccess)
                                 }
                             )
+                            if (postError) {
+                                Text(
+                                    text = stringResource(R.string.world_post_save_failed),
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+                                )
+                            }
                         }
                     }
                     if (posts.isEmpty()) {
@@ -188,34 +244,58 @@ fun CommunityDetailsScreen(
                                 post = post,
                                 onLike = { viewModel.togglePostLike(post.id) },
                                 onReaction = { emoji -> viewModel.togglePostLike(post.id, emoji) },
+                                onOpenComments = { viewModel.openComments(post.id) },
+                                onDeletePost = if (canManage || post.author.id == myId)
+                                    ({ deletePostId = post.id }) else null,
+                                onReportPost = if (current.isJoinedLocally && post.author.id != myId)
+                                    ({ reportPostId = post.id }) else null,
                                 onOpenProfile = onOpenProfile,
                                 modifier = Modifier.padding(horizontal = NexaSpacing.lg)
                             )
                         }
                     }
+                    if (posts.isNotEmpty()) item(key = "older-world-posts") {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                            TextButton(onClick = viewModel::loadMorePosts, enabled = !loadingMore) {
+                                Text(if (loadingMore) "جارٍ التحميل..." else "تحميل منشورات أقدم")
+                            }
+                        }
+                    }
                 }
                 1 -> {
-                    if (current.channels.isEmpty()) {
-                        item {
-                            NexaEmptyState(
-                                icon = Icons.Filled.Tag,
-                                title = stringResource(R.string.community_channels_empty),
-                                body = stringResource(R.string.community_tab_channels)
-                            )
-                        }
-                    } else {
-                        items(current.channels, key = { it.id }) { channel ->
-                            NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.Tag, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Column(modifier = Modifier.padding(start = NexaSpacing.sm)) {
-                                        Text(text = channel.name, style = MaterialTheme.typography.titleMedium)
-                                        Text(
-                                            text = channel.topic,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                    item {
+                        NexaCard(
+                            onClick = { onOpenSpaces(current.id) },
+                            modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.MenuBook,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                                Column {
+                                    Text(
+                                        "مساحات العالم المشتركة",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                                    )
+                                    Text(
+                                        "افتح المساحات والموارد والتحديات التي يتشاركها الأعضاء",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        "استعراض المساحات",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                                    )
                                 }
                             }
                         }
@@ -242,6 +322,39 @@ fun CommunityDetailsScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "${event.attendingCount} سيحضرون",
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (current.isJoinedLocally) {
+                                        TextButton(onClick = {
+                                            viewModel.setEventAttendance(event.id,!event.attendingByMe)
+                                        }) {
+                                            Text(if (event.attendingByMe) "إلغاء الحضور" else "سأحضر")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                3 -> {
+                    items(members, key = { it.userId }) { member ->
+                        NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                NexaAvatar(displayName = member.displayName, avatarUri = member.avatarUri, size = 42.dp)
+                                Column(modifier = Modifier.padding(start = NexaSpacing.md)) {
+                                    Text(member.displayName, style = MaterialTheme.typography.titleMedium)
+                                    Text("@${member.username}", style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (member.role == com.nexa.social.domain.model.CommunityRole.OWNER) {
+                                        Text(stringResource(R.string.world_owner), style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary)
                                     }
                                 }
                             }
@@ -273,10 +386,113 @@ fun CommunityDetailsScreen(
             }
         }
     }
+
+    selectedPostId?.let { postId ->
+        ModalBottomSheet(onDismissRequest = {
+            viewModel.closeComments()
+            commentText = ""
+            replyingTo = null
+        }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.lg),
+                verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+            ) {
+                Text("تعليقات المنشور", style = MaterialTheme.typography.titleLarge)
+                if (commentsBusy && selectedComments.isEmpty()) {
+                    Text("جارٍ تحميل التعليقات...")
+                }
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+                ) {
+                    items(selectedComments, key = { it.id }) { comment ->
+                        NexaCard {
+                            Column(modifier = Modifier.padding(
+                                start = if (comment.parentId != null) 18.dp else 0.dp
+                            )) {
+                                Text(comment.author.displayName, style = MaterialTheme.typography.titleSmall)
+                                Text(comment.body, style = MaterialTheme.typography.bodyMedium)
+                                Row {
+                                    if (current.isJoinedLocally) TextButton(onClick = {
+                                        replyingTo = comment.id
+                                    }) { Text("رد") }
+                                    if (comment.mine || canManage) TextButton(onClick = {
+                                        viewModel.deleteComment(comment.id)
+                                    }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+                                }
+                            }
+                        }
+                    }
+                }
+                replyingTo?.let {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("الرد على تعليق", modifier = Modifier.weight(1f))
+                        TextButton(onClick = { replyingTo = null }) { Text("إلغاء الرد") }
+                    }
+                }
+                if (current.isJoinedLocally) {
+                    OutlinedTextField(
+                        value = commentText,
+                        onValueChange = { commentText = it.take(3000) },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("اكتب تعليقًا...") },
+                        maxLines = 4
+                    )
+                    NexaPrimaryButton(
+                        text = if (commentsBusy) "جارٍ الإرسال..." else "نشر التعليق",
+                        enabled = !commentsBusy && commentText.isNotBlank(),
+                        onClick = {
+                            val submitted = commentText
+                            viewModel.submitComment(submitted, replyingTo) { ok ->
+                                if (ok) { commentText = ""; replyingTo = null }
+                            }
+                        }
+                    )
+                }
+                Spacer(Modifier.height(NexaSpacing.xxl))
+            }
+        }
+    }
+
+    reportPostId?.let { postId ->
+        AlertDialog(
+            onDismissRequest = { reportPostId = null },
+            title = { Text("الإبلاغ عن منشور") },
+            text = {
+                OutlinedTextField(
+                    value = reportReason,
+                    onValueChange = { reportReason = it.take(500) },
+                    label = { Text("سبب البلاغ") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.reportPost(postId, reportReason)
+                    reportPostId = null
+                    reportReason = ""
+                }, enabled = reportReason.trim().length >= 3) { Text("إرسال البلاغ") }
+            },
+            dismissButton = { TextButton(onClick = { reportPostId = null }) { Text("إلغاء") } }
+        )
+    }
+
+    deletePostId?.let { postId ->
+        AlertDialog(
+            onDismissRequest = { deletePostId = null },
+            title = { Text("حذف المنشور؟") },
+            text = { Text("لن يمكن استعادة المنشور بعد الحذف") },
+            confirmButton = {
+                TextButton(onClick = { viewModel.deletePost(postId); deletePostId = null }) {
+                    Text("حذف", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deletePostId = null }) { Text("إلغاء") } }
+        )
+    }
 }
 
 @Composable
-private fun CommunityComposer(onPublish: (String, String?) -> Unit) {
+private fun CommunityComposer(allowImages: Boolean, publishing: Boolean, onPublish: (String, String?, () -> Unit) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     var imageUri by rememberSaveable { mutableStateOf<String?>(null) }
     val pickImage = rememberImagePicker { uri -> imageUri = uri?.toString() }
@@ -293,22 +509,21 @@ private fun CommunityComposer(onPublish: (String, String?) -> Unit) {
         )
         if (imageUri != null) {
             Spacer(Modifier.height(NexaSpacing.sm))
-            NexaCover(seed = imageUri!!.hashCode().toLong(), coverUri = imageUri, height = 140.dp)
+            NexaCover(seed = imageUri.hashCode().toLong(), coverUri = imageUri, height = 140.dp)
         }
         Spacer(Modifier.height(NexaSpacing.sm))
         Row(horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
-            NexaSecondaryButton(
+            if (allowImages) NexaSecondaryButton(
                 text = stringResource(R.string.create_add_image),
                 onClick = pickImage,
+                enabled = !publishing,
                 modifier = Modifier.weight(1f)
             )
             NexaPrimaryButton(
                 text = stringResource(R.string.create_publish),
-                enabled = text.isNotBlank() || imageUri != null,
+                enabled = text.isNotBlank() && !publishing,
                 onClick = {
-                    onPublish(text, imageUri)
-                    text = ""
-                    imageUri = null
+                    onPublish(text, imageUri) { text = ""; imageUri = null }
                 },
                 modifier = Modifier.weight(1f)
             )

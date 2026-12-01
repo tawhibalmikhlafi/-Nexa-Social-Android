@@ -19,6 +19,8 @@ data class GroupCommentsUiState(
     val isLoading: Boolean = true,
     val comments: List<GroupComment> = emptyList(),
     val isSaving: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val hasMore: Boolean = true,
     val canManage: Boolean = false,
     val error: String? = null,
 )
@@ -48,9 +50,13 @@ class GroupCommentsViewModel(
 
     fun load() = viewModelScope.launch {
         _state.update { it.copy(isLoading = true, error = null) }
-        when (val result = repo.getPostComments(postId)) {
+        when (val result = repo.getPostCommentsPage(postId, null, COMMENTS_PAGE_SIZE)) {
             is Resource.Success -> _state.update {
-                it.copy(comments = result.data, isLoading = false)
+                it.copy(
+                    comments = result.data.distinctBy { comment -> comment.id },
+                    isLoading = false,
+                    hasMore = result.data.count { comment -> !comment.pendingSync } == COMMENTS_PAGE_SIZE,
+                )
             }
             is Resource.Failure -> _state.update {
                 it.copy(isLoading = false, error = "load_failed")
@@ -59,13 +65,36 @@ class GroupCommentsViewModel(
         }
     }
 
-    fun add(content: String, parentId: String?) {
-        if (content.isBlank()) return
+    fun loadMore() {
+        val current = _state.value
+        if (current.isLoading || current.isLoadingMore || !current.hasMore) return
+        val cursor = current.comments.lastOrNull { !it.pendingSync } ?: return
+        _state.update { it.copy(isLoadingMore = true) }
         viewModelScope.launch {
-            _state.update { it.copy(isSaving = true) }
-            when (repo.addComment(postId, content, parentId)) {
+            when (val result = repo.getPostCommentsPage(postId, cursor, COMMENTS_PAGE_SIZE)) {
+                is Resource.Success -> _state.update {
+                    it.copy(
+                        comments = (it.comments + result.data).distinctBy { comment -> comment.id },
+                        isLoadingMore = false,
+                        hasMore = result.data.count { comment -> !comment.pendingSync } == COMMENTS_PAGE_SIZE,
+                    )
+                }
+                is Resource.Failure -> _state.update { it.copy(isLoadingMore = false, error = "load_more_failed") }
+                Resource.Loading -> _state.update { it.copy(isLoadingMore = false) }
+            }
+        }
+    }
+
+    fun add(content: String, parentId: String?, onAccepted: () -> Unit = {}) {
+        val normalized = content.trim()
+        if (normalized.isBlank() || _state.value.isSaving) return
+        // Claim the send slot synchronously; a second tap cannot launch another request.
+        _state.update { it.copy(isSaving = true, error = null) }
+        viewModelScope.launch {
+            when (repo.addComment(postId, normalized, parentId)) {
                 is Resource.Success -> {
                     _state.update { it.copy(isSaving = false) }
+                    onAccepted()
                     load()
                 }
                 else -> _state.update { it.copy(isSaving = false, error = "comment_failed") }
@@ -73,14 +102,25 @@ class GroupCommentsViewModel(
         }
     }
 
-    fun delete(commentId: String) = viewModelScope.launch {
-        when (repo.deleteComment(commentId)) {
-            is Resource.Success -> load()
-            else -> _state.update { it.copy(error = "delete_failed") }
+    private val deletingComments = mutableSetOf<String>()
+
+    fun delete(commentId: String) {
+        if (!deletingComments.add(commentId)) return
+        viewModelScope.launch {
+            try {
+                when (repo.deleteComment(commentId)) {
+                    is Resource.Success -> load()
+                    else -> _state.update { it.copy(error = "delete_failed") }
+                }
+            } finally {
+                deletingComments.remove(commentId)
+            }
         }
     }
 
     companion object {
+        private const val COMMENTS_PAGE_SIZE = 50
+
         fun factory(groupId: String, postId: String): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 GroupCommentsViewModel(

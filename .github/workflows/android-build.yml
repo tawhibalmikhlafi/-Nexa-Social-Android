@@ -4,8 +4,14 @@ on:
   workflow_dispatch:
   push:
     branches:
+      - fix/nexa-config-audit
+  pull_request:
+    branches:
       - main
-      - feature/nexa-pulse-mvp
+
+concurrency:
+  group: nexa-android-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -32,11 +38,31 @@ jobs:
           } > local.properties
           chmod 600 local.properties
 
+      # Revalidate credentials after the latest repository secret updates.
+      - name: Verify Supabase endpoint and authentication API
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          test "${SUPABASE_URL%/}" = "https://mqtggplwghyidmchzovj.supabase.co" || {
+            echo "::error::SUPABASE_URL points to the wrong Supabase project"
+            exit 1
+          }
+          status=$(curl -sS --connect-timeout 10 --max-time 25 -o /dev/null -w '%{http_code}' \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            "${SUPABASE_URL%/}/auth/v1/health")
+          echo "Supabase Auth health HTTP status: $status"
+          test "$status" = "200" || {
+            echo "::error::Supabase Auth endpoint failed; verify API key and project settings"
+            exit 1
+          }
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Configure Android SDK
         run: |

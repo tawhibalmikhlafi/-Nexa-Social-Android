@@ -1,9 +1,10 @@
 package com.nexa.social.feature.clips
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,11 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,13 +55,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Slider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -64,8 +72,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -81,11 +97,13 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.nexa.social.R
 import com.nexa.social.core.common.TimeUtils
+import com.nexa.social.core.ui.LocalSnackbarHostState
+import com.nexa.social.domain.model.ReportReason
 import com.nexa.social.ui.components.NexaAvatar
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ClipDetailScreen(
     clipId: String,
@@ -93,6 +111,13 @@ fun ClipDetailScreen(
     viewModel: ClipsViewModel = viewModel(factory = ClipsViewModel.Factory)
 ) {
     val clips by viewModel.clips.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val snackbarHost = LocalSnackbarHostState.current
+    val playbackController = remember { ReelPlaybackController(context) }
+    DisposableEffect(playbackController) {
+        onDispose { playbackController.release() }
+    }
+    val screenScope = rememberCoroutineScope()
     val autoplay by viewModel.videoAutoplay.collectAsStateWithLifecycle()
     val dataSaver by viewModel.dataSaver.collectAsStateWithLifecycle()
     val reduceMotion by viewModel.reduceMotion.collectAsStateWithLifecycle()
@@ -101,11 +126,29 @@ fun ClipDetailScreen(
     val commentError by viewModel.commentError.collectAsStateWithLifecycle()
     val currentUserId by viewModel.currentUserId.collectAsStateWithLifecycle()
     val followStates by viewModel.followStates.collectAsStateWithLifecycle()
-    var clipIndex by remember(clipId) { mutableIntStateOf(-1) }
-    LaunchedEffect(clips, clipId) {
-        if (clipIndex < 0 && clips.isNotEmpty()) clipIndex = clips.indexOfFirst { it.id == clipId }.coerceAtLeast(0)
+    val pagerState = rememberPagerState(pageCount = { clips.size.coerceAtLeast(1) })
+    var positioned by remember(clipId) { mutableStateOf(false) }
+    var linkLookupFailed by remember(clipId) { mutableStateOf(false) }
+    LaunchedEffect(clipId) {
+        viewModel.ensureClipLoaded(clipId) { linkLookupFailed = !it }
     }
-    val clip = clips.getOrNull(clipIndex)
+    LaunchedEffect(clips, clipId) {
+        if (!positioned && clips.isNotEmpty()) {
+            val index = clips.indexOfFirst { it.id == clipId }
+            if (index >= 0) {
+                pagerState.scrollToPage(index)
+                positioned = true
+            }
+        }
+    }
+    val clip = clips.getOrNull(pagerState.currentPage)
+    LaunchedEffect(pagerState.currentPage, clips, dataSaver, reduceMotion) {
+        playbackController.retain(
+            clip?.videoUri,
+            clips.getOrNull(pagerState.currentPage + 1)?.videoUri,
+            enablePreload = !dataSaver && !reduceMotion
+        )
+    }
     var playing by remember(clipId) { mutableStateOf(autoplay && !dataSaver && !reduceMotion) }
     var showComments by remember(clipId) { mutableStateOf(false) }
     var resumeAfterComments by remember(clipId) { mutableStateOf(false) }
@@ -114,31 +157,70 @@ fun ClipDetailScreen(
     var showEditCaption by remember(clipId) { mutableStateOf(false) }
     var showDeleteConfirm by remember(clipId) { mutableStateOf(false) }
     var editedCaption by remember(clipId) { mutableStateOf("") }
-    LaunchedEffect(clip?.id) { clip?.let { viewModel.recordView(it.id) } }
+    var muted by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
+    var showReportDialog by remember { mutableStateOf(false) }
+    var showBlockDialog by remember { mutableStateOf(false) }
+    var chosenReason by remember { mutableStateOf(ReportReason.SPAM) }
+
+    // Only refresh while the comments sheet is visible; Supabase remains the source of truth.
+    LaunchedEffect(showComments, clip?.id) {
+        val currentClipId = clip?.id
+        if (showComments && currentClipId != null) {
+            while (true) {
+                delay(8_000L)
+                viewModel.loadComments(currentClipId)
+            }
+        }
+    }
+    LaunchedEffect(clip?.id) {
+        playing = autoplay && !dataSaver && !reduceMotion
+        showComments = false
+        commentText = ""
+        sendingComment = false
+        showMore = false
+        showReportDialog = false
+        showBlockDialog = false
+    }
     LaunchedEffect(clip?.author?.id, currentUserId) {
         clip?.author?.id?.takeIf { it != currentUserId }?.let(viewModel::refreshAuthorFollowState)
     }
 
-    Box(
-        Modifier.fillMaxSize().background(Color.Black).pointerInput(clips, clipIndex, showComments) {
-            if (!showComments) {
-            var drag = 0f
-            detectVerticalDragGestures(
-                onVerticalDrag = { change, amount -> change.consume(); drag += amount },
-                onDragEnd = {
-                    if (kotlin.math.abs(drag) > 70f && clips.isNotEmpty()) {
-                        clipIndex = (clipIndex + if (drag < 0f) 1 else -1).coerceIn(0, clips.lastIndex)
-                        playing = autoplay && !dataSaver && !reduceMotion
-                        showComments = false
-                    }
-                    drag = 0f
-                },
-                onDragCancel = { drag = 0f }
-            )
+    VerticalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxSize(),
+        userScrollEnabled = !showComments && !showEditCaption && !showDeleteConfirm,
+        key = { page -> clips.getOrNull(page)?.id ?: "empty" }
+    ) { page ->
+        if (page != pagerState.currentPage) {
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                clips.getOrNull(page)?.coverUrl?.let { cover ->
+                    AsyncImage(model = cover, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
             }
-        },
-        contentAlignment = Alignment.Center
-    ) {
+            return@VerticalPager
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        if (!positioned) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (!linkLookupFailed) CircularProgressIndicator(color = Color.White)
+                Text(
+                    if (linkLookupFailed) "تعذر العثور على الريلز أو تحميله" else "جارٍ تحميل الريلز...",
+                    color = Color.White,
+                    modifier = Modifier.padding(16.dp)
+                )
+                if (linkLookupFailed) {
+                    TextButton(onClick = {
+                        linkLookupFailed = false
+                        viewModel.ensureClipLoaded(clipId) { linkLookupFailed = !it }
+                    }) { Text("إعادة المحاولة", color = Color.White) }
+                }
+            }
+            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", tint = Color.White)
+            }
+            return@Box
+        }
         if (clip == null) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Filled.Videocam, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
@@ -153,7 +235,14 @@ fun ClipDetailScreen(
 
         val videoUri = clip.videoUri
         if (!videoUri.isNullOrBlank()) {
-            ClipVideo(videoUri, autoplay && !dataSaver && !reduceMotion, playing, { playing = !playing })
+            ClipVideo(
+                uri = videoUri,
+                playbackController = playbackController,
+                playing = playing && !showComments,
+                muted = muted,
+                onTogglePlayback = { playing = !playing },
+                onQualifiedView = { viewModel.recordView(clip.id) }
+            )
         } else Text(stringResource(R.string.clip_no_video), color = Color.White)
 
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
@@ -162,10 +251,13 @@ fun ClipDetailScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", tint = Color.White) }
-                Text(stringResource(R.string.clips_title), color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.clips_title), color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                IconButton(onClick = { muted = !muted }) {
+                    Icon(if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, if (muted) "تشغيل الصوت" else "كتم الصوت", tint = Color.White)
+                }
             }
             Row(
-                Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .40f)).padding(start = 16.dp, end = 10.dp, top = 18.dp, bottom = 24.dp),
+                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .88f)))).padding(start = 16.dp, end = 10.dp, top = 24.dp, bottom = 24.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
                 Column(Modifier.weight(1f)) {
@@ -174,7 +266,9 @@ fun ClipDetailScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(clip.author.displayName, color = Color.White, style = MaterialTheme.typography.titleSmall)
-                            Text(TimeUtils.relativeFromNow(clip.createdAt), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                            Text(TimeUtils.relativeFromNow(clip.createdAt),
+                                color = Color.White.copy(alpha = 0.93f),
+                                style = MaterialTheme.typography.labelMedium)
                         }
                         if (clip.author.id != currentUserId) {
                             val followState = followStates[clip.author.id] ?: "follow"
@@ -197,21 +291,103 @@ fun ClipDetailScreen(
                     IconButton(onClick = { viewModel.toggleSave(clip.id) }) {
                         Icon(if (clip.savedByMe) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, "حفظ", tint = Color.White, modifier = Modifier.size(27.dp))
                     }
-                    Text(clip.viewCount.toString(), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                    Icon(Icons.Filled.Visibility, "المشاهدات", tint = Color.White, modifier = Modifier.size(21.dp))
+                    Text(clip.viewCount.toString(), color = Color.White, style = MaterialTheme.typography.labelSmall)
                     IconButton(onClick = {
                         resumeAfterComments = playing
                         playing = false
                         showComments = true
                         viewModel.loadComments(clip.id)
                     }) { Icon(Icons.Filled.Comment, "التعليقات", tint = Color.White) }
-                    Text(clip.commentCount.toString(), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
-                    if (clip.author.id == currentUserId) {
-                        IconButton(onClick = { editedCaption = clip.caption; showEditCaption = true }) { Icon(Icons.Filled.Edit, "تعديل الوصف", tint = Color.White) }
-                        IconButton(onClick = { showDeleteConfirm = true }) { Icon(Icons.Filled.Delete, "حذف الريلز", tint = Color.White) }
+                    Text(clip.commentCount.toString(), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    IconButton(onClick = {
+                        val link = com.nexa.social.core.navigation.DeepLinkRouter.clipLink(clip.id)
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, link)
+                        }
+                        runCatching { context.startActivity(Intent.createChooser(share, "مشاركة الريلز")) }
+                    }) { Icon(Icons.Filled.Share, "مشاركة الريلز", tint = Color.White) }
+                    Box {
+                        IconButton(onClick = { showMore = true }) {
+                            Icon(Icons.Filled.MoreVert, "خيارات الريلز", tint = Color.White)
+                        }
+                        DropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
+                            if (clip.author.id == currentUserId) {
+                                DropdownMenuItem(text = { Text("تعديل الوصف") }, onClick = {
+                                    showMore = false
+                                    editedCaption = clip.caption
+                                    showEditCaption = true
+                                })
+                                DropdownMenuItem(text = { Text("حذف الريلز") }, onClick = {
+                                    showMore = false
+                                    showDeleteConfirm = true
+                                })
+                            } else {
+                                DropdownMenuItem(text = { Text("الإبلاغ عن الريلز") }, onClick = {
+                                    showMore = false
+                                    chosenReason = ReportReason.SPAM
+                                    showReportDialog = true
+                                })
+                                DropdownMenuItem(text = { Text("حظر هذا الحساب") }, onClick = {
+                                    showMore = false
+                                    showBlockDialog = true
+                                })
+                            }
+                        }
                     }
                 }
             }
         }
+
+        if (showReportDialog) AlertDialog(
+            onDismissRequest = { showReportDialog = false },
+            title = { Text("الإبلاغ عن الريلز") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(
+                        ReportReason.SPAM to "محتوى مزعج",
+                        ReportReason.HARASSMENT to "مضايقة",
+                        ReportReason.HATE_SPEECH to "خطاب كراهية",
+                        ReportReason.VIOLENCE to "عنف",
+                        ReportReason.OTHER to "سبب آخر"
+                    ).forEach { (reason, label) ->
+                        FilterChip(
+                            selected = chosenReason == reason,
+                            onClick = { chosenReason = reason },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showReportDialog = false
+                    viewModel.reportClip(clip.id, chosenReason) { ok ->
+                        screenScope.launch {
+                            snackbarHost?.showSnackbar(if (ok) "تم إرسال البلاغ للمراجعة" else "تعذر إرسال البلاغ")
+                        }
+                    }
+                }) { Text("إرسال البلاغ") }
+            },
+            dismissButton = { TextButton(onClick = { showReportDialog = false }) { Text("إلغاء") } }
+        )
+        if (showBlockDialog) AlertDialog(
+            onDismissRequest = { showBlockDialog = false },
+            title = { Text("حظر الحساب؟") },
+            text = { Text("لن ترغب في مشاهدة محتوى هذا الحساب بعد حظره.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBlockDialog = false
+                    viewModel.blockAuthor(clip.author) { ok ->
+                        if (ok) onBack() else screenScope.launch {
+                            snackbarHost?.showSnackbar("تعذر حظر الحساب")
+                        }
+                    }
+                }) { Text("حظر") }
+            },
+            dismissButton = { TextButton(onClick = { showBlockDialog = false }) { Text("إلغاء") } }
+        )
 
         if (showEditCaption) AlertDialog(
             onDismissRequest = { showEditCaption = false },
@@ -248,7 +424,14 @@ fun ClipDetailScreen(
                 Column(Modifier.fillMaxWidth().heightIn(min = 340.dp, max = 680.dp).imePadding()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Spacer(Modifier.width(28.dp))
-                        Text("التعليقات · ${clip.commentCount}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                        Text(
+                            "التعليقات · ${if (commentsLoading && comments.isEmpty() || commentError && comments.isEmpty()) clip.commentCount else comments.size}",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
                         IconButton(onClick = {
                             scope.launch { sheetState.hide() }.invokeOnCompletion {
                                 showComments = false
@@ -274,10 +457,13 @@ fun ClipDetailScreen(
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(Icons.Filled.Comment, null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Icons.Filled.Comment, null, modifier = Modifier.size(36.dp),
+                                tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.height(12.dp))
                             Text("ابدأ المحادثة", style = MaterialTheme.typography.titleMedium)
-                            Text("كن أول من يعلّق على هذا الريلز", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                            Text("كن أول من يعلّق على هذا الريلز",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center)
                         }
                         else -> LazyColumn(
                             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -289,14 +475,23 @@ fun ClipDetailScreen(
                                     Spacer(Modifier.width(10.dp))
                                     Column(Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(comment.authorName, style = MaterialTheme.typography.labelLarge)
+                                            Text(comment.authorName, style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface)
                                             Spacer(Modifier.width(8.dp))
-                                            Text(TimeUtils.relativeFromNow(comment.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(TimeUtils.relativeFromNow(comment.createdAt),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
                                         }
                                         Spacer(Modifier.height(3.dp))
-                                        Text(comment.content, style = MaterialTheme.typography.bodyMedium)
+                                        Text(comment.content, style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface)
+                                        if (comment.pendingSync) {
+                                            Text("بانتظار إرسال التعليق", style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary)
+                                        }
                                         if (comment.isAuthor) TextButton(onClick = { viewModel.deleteComment(comment.id) }) {
-                                            Text("حذف", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("حذف", color = MaterialTheme.colorScheme.error)
                                         }
                                     }
                                 }
@@ -311,7 +506,8 @@ fun ClipDetailScreen(
                             value = commentText,
                             onValueChange = { commentText = it.take(2000) },
                             modifier = Modifier.weight(1f),
-                            placeholder = { Text("أضف تعليقًا...") },
+                            placeholder = { Text("أضف تعليقًا...",
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)) },
                             maxLines = 4,
                             shape = MaterialTheme.shapes.extraLarge
                         )
@@ -334,7 +530,9 @@ fun ClipDetailScreen(
                             )
                         ) {
                             if (sendingComment) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.Filled.Send, "إرسال التعليق", tint = if (commentText.isNotBlank()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            else Icon(Icons.Filled.Send, "إرسال التعليق",
+                                tint = if (commentText.isNotBlank()) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }
@@ -349,43 +547,60 @@ fun ClipDetailScreen(
                 Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "إيقاف الفيديو" else "تشغيل الفيديو", tint = Color.White, modifier = Modifier.size(38.dp))
             }
         }
+        }
     }
 }
 
 @Composable
-private fun ClipVideo(uri: String, autoplay: Boolean, playing: Boolean, onTogglePlayback: () -> Unit) {
+private fun ClipVideo(uri: String, playbackController: ReelPlaybackController, playing: Boolean, muted: Boolean, onTogglePlayback: () -> Unit, onQualifiedView: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val shouldPlay by rememberUpdatedState(playing)
     var playbackError by remember(uri) { mutableStateOf(false) }
+    var buffering by remember(uri) { mutableStateOf(true) }
+    var qualified by remember(uri) { mutableStateOf(false) }
+    var watchedMs by remember(uri) { mutableStateOf(0L) }
+    val currentViewCallback by rememberUpdatedState(onQualifiedView)
     var positionMs by remember(uri) { mutableStateOf(0L) }
     var durationMs by remember(uri) { mutableStateOf(0L) }
     var seeking by remember(uri) { mutableStateOf(false) }
     var seekValue by remember(uri) { mutableStateOf(0f) }
-    val player = remember(uri) {
-        ExoPlayer.Builder(context).build().apply {
-            repeatMode = Player.REPEAT_MODE_ONE
-            setMediaItem(MediaItem.fromUri(uri))
-            playWhenReady = autoplay
-            addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) { playbackError = true }
-            })
-            prepare()
-        }
+    val player = remember(uri, playbackController) { playbackController.get(uri) }
+    LaunchedEffect(player) {
+        playbackError = player.playerError != null
+        buffering = player.playbackState == Player.STATE_BUFFERING
     }
     LaunchedEffect(playing, player) {
         if (playing) player.play() else player.pause()
     }
+    LaunchedEffect(muted, player) { player.volume = if (muted) 0f else 1f }
     LaunchedEffect(player) {
         while (true) {
             if (!seeking) {
                 positionMs = player.currentPosition.coerceAtLeast(0L)
                 durationMs = player.duration.takeIf { it > 0L && it != androidx.media3.common.C.TIME_UNSET } ?: 0L
             }
+            if (ClipPlaybackPolicy.shouldAccumulate(player.isPlaying, qualified)) {
+                watchedMs += 250L
+                if (ClipPlaybackPolicy.qualifies(watchedMs)) {
+                    qualified = true
+                    currentViewCallback()
+                }
+            }
             delay(250)
         }
     }
     DisposableEffect(player, lifecycleOwner) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                playbackError = true
+                buffering = false
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                buffering = playbackState == Player.STATE_BUFFERING
+            }
+        }
+        player.addListener(listener)
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> player.pause()
@@ -396,7 +611,8 @@ private fun ClipVideo(uri: String, autoplay: Boolean, playing: Boolean, onToggle
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            player.release()
+            player.removeListener(listener)
+            runCatching { player.pause() }
         }
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -406,7 +622,7 @@ private fun ClipVideo(uri: String, autoplay: Boolean, playing: Boolean, onToggle
             update = { view ->
                 view.player = player
                 view.useController = false
-                view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 view.keepScreenOn = playing
             }
         )
@@ -423,6 +639,10 @@ private fun ClipVideo(uri: String, autoplay: Boolean, playing: Boolean, onToggle
                 Text(formatClipTime(durationMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
         }
+        if (buffering && !playbackError) CircularProgressIndicator(
+            modifier = Modifier.align(Alignment.Center).size(36.dp),
+            color = Color.White
+        )
         if (playbackError) Column(
             Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .75f)).padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally

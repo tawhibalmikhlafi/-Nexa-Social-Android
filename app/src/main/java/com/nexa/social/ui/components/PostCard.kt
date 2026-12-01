@@ -3,6 +3,7 @@ package com.nexa.social.ui.components
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.HorizontalDivider
@@ -91,8 +95,8 @@ fun PostCard(
         }
     }
 
-    NexaCard(modifier = modifier, padding = 0) {
-        Column(modifier = Modifier.padding(NexaSpacing.md)) {
+    NexaCard(modifier = modifier, padding = 0, emphasized = true) {
+        Column(modifier = Modifier.padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.sm)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -104,15 +108,16 @@ fun PostCard(
                 NexaAvatar(
                     displayName = authorName,
                     avatarUri = post.author.avatarUri,
-                    size = 43.dp
+                    size = 42.dp
                 )
-                Spacer(Modifier.width(NexaSpacing.md))
+                Spacer(Modifier.width(NexaSpacing.sm))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = authorName,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -122,9 +127,11 @@ fun PostCard(
                             PinnedBadge()
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         AudienceBadge(post.audience)
-                        Spacer(Modifier.width(NexaSpacing.xs))
                         Text(
                             text = meta,
                             style = MaterialTheme.typography.bodySmall,
@@ -141,7 +148,7 @@ fun PostCard(
                     Icon(
                         imageVector = Icons.Filled.MoreVert,
                         contentDescription = stringResource(R.string.post_menu),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -153,6 +160,7 @@ fun PostCard(
                     text = post.title,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onOpenPost() }
@@ -160,14 +168,15 @@ fun PostCard(
             }
 
             if (post.text.isNotBlank()) {
-                Spacer(Modifier.height(NexaSpacing.sm))
+                Spacer(Modifier.height(NexaSpacing.md))
                 Text(
                     text = post.text,
                     style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = if (expanded) Int.MAX_VALUE else 6,
                     overflow = TextOverflow.Ellipsis,
                     onTextLayout = { layout ->
-                        if (!expanded && layout.hasVisualOverflow) textOverflowing = true
+                        if (!expanded) textOverflowing = layout.hasVisualOverflow
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -202,7 +211,7 @@ fun PostCard(
             PostImageGrid(
                 images = images,
                 onOpenPost = onOpenPost,
-                modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+                modifier = Modifier.padding(horizontal = NexaSpacing.md)
             )
         }
 
@@ -212,8 +221,8 @@ fun PostCard(
         }
 
         HorizontalDivider(
-            modifier = Modifier.padding(top = NexaSpacing.sm),
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.32f)
+            modifier = Modifier.padding(top = NexaSpacing.sm, start = NexaSpacing.md, end = NexaSpacing.md),
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.90f)
         )
 
         Row(
@@ -232,21 +241,21 @@ fun PostCard(
             )
             PostAction(
                 icon = Icons.Filled.ChatBubbleOutline,
-                label = stringResource(R.string.post_comment),
+                label = null,
                 contentDescription = stringResource(R.string.post_comment),
                 onClick = onComment,
                 modifier = Modifier.weight(1f)
             )
             PostAction(
                 icon = Icons.AutoMirrored.Filled.Send,
-                label = stringResource(R.string.post_share),
+                label = null,
                 contentDescription = stringResource(R.string.post_share),
                 onClick = onShare,
                 modifier = Modifier.weight(1f)
             )
             PostAction(
                 icon = if (post.savedByMe) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                label = stringResource(R.string.post_save),
+                label = null,
                 tint = if (post.savedByMe) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurface,
                 contentDescription = stringResource(R.string.post_save),
@@ -257,7 +266,7 @@ fun PostCard(
         if (commentPreview.isNotEmpty() || post.commentCount > 0) {
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.xs),
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                color = MaterialTheme.colorScheme.outlineVariant
             )
             Column(
                 modifier = Modifier
@@ -333,7 +342,7 @@ private fun PostStats(post: Post) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(NexaRadius.pill))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
                     .padding(horizontal = NexaSpacing.sm, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -347,7 +356,7 @@ private fun PostStats(post: Post) {
                 Text(
                     text = post.likeCount.toString(),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         }
@@ -355,16 +364,16 @@ private fun PostStats(post: Post) {
         if (post.commentCount > 0) {
             Text(
                 text = stringResource(R.string.post_comments_count, post.commentCount),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
         if (post.shareCount > 0) {
             Spacer(Modifier.width(NexaSpacing.md))
             Text(
                 text = stringResource(R.string.post_shares_count, post.shareCount),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }
@@ -518,7 +527,6 @@ private fun ReactionLikeButton(
                 emoji = displayEmoji,
                 tint = MaterialTheme.colorScheme.primary,
                 contentDescription = stringResource(R.string.post_like),
-                label = stringResource(R.string.post_like),
                 onClick = onLike,
                 onLongClick = { showPicker = true },
                 modifier = Modifier.fillMaxWidth()
@@ -575,14 +583,19 @@ private fun PinnedBadge() {
 private fun AudienceBadge(audience: Audience) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-            .padding(horizontal = NexaSpacing.sm, vertical = NexaSpacing.xs)
+            .padding(6.dp)
     ) {
-        Text(
-            text = audienceLabel(audience),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        Icon(
+            imageVector = when (audience) {
+                Audience.PUBLIC_LOCAL -> Icons.Filled.Public
+                Audience.FOLLOWERS -> Icons.Filled.People
+                Audience.ONLY_ME -> Icons.Filled.Lock
+            },
+            contentDescription = audienceLabel(audience),
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(15.dp)
         )
     }
 }
@@ -606,9 +619,10 @@ private fun PostAction(
     }
     Row(
         modifier = modifier
-            .height(44.dp)
+            .height(46.dp)
             .clip(RoundedCornerShape(NexaRadius.chip))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(NexaRadius.chip))
             .then(interaction),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
@@ -623,7 +637,7 @@ private fun PostAction(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = tint,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
         if (label != null) {

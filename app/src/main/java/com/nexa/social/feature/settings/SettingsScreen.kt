@@ -117,7 +117,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = NexaSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
+            verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
         ) {
             SettingsSectionHeader(stringResource(R.string.settings_section_account))
             SettingsRow(
@@ -167,7 +167,7 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = NexaSpacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
+                    verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
                 ) {
                     NotificationCategoryRow(
                         title = stringResource(R.string.settings_notif_likes),

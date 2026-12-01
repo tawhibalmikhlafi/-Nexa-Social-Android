@@ -5,6 +5,7 @@ import com.nexa.social.domain.model.Group
 import com.nexa.social.domain.model.GroupComment
 import com.nexa.social.domain.model.GroupInvite
 import com.nexa.social.domain.model.GroupMember
+import com.nexa.social.domain.model.GroupModerationEntry
 import com.nexa.social.domain.model.GroupPost
 import com.nexa.social.domain.model.GroupPostReport
 import com.nexa.social.domain.model.GroupSearchResult
@@ -50,6 +51,10 @@ interface GroupRepository {
      */
     suspend fun uploadGroupImage(groupId: String, localUri: String, cover: Boolean): Resource<String>
 
+    /** Upload an image to a protected group-post path, returning a durable object reference. */
+    suspend fun uploadGroupPostImage(groupId: String, localUri: String): Resource<String> =
+        Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
+
     suspend fun joinOrRequest(groupId: String, message: String?): Resource<String>
     suspend fun leaveGroup(groupId: String): Resource<Unit>
     suspend fun getJoinRequests(groupId: String): Resource<List<JoinRequest>>
@@ -66,14 +71,39 @@ interface GroupRepository {
         limit: Int = 20,
     ): Resource<List<GroupPost>>
 
+    /** Fetch the next page after the last visible item using the feed's stable sort keys. */
+    suspend fun getGroupPostsAfter(
+        groupId: String,
+        cursor: GroupPost,
+        limit: Int = 20,
+    ): Resource<List<GroupPost>> = getGroupPosts(groupId, 0, limit)
+
     suspend fun createPost(groupId: String, content: String, mediaUrl: String?): Resource<String>
+    suspend fun createPostWithMedia(groupId: String, content: String, mediaRefs: List<String>): Resource<String> =
+        createPost(groupId, content, mediaRefs.firstOrNull())
+    suspend fun deleteUploadedGroupMedia(references: List<String>) {}
     suspend fun deletePost(postId: String): Resource<Unit>
+    suspend fun editPost(postId: String, content: String): Resource<Unit> =
+        Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
+    suspend fun savePost(postId: String, saved: Boolean): Resource<Unit> =
+        Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
+    suspend fun pinPost(postId: String, pinned: Boolean): Resource<Unit> =
+        Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
     suspend fun submitGroupPostReport(groupId: String, postId: String, postPreview: String, reason: String, note: String): Resource<Unit>
     suspend fun getGroupPostReports(groupId: String): Resource<List<GroupPostReport>>
+    suspend fun getGroupModerationLog(groupId: String): Resource<List<GroupModerationEntry>> =
+        Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
     suspend fun reviewGroupPostReport(reportId: String): Resource<Unit>
     suspend fun reactToPost(postId: String, kind: ReactionKind?): Resource<Unit>
 
     suspend fun getPostComments(postId: String): Resource<List<GroupComment>>
+    /** Returns one chronological page. The cursor is the last non-queued comment. */
+    suspend fun getPostCommentsPage(
+        postId: String,
+        after: GroupComment? = null,
+        limit: Int = 50,
+    ): Resource<List<GroupComment>> = getPostComments(postId)
+
     suspend fun addComment(postId: String, content: String, parentId: String?): Resource<String>
     suspend fun deleteComment(commentId: String): Resource<Unit>
 

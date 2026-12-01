@@ -10,6 +10,7 @@ import com.nexa.social.core.ui.nexaApplication
 import com.nexa.social.domain.model.Group
 import com.nexa.social.domain.model.GroupMember
 import com.nexa.social.domain.model.GroupPost
+import com.nexa.social.domain.model.GroupModerationEntry
 import com.nexa.social.domain.model.GroupPostReport
 import com.nexa.social.domain.model.GroupStats
 import com.nexa.social.domain.model.ReactionKind
@@ -29,6 +30,8 @@ data class GroupDetailUiState(
     val members: List<GroupMember> = emptyList(),
     val stats: GroupStats? = null,
     val groupPostReports: List<GroupPostReport> = emptyList(),
+    val moderationLog: List<GroupModerationEntry> = emptyList(),
+    val isLoadingModerationLog: Boolean = false,
     val isLoadingReports: Boolean = false,
     val isSaving: Boolean = false,
     val isLoadingMore: Boolean = false,
@@ -76,7 +79,7 @@ class GroupDetailViewModel(
 
     fun loadMore() {
         val current = _state.value
-        if (current.isLoadingMore || !current.hasMore || current.isLoading) return
+        if (current.isLoadingMore || !current.hasMore || current.isLoading || current.posts.none { !it.pendingSync }) return
         _state.update { it.copy(isLoadingMore = true) }
         viewModelScope.launch { loadPosts(reset = false) }
     }
@@ -99,16 +102,35 @@ class GroupDetailViewModel(
         }
     }
 
-    fun createPost(content: String, mediaUrl: String?) {
-        if (content.isBlank()) return
+    fun createPost(content: String, imageUris: List<String>, onAccepted: () -> Unit = {}) {
+        val normalized = content.trim()
+        if ((normalized.isBlank() && imageUris.isEmpty()) || _state.value.isSaving) return
+        // Set the pending flag before dispatching: consecutive taps must not duplicate a post.
+        _state.update { it.copy(isSaving = true, error = null) }
         viewModelScope.launch {
-            _state.update { it.copy(isSaving = true) }
-            when (repo.createPost(groupId, content, mediaUrl)) {
+            val uploaded = mutableListOf<String>()
+            for (uri in imageUris.take(5)) {
+                when (val result = repo.uploadGroupPostImage(groupId, uri)) {
+                    is Resource.Success -> uploaded.add(result.data)
+                    else -> {
+                        repo.deleteUploadedGroupMedia(uploaded)
+                        _state.update { it.copy(isSaving = false, error = "upload_failed") }
+                        return@launch
+                    }
+                }
+            }
+            when (repo.createPostWithMedia(groupId, normalized, uploaded)) {
                 is Resource.Success -> {
-                    _state.update { it.copy(isSaving = false) }
+                    _state.update {
+                        it.copy(isSaving = false, successMessage = "تم قبول المنشور للنشر أو المزامنة")
+                    }
+                    onAccepted()
                     refreshPosts()
                 }
-                else -> _state.update { it.copy(isSaving = false, error = "post_failed") }
+                else -> {
+                    repo.deleteUploadedGroupMedia(uploaded)
+                    _state.update { it.copy(isSaving = false, error = "post_failed") }
+                }
             }
         }
     }
@@ -153,10 +175,56 @@ class GroupDetailViewModel(
         }
     }
 
-    fun deletePost(postId: String) = viewModelScope.launch {
-        when (repo.deletePost(postId)) {
-            is Resource.Success -> refreshPosts()
-            else -> _state.update { it.copy(error = "delete_failed") }
+    private val pendingPostActions = mutableSetOf<String>()
+
+    fun editPost(postId: String, content: String, onResult: (Boolean) -> Unit = {}) {
+        if (content.trim().isBlank() || !pendingPostActions.add("edit:$postId")) return
+        viewModelScope.launch {
+            val ok = repo.editPost(postId, content.trim()) is Resource.Success
+            if (ok) refreshPosts()
+            else _state.update { it.copy(error = "edit_failed") }
+            pendingPostActions.remove("edit:$postId")
+            onResult(ok)
+        }
+    }
+
+    fun toggleSaved(postId: String) {
+        val before = _state.value.posts.firstOrNull { it.id == postId } ?: return
+        if (!pendingPostActions.add("save:$postId")) return
+        viewModelScope.launch {
+            val target = !before.savedByMe
+            val result = repo.savePost(postId, target)
+            if (result is Resource.Success) {
+                _state.update { s -> s.copy(posts = s.posts.map {
+                    if (it.id == postId) it.copy(savedByMe = target) else it
+                }) }
+            } else _state.update { it.copy(error = "save_failed") }
+            pendingPostActions.remove("save:$postId")
+        }
+    }
+
+    fun togglePinned(postId: String) {
+        val before = _state.value.posts.firstOrNull { it.id == postId } ?: return
+        if (!pendingPostActions.add("pin:$postId")) return
+        viewModelScope.launch {
+            val ok = repo.pinPost(postId, before.pinnedAt == null) is Resource.Success
+            if (ok) refreshPosts()
+            else _state.update { it.copy(error = "pin_failed") }
+            pendingPostActions.remove("pin:$postId")
+        }
+    }
+
+    fun deletePost(postId: String) {
+        if (!pendingPostActions.add("delete:$postId")) return
+        viewModelScope.launch {
+            try {
+                when (repo.deletePost(postId)) {
+                    is Resource.Success -> refreshPosts()
+                    else -> _state.update { it.copy(error = "delete_failed") }
+                }
+            } finally {
+                pendingPostActions.remove("delete:$postId")
+            }
         }
     }
 
@@ -185,17 +253,37 @@ class GroupDetailViewModel(
         }
     }
 
+    fun loadModerationLog() {
+        if (_state.value.isLoadingModerationLog || _state.value.group?.canManage != true) return
+        _state.update { it.copy(isLoadingModerationLog = true) }
+        viewModelScope.launch {
+            when (val result = repo.getGroupModerationLog(groupId)) {
+                is Resource.Success -> _state.update {
+                    it.copy(moderationLog = result.data, isLoadingModerationLog = false)
+                }
+                is Resource.Failure -> _state.update {
+                    it.copy(isLoadingModerationLog = false, error = "moderation_log_failed")
+                }
+                Resource.Loading -> _state.update { it.copy(isLoadingModerationLog = false) }
+            }
+        }
+    }
+
     fun clearMessage() = _state.update { it.copy(successMessage = null, error = null) }
 
     private suspend fun loadPosts(reset: Boolean) {
         val current = _state.value
-        val offset = if (reset) 0 else current.posts.size
-        when (val result = repo.getGroupPosts(groupId, offset, PAGE_SIZE)) {
+        val page = if (reset || current.posts.isEmpty()) {
+            repo.getGroupPosts(groupId, 0, PAGE_SIZE)
+        } else {
+            repo.getGroupPostsAfter(groupId, current.posts.last { !it.pendingSync }, PAGE_SIZE)
+        }
+        when (val result = page) {
             is Resource.Success -> _state.update { state ->
-                val posts = if (reset) result.data else state.posts + result.data
+                val posts = if (reset) result.data else (state.posts + result.data).distinctBy { it.id }
                 state.copy(
                     posts = posts,
-                    hasMore = result.data.size == PAGE_SIZE,
+                    hasMore = result.data.count { !it.pendingSync } == PAGE_SIZE,
                     isLoadingMore = false,
                 )
             }
@@ -207,10 +295,10 @@ class GroupDetailViewModel(
     }
 
     private suspend fun refreshPosts() {
-        val limit = _state.value.posts.size.coerceAtLeast(PAGE_SIZE)
+        val limit = _state.value.posts.count { !it.pendingSync }.coerceAtLeast(PAGE_SIZE)
         when (val result = repo.getGroupPosts(groupId, 0, limit)) {
             is Resource.Success -> _state.update {
-                it.copy(posts = result.data, hasMore = result.data.size == limit)
+                it.copy(posts = result.data, hasMore = result.data.count { post -> !post.pendingSync } == limit)
             }
             is Resource.Failure -> _state.update { it.copy(error = "posts_failed") }
             Resource.Loading -> Unit
