@@ -305,7 +305,7 @@ class ClipRepositoryImpl(
         val session = sessionFlow.first() as? SessionState.RemoteAccount ?: return Resource.Failure(FailureReason.NOT_CONFIGURED)
         val remoteRows = remote?.getComments(clipId)
         val queued = pendingComments.value.filter { it.userId == session.userId && it.clipId == clipId }.map { item ->
-            ClipComment(item.id, item.clipId, item.userId, item.authorName, item.authorAvatarUrl, item.content, item.createdAt, true)
+            ClipComment(item.id, item.clipId, item.userId, item.authorName, item.authorAvatarUrl, item.content, item.createdAt, true, true)
         }
         if (remoteRows == null && queued.isEmpty()) return Resource.Failure(FailureReason.NETWORK)
         return Resource.Success((remoteRows.orEmpty() + queued).distinctBy { it.id }.sortedBy { it.createdAt })
@@ -320,7 +320,7 @@ class ClipRepositoryImpl(
         if (comment != null) return Resource.Success(comment)
         val item = PendingClipComment(id, session.userId, clipId, user.displayName, user.avatarUri, content.trim(), System.currentTimeMillis())
         enqueueComment(item)
-        return Resource.Success(ClipComment(id, clipId, session.userId, user.displayName, user.avatarUri, content.trim(), item.createdAt, true))
+        return Resource.Success(ClipComment(id, clipId, session.userId, user.displayName, user.avatarUri, content.trim(), item.createdAt, true, true))
     }
 
     private suspend fun enqueueComment(item: PendingClipComment) {
