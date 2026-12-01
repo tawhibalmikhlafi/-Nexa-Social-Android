@@ -552,12 +552,52 @@ class SupabaseWorldDataSource(
             "${http.config.restUrl}/nexa_world_events?select=id,title,starts_at,location&world_id=eq.$worldId&order=starts_at.asc&limit=100", access
         ).get().build()).getOrNull() ?: return@withContext null
         if (!response.successful) return@withContext null
-        rows(response.body).mapNotNull { row ->
-            CommunityEvent(row.string("id") ?: return@mapNotNull null,
+        val eventRows = rows(response.body)
+        val eventIds = eventRows.mapNotNull { it.string("id") }
+        val countsResponse = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/rpc/nexa_world_event_rsvp_counts?select=*", access
+        ).get().build()).getOrNull()
+        val counts = countsResponse?.takeIf { it.successful }?.let { rows(it.body) }
+            ?.mapNotNull { row ->
+                (row.string("event_id") ?: return@mapNotNull null) to
+                    (row.get("attending_count")?.asInt ?: 0)
+            }?.toMap().orEmpty()
+        val userId = uid()
+        val myRsvp = if (userId != null && eventIds.isNotEmpty()) {
+            val rsvpResponse = http.execute(http.authenticatedRequest(
+                "${http.config.restUrl}/nexa_world_event_rsvps?select=event_id&user_id=eq.$userId&event_id=in.(${eventIds.joinToString(",")})", access
+            ).get().build()).getOrNull()
+            rsvpResponse?.takeIf { it.successful }?.let { rows(it.body) }
+                ?.mapNotNull { it.string("event_id") }?.toSet().orEmpty()
+        } else emptySet()
+        eventRows.mapNotNull { row ->
+            val id = row.string("id") ?: return@mapNotNull null
+            CommunityEvent(id,
                 row.string("title").orEmpty(),
                 runCatching { Instant.parse(row.string("starts_at")).toEpochMilli() }.getOrDefault(0L),
-                row.string("location").orEmpty())
+                row.string("location").orEmpty(),
+                counts[id] ?: 0,
+                id in myRsvp)
         }
+    }
+
+    suspend fun setEventAttendance(eventId: String, attending: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val userId = uid() ?: return@withContext false
+        val url = "${http.config.restUrl}/nexa_world_event_rsvps"
+        val request = if (attending) {
+            val body = JsonObject().apply {
+                addProperty("event_id", eventId)
+                addProperty("user_id", userId)
+            }
+            http.authenticatedRequest("$url?on_conflict=event_id,user_id", access)
+                .header("Prefer", "resolution=ignore-duplicates")
+                .post(http.jsonBody(body)).build()
+        } else {
+            http.authenticatedRequest("$url?event_id=eq.$eventId&user_id=eq.$userId", access)
+                .delete().build()
+        }
+        http.execute(request).getOrNull()?.successful == true
     }
 
     suspend fun createEvent(worldId: String, title: String, location: String, startsAt: Long): Boolean =
