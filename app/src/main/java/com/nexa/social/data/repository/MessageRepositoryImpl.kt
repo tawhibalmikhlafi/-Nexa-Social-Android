@@ -27,10 +27,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -113,7 +115,14 @@ class MessageRepositoryImpl(
                         }
                 }
                 combine(
-                    remote.observeConversations(remoteUid).onStart { emit(emptyList()) },
+                    remote.observeConversations(remoteUid)
+                        .distinctUntilChanged()
+                        .onEach { latest ->
+                            withContext(Dispatchers.IO) { local.writeRemoteInbox(remoteUid, latest) }
+                        }
+                        .onStart {
+                            emit(withContext(Dispatchers.IO) { local.readRemoteInbox(remoteUid) })
+                        },
                     pendingMessages,
                     prefs.pinnedConversationIds,
                     prefs.mutedConversationIds,
@@ -179,7 +188,14 @@ class MessageRepositoryImpl(
             if (session is SessionState.RemoteAccount && remote != null) {
                 combine(
                     observeConversations(),
-                    remote.observeMessages(session.userId, id).onStart { emit(emptyList()) },
+                    remote.observeMessages(session.userId, id)
+                        .distinctUntilChanged()
+                        .onEach { latest ->
+                            withContext(Dispatchers.IO) { local.writeRemoteMessages(session.userId, id, latest) }
+                        }
+                        .onStart {
+                            emit(withContext(Dispatchers.IO) { local.readRemoteMessages(session.userId, id) })
+                        },
                     olderMessagePages,
                     hiddenMessageIds
                 ) { inbox, recent, history, hidden ->
@@ -210,7 +226,7 @@ class MessageRepositoryImpl(
     override suspend fun loadOlderMessages(conversationId: String): Int {
         val session = prefs.session.first() as? SessionState.RemoteAccount ?: return 0
         val store = remote ?: return 0
-        val loaded = olderMessagePages.value[conversationId].orEmpty() + store.cachedMessages(conversationId)
+        val loaded = olderMessagePages.value[conversationId].orEmpty() + store.cachedMessages(session.userId, conversationId)
         val oldest = oldestSyncedMessage(loaded) ?: return 0
         val page = store.loadMessagesBefore(session.userId, conversationId, oldest) ?: return -1
         olderMessagePages.update { current ->
