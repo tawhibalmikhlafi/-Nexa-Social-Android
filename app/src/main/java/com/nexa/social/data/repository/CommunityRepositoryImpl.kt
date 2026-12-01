@@ -117,17 +117,22 @@ class CommunityRepositoryImpl(
             if (imageUris.size > 1) throw IllegalStateException("Only one image is supported")
             if (imageUris.isNotEmpty() && world.privacy != WorldPrivacy.PUBLIC_LISTED)
                 throw IllegalStateException("Images require a public world")
+            var uploadedPath: String? = null
             val uploadedUrl = if (imageUris.isNotEmpty()) {
                 val storage = mediaStorage ?: throw IllegalStateException("Storage unavailable")
                 val owner = remoteWorlds.currentUserId() ?: throw IllegalStateException("Sign in required")
                 val path = owner + "/" + java.util.UUID.randomUUID() + ".jpg"
+                uploadedPath = path
                 when (val result = storage.uploadImage(imageUris.first(), MediaBucket.WORLDS, path)) {
                     is Resource.Success -> result.data
                     else -> throw IllegalStateException("Image upload failed")
                 }
             } else null
             val postId = remoteWorlds.createPost(communityId, text, uploadedUrl)
-                ?: throw IllegalStateException("World post could not be saved to server")
+            if (postId == null) {
+                uploadedPath?.let { path -> runCatching { mediaStorage?.deleteObject(MediaBucket.WORLDS, path) } }
+                throw IllegalStateException("World post could not be saved to server")
+            }
             refreshPosts(communityId)
             return _posts.value.firstOrNull { it.id == postId }
                 ?: throw IllegalStateException("World post was not returned by server")
