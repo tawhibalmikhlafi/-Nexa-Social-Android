@@ -302,7 +302,6 @@ private fun CommunityComposer(onPublish: (String, () -> Unit) -> Unit) {
                 enabled = text.isNotBlank(),
                 onClick = {
                     onPublish(text) { text = "" }
-                    imageUri = null
                 },
                 modifier = Modifier.weight(1f)
             )
