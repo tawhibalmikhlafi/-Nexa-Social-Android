@@ -98,27 +98,23 @@ class MessagesViewModel(
     fun deleteConversations(ids: Set<String>, forEveryone: Boolean, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val snapshot = conversations.value
-            var success = ids.isNotEmpty()
+            val deleted = mutableSetOf<String>()
             for (id in ids) {
-                val conversation = snapshot.firstOrNull { it.id == id }
-                if (conversation == null) {
-                    success = false
-                    continue
-                }
-                // Handle every message on the server; the inbox is intentionally metadata-only.
-                if (forEveryone) {
-                    val everyone = runCatching { messageRepository.deleteOwnConversationMessages(id) }.getOrNull()
-                    if (everyone !is Resource.Success<*>) success = false
-                }
-                if (success) {
-                    val mine = runCatching { messageRepository.deleteConversationForMe(id) }.getOrNull()
-                    if (mine !is Resource.Success<*>) success = false
-                }
+                if (snapshot.none { it.id == id }) continue
+                val everyoneOk = !forEveryone || runCatching {
+                    messageRepository.deleteOwnConversationMessages(id) is Resource.Success<*>
+                }.getOrDefault(false)
+                if (!everyoneOk) continue
+                val mineOk = runCatching {
+                    messageRepository.deleteConversationForMe(id) is Resource.Success<*>
+                }.getOrDefault(false)
+                if (mineOk) deleted += id
             }
-            if (success) {
+            if (deleted.isNotEmpty()) {
                 val hidden = preferenceStorage.hiddenConversationIds.first()
-                preferenceStorage.setHiddenConversationIds(hidden + ids)
+                preferenceStorage.setHiddenConversationIds(hidden + deleted)
             }
+            val success = ids.isNotEmpty() && deleted.size == ids.size
             onComplete(success)
         }
     }
