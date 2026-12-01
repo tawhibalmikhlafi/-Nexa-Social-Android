@@ -148,7 +148,7 @@ fun NotificationsScreen(
                 .fillMaxSize()
                 .padding(horizontal = NexaSpacing.lg),
             contentPadding = PaddingValues(top = NexaSpacing.md, bottom = NexaSpacing.xxxl),
-            verticalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
+            verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
         ) {
             if (showFollowRequests) {
                 item { Text("طلبات المتابعة", style = MaterialTheme.typography.titleMedium) }
