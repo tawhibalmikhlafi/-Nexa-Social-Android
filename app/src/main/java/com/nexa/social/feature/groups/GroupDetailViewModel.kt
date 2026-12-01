@@ -99,22 +99,23 @@ class GroupDetailViewModel(
         }
     }
 
-    fun createPost(content: String, imageUri: String?, onAccepted: () -> Unit = {}) {
+    fun createPost(content: String, imageUris: List<String>, onAccepted: () -> Unit = {}) {
         val normalized = content.trim()
-        if ((normalized.isBlank() && imageUri == null) || _state.value.isSaving) return
+        if ((normalized.isBlank() && imageUris.isEmpty()) || _state.value.isSaving) return
         viewModelScope.launch {
             _state.update { it.copy(isSaving = true, error = null) }
-            val mediaPath = if (imageUri != null) {
-                when (val uploaded = repo.uploadGroupPostImage(groupId, imageUri)) {
-                    is Resource.Success -> uploaded.data
+            val uploaded = mutableListOf<String>()
+            for (uri in imageUris.take(5)) {
+                when (val result = repo.uploadGroupPostImage(groupId, uri)) {
+                    is Resource.Success -> uploaded.add(result.data)
                     else -> {
+                        repo.deleteUploadedGroupMedia(uploaded)
                         _state.update { it.copy(isSaving = false, error = "upload_failed") }
                         return@launch
                     }
                 }
-            } else null
-
-            when (repo.createPost(groupId, normalized, mediaPath)) {
+            }
+            when (repo.createPostWithMedia(groupId, normalized, uploaded)) {
                 is Resource.Success -> {
                     _state.update {
                         it.copy(isSaving = false, successMessage = "تم قبول المنشور للنشر أو المزامنة")
@@ -122,7 +123,10 @@ class GroupDetailViewModel(
                     onAccepted()
                     refreshPosts()
                 }
-                else -> _state.update { it.copy(isSaving = false, error = "post_failed") }
+                else -> {
+                    repo.deleteUploadedGroupMedia(uploaded)
+                    _state.update { it.copy(isSaving = false, error = "post_failed") }
+                }
             }
         }
     }
