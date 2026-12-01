@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +32,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +61,7 @@ fun CreateGroupScreen(
     viewModel: CreateGroupViewModel = viewModel(factory = CreateGroupViewModel.Factory),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var step by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(state.createdId) {
         state.createdId?.let(onCreated)
@@ -69,7 +74,7 @@ fun CreateGroupScreen(
         topBar = {
             NexaTopBar(
                 title = stringResource(R.string.groups_create_title),
-                onBack = onBack,
+                onBack = { if (step > 0 && !state.isSaving) step-- else onBack() },
             )
         },
     ) { padding ->
@@ -81,6 +86,15 @@ fun CreateGroupScreen(
                 .padding(NexaSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(NexaSpacing.md),
         ) {
+            Text(
+                text = if (step == 0) "١ من ٢ · هوية المجموعة" else "٢ من ٢ · الخصوصية والمراجعة",
+                style = MaterialTheme.typography.titleMedium
+            )
+            LinearProgressIndicator(
+                progress = { if (step == 0) 0.5f else 1f },
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (step == 0) {
             CoverPicker(
                 coverUri = state.coverUri,
                 onPick = pickCover,
@@ -136,6 +150,12 @@ fun CreateGroupScreen(
                 shape = RoundedCornerShape(NexaRadius.chip),
                 singleLine = true,
             )
+                Button(
+                    enabled = state.name.trim().length in 2..100,
+                    onClick = { step = 1 },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("التالي: الخصوصية") }
+            } else {
             Text(
                 text = stringResource(R.string.groups_privacy_label),
                 style = MaterialTheme.typography.titleSmall,
@@ -155,6 +175,10 @@ fun CreateGroupScreen(
                 )
             }
             PrivacyHint(privacy = state.privacy)
+                Text(
+                    text = "اسم المجموعة: ${state.name.trim()}",
+                    style = MaterialTheme.typography.titleSmall
+                )
             if (state.error != null) {
                 Text(
                     text = stringResource(
@@ -184,6 +208,9 @@ fun CreateGroupScreen(
                     )
                 } else {
                     Text(stringResource(R.string.groups_create_action))
+                }
+            }                TextButton(onClick = { step = 0 }, enabled = !state.isSaving) {
+                    Text("العودة إلى معلومات المجموعة")
                 }
             }
         }
