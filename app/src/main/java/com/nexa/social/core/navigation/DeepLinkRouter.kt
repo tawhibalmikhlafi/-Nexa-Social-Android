@@ -10,7 +10,7 @@ data class DeepLinkTarget(
     val kind: Kind,
     val id: String
 ) {
-    enum class Kind { POST, USER }
+    enum class Kind { POST, USER, CLIP }
 }
 
 /**
@@ -27,6 +27,7 @@ object DeepLinkRouter {
         val kind = when (uri.host?.lowercase()) {
             "post" -> DeepLinkTarget.Kind.POST
             "user" -> DeepLinkTarget.Kind.USER
+            "clip" -> DeepLinkTarget.Kind.CLIP
             else -> return false
         }
         val id = uri.pathSegments.firstOrNull { it.isNotBlank() } ?: return false
@@ -41,4 +42,6 @@ object DeepLinkRouter {
     fun postLink(postId: String): String = "nexasocial://post/$postId"
 
     fun userLink(userId: String): String = "nexasocial://user/$userId"
+
+    fun clipLink(clipId: String): String = "nexasocial://clip/$clipId"
 }
