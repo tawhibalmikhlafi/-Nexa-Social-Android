@@ -287,6 +287,7 @@ interface CommunityRepository {
         rules: List<String>
     ): Community?
     suspend fun updateWorldCover(id: String, imageUri: String): Boolean = false
+    suspend fun removeWorldCover(id: String): Boolean = false
     suspend fun deleteCommunity(id: String): Boolean
     suspend fun searchCommunities(query: String): List<Community>
 }
