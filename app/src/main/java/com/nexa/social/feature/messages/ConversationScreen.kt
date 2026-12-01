@@ -178,6 +178,7 @@ fun ConversationScreen(
     val currentUserId by viewModel.currentUserId.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     val attachmentUrls by viewModel.attachmentUrls.collectAsStateWithLifecycle()
+    val sending by viewModel.sending.collectAsStateWithLifecycle()
     val loadingOlder by viewModel.loadingOlder.collectAsStateWithLifecycle()
     val hasOlder by viewModel.hasOlder.collectAsStateWithLifecycle()
     var input by rememberSaveable { mutableStateOf("") }
@@ -204,7 +205,9 @@ fun ConversationScreen(
     }
 
     fun startVoiceRecording() {
-        val file = File(context.cacheDir, "nexa-voice-\u0024{System.currentTimeMillis()}.m4a")
+        // Private persistent storage keeps queued audio available after cache eviction.
+        val directory = File(context.filesDir, "message_voice").apply { mkdirs() }
+        val file = File(directory, "nexa-voice-${System.currentTimeMillis()}.m4a")
         runCatching {
             MediaRecorder().apply {
                 setAudioSource(MediaRecorder.AudioSource.MIC)
@@ -236,7 +239,11 @@ fun ConversationScreen(
         recordingSeconds = 0
         if (send && file != null && file.exists() && file.length() > 0L) {
             viewModel.send("", Uri.fromFile(file).toString()) { successful ->
-                if (successful) file.delete()
+                // The repository owns the file on success, even when the send is queued offline.
+                if (!successful) {
+                    attachmentUri = Uri.fromFile(file).toString()
+                    Toast.makeText(context, "تعذر إرسال التسجيل؛ حاول مجددًا", Toast.LENGTH_LONG).show()
+                }
             }
         } else file?.delete()
     }
@@ -419,7 +426,7 @@ fun ConversationScreen(
                 Row(verticalAlignment = Alignment.Bottom) {
                     IconButton(
                         onClick = pickAttachment,
-                        enabled = canSend && editing == null && !isRecording,
+                        enabled = canSend && !sending && editing == null && !isRecording,
                         modifier = Modifier.size(48.dp)
                     ) {
                         Icon(Icons.Filled.AttachFile, contentDescription = stringResource(R.string.message_attachment_add), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -472,7 +479,7 @@ fun ConversationScreen(
                                 }
                             }
                         },
-                        enabled = canSend && (input.isNotBlank() || !attachmentUri.isNullOrBlank()) && !isRecording,
+                        enabled = canSend && !sending && (input.isNotBlank() || !attachmentUri.isNullOrBlank()) && !isRecording,
                         modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
