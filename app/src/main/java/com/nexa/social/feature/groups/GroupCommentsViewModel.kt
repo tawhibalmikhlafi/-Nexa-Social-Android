@@ -62,10 +62,12 @@ class GroupCommentsViewModel(
             it.copy(draftContent = content, draftReplyId = replyId, draftReplyName = replyName)
         }
         val prior = lastDraftWrite
-        lastDraftWrite = viewModelScope.launch {
-            prior?.join()
-            repo.saveGroupDraft("comment", postId, GroupDraft(content = content,
-                replyToId = replyId, replyToName = replyName))
+        lastDraftWrite = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                prior?.join()
+                repo.saveGroupDraft("comment", postId, GroupDraft(content = content,
+                    replyToId = replyId, replyToName = replyName))
+            }
         }
     }
 
