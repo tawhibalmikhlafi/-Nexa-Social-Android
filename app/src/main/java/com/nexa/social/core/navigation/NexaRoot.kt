@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -154,14 +155,12 @@ fun NexaRoot() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
-                                Brush.verticalGradient(
-                                    listOf(Color(0xFF21113F), Color(0xFF100D22), Color(0xFF080A15))
-                                ),
+                                MaterialTheme.colorScheme.surface,
                                 RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
                             )
                             .border(
                                 width = 1.dp,
-                                color = Color(0xFF9B62FF).copy(alpha = 0.48f),
+                                color = MaterialTheme.colorScheme.outlineVariant,
                                 shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
                             )
                     ) {
@@ -181,7 +180,7 @@ fun NexaRoot() {
                                                     Badge {
                                                         Text(
                                                             text = if (unreadMessagesCount > 99) "99+" else unreadMessagesCount.toString(),
-                                                            color = Color.White
+                                                            color = MaterialTheme.colorScheme.onError
                                                         )
                                                     }
                                                 }
@@ -202,11 +201,11 @@ fun NexaRoot() {
                                     },
                                     label = { Text(stringResource(item.labelRes)) },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = Color.White,
-                                        selectedTextColor = Color(0xFFE4C8FF),
-                                        indicatorColor = Color(0xFF7546F6).copy(alpha = 0.88f),
-                                        unselectedIconColor = Color(0xFFB9A6D8),
-                                        unselectedTextColor = Color(0xFFB9A6D8)
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 )
                             }
