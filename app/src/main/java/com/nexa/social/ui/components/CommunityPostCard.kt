@@ -100,6 +100,11 @@ fun CommunityPostCard(
             )
         }
 
+        if (post.isLocal) {
+            Text("بانتظار إرسال المنشور — يمكنك إلغاؤه من زر الحذف",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Spacer(Modifier.height(NexaSpacing.sm))
         Box {
             Row(
@@ -112,8 +117,8 @@ fun CommunityPostCard(
                     modifier = Modifier
                         .clip(MaterialTheme.shapes.small)
                         .combinedClickable(
-                            onClick = onLike,
-                            onLongClick = { showPicker = true }
+                            onClick = { if (!post.isLocal) onLike() },
+                            onLongClick = { if (!post.isLocal) showPicker = true }
                         )
                         .padding(horizontal = 6.dp, vertical = NexaSpacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
@@ -140,7 +145,7 @@ fun CommunityPostCard(
                 }
                 Row(
                     modifier = Modifier.clip(MaterialTheme.shapes.small)
-                        .clickable(onClick = onOpenComments)
+                        .clickable { if (!post.isLocal) onOpenComments() }
                         .padding(horizontal = NexaSpacing.xs, vertical = NexaSpacing.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -158,16 +163,6 @@ fun CommunityPostCard(
                     )
                 }
             }
-            if (onDeletePost != null || onReportPost != null) {
-                Column {
-                    if (onDeletePost != null) TextButton(onClick = onDeletePost) {
-                        Text("حذف المنشور", color = MaterialTheme.colorScheme.error)
-                    }
-                    if (onReportPost != null) TextButton(onClick = onReportPost) {
-                        Text("إبلاغ")
-                    }
-                }
-            }
             if (showPicker) {
                 ReactionPicker(
                     expanded = showPicker,
@@ -178,6 +173,17 @@ fun CommunityPostCard(
                         onReaction(emoji)
                     }
                 )
+            }
+        }
+        if (onDeletePost != null || onReportPost != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onDeletePost != null) TextButton(onClick = onDeletePost) {
+                    Text(if (post.isLocal) "إلغاء المنشور" else "حذف المنشور",
+                        color = MaterialTheme.colorScheme.error)
+                }
+                if (onReportPost != null) TextButton(onClick = onReportPost) {
+                    Text("إبلاغ")
+                }
             }
         }
     }
