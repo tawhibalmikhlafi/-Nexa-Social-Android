@@ -88,8 +88,9 @@ class GroupCommentsViewModel(
     fun add(content: String, parentId: String?, onAccepted: () -> Unit = {}) {
         val normalized = content.trim()
         if (normalized.isBlank() || _state.value.isSaving) return
+        // Claim the send slot synchronously; a second tap cannot launch another request.
+        _state.update { it.copy(isSaving = true, error = null) }
         viewModelScope.launch {
-            _state.update { it.copy(isSaving = true, error = null) }
             when (repo.addComment(postId, normalized, parentId)) {
                 is Resource.Success -> {
                     _state.update { it.copy(isSaving = false) }
