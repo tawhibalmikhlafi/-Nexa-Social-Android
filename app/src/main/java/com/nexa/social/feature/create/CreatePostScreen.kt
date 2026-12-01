@@ -151,8 +151,8 @@ fun CreatePostScreen(
                 .verticalScroll(rememberScrollState())
                 .imePadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
             // الشريط العلوي
             Row(
@@ -212,70 +212,60 @@ fun CreatePostScreen(
                 LocalDataBanner(text = stringResource(R.string.notice_local_data_body))
             }
 
-            // معلومات المشارك / الجمهور
+            // Compact author and audience selector: one place to change visibility.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.large)
+                    .clip(RoundedCornerShape(18.dp))
                     .background(NexaSurface)
-                    .padding(14.dp),
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Box(
+                    modifier = Modifier.size(36.dp).clip(CircleShape).background(
+                        Brush.linearGradient(listOf(NexaPurple, NexaLavender))
+                    ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(NexaPurple)
+                    Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+                Text(
+                    text = "إنشاء منشور",
+                    color = NexaText,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    onClick = {
+                        val nextAudience = when (audience) {
+                            Audience.PUBLIC_LOCAL -> Audience.FOLLOWERS
+                            Audience.FOLLOWERS -> Audience.ONLY_ME
+                            Audience.ONLY_ME -> Audience.PUBLIC_LOCAL
+                        }
+                        viewModel.setAudience(nextAudience)
+                    },
+                    shape = RoundedCornerShape(18.dp),
+                    color = NexaSurfaceVariant
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
-                            Icons.Default.Person,
+                            when (audience) {
+                                Audience.PUBLIC_LOCAL -> Icons.Default.Public
+                                Audience.FOLLOWERS -> Icons.Default.People
+                                Audience.ONLY_ME -> Icons.Default.Lock
+                            },
                             contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.align(Alignment.Center)
+                            tint = NexaLavender,
+                            modifier = Modifier.size(16.dp)
                         )
+                        Text(audienceLabel(audience), color = NexaText, fontSize = 12.sp)
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = "تغيير الجمهور", tint = NexaMuted, modifier = Modifier.size(17.dp))
                     }
-                    Column {
-                        Text(
-                            text = "شارك ك: Nexa User",
-                            color = NexaText,
-                            fontSize = 14.sp
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Public,
-                                contentDescription = null,
-                                tint = NexaMuted,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = audienceLabel(audience),
-                                color = NexaMuted,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                }
-                IconButton(onClick = {
-                    val nextAudience = when(audience) {
-                        Audience.PUBLIC_LOCAL -> Audience.FOLLOWERS
-                        Audience.FOLLOWERS -> Audience.ONLY_ME
-                        Audience.ONLY_ME -> Audience.PUBLIC_LOCAL
-                    }
-                    viewModel.setAudience(nextAudience)
-                }) {
-                    Icon(
-                        Icons.Default.ArrowDropDown,
-                        contentDescription = "تغيير الجمهور",
-                        tint = NexaLavender
-                    )
                 }
             }
 
@@ -292,7 +282,7 @@ fun CreatePostScreen(
                         ),
                         MaterialTheme.shapes.large
                     )
-                    .padding(16.dp)
+                    .padding(12.dp)
             ) {
                 if (showMentionSuggestions && filteredUsers.isNotEmpty()) {
                     Row(
@@ -369,14 +359,14 @@ fun CreatePostScreen(
                 color = NexaSurface
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(15.dp))
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(NexaPurple.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -428,57 +418,31 @@ fun CreatePostScreen(
                 }
             }
 
-            // خيارات المنشور (الخصوصية والموقع)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(NexaSurface, RoundedCornerShape(18.dp))
+            // Location remains available, without duplicating audience controls.
+            Surface(
+                onClick = {
+                    tempLocationInput = locationText
+                    showLocationSheet = true
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = NexaSurface
             ) {
-                ListItem(
-                    headlineContent = { Text("الخصوصية", color = NexaText, fontSize = 14.sp) },
-                    supportingContent = { Text("من يمكنه رؤية منشورك؟", color = NexaMuted, fontSize = 12.sp) },
-                    leadingContent = { Icon(Icons.Default.Lock, contentDescription = null, tint = NexaLavender) },
-                    trailingContent = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(audienceLabel(audience), color = NexaLavender, fontSize = 13.sp)
-                            Icon(Icons.Default.ChevronLeft, contentDescription = null, tint = NexaMuted)
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            val next = when(audience) {
-                                Audience.PUBLIC_LOCAL -> Audience.FOLLOWERS
-                                Audience.FOLLOWERS -> Audience.ONLY_ME
-                                Audience.ONLY_ME -> Audience.PUBLIC_LOCAL
-                            }
-                            viewModel.setAudience(next)
-                        }
-                )
-
-                HorizontalDivider(color = NexaBackground, thickness = 1.dp)
-
-                // الموقع (تفعيل الاختيار)
-                ListItem(
-                    headlineContent = { Text("الموقع", color = NexaText, fontSize = 14.sp) },
-                    supportingContent = {
-                        Text(
-                            if (locationText.isBlank()) "إضافة موقع (اختياري)" else locationText,
-                            color = NexaMuted,
-                            fontSize = 12.sp
-                        )
-                    },
-                    leadingContent = { Icon(Icons.Default.LocationOn, contentDescription = null, tint = NexaLavender) },
-                    trailingContent = { Icon(Icons.Default.ChevronLeft, contentDescription = null, tint = NexaMuted) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            tempLocationInput = locationText
-                            showLocationSheet = true
-                        }
-                )
-
-
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Default.LocationOn, contentDescription = null, tint = NexaLavender, modifier = Modifier.size(20.dp))
+                    Text(
+                        if (locationText.isBlank()) "إضافة موقع (اختياري)" else locationText,
+                        color = NexaText,
+                        fontSize = 13.sp,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1
+                    )
+                    Icon(Icons.Default.ChevronLeft, contentDescription = null, tint = NexaMuted, modifier = Modifier.size(20.dp))
+                }
             }
 
             // خيارات متقدمة (تفعيل النوافذ والخيارات)
@@ -523,35 +487,6 @@ fun CreatePostScreen(
                 }
             }
 
-            // نشر بأمان
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(NexaSurface, MaterialTheme.shapes.medium)
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Icon(
-                    Icons.Default.VerifiedUser,
-                    contentDescription = null,
-                    tint = NexaPurple,
-                    modifier = Modifier.size(24.dp)
-                )
-                Column {
-                    Text(
-                        "نشر بأمان",
-                        color = NexaText,
-                        fontSize = 14.sp
-                    )
-                    Text(
-                        "محتواك محمي وفق سياسات الأمان والخصوصية",
-                        color = NexaMuted,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-
             if (publishFailedMessage != null) {
                 Text(
                     text = publishFailedMessage,
@@ -572,33 +507,13 @@ fun CreatePostScreen(
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                NexaSecondaryButton(
-                    text = stringResource(R.string.create_save_draft),
-                    onClick = { viewModel.saveDraft(text, imageUris, extractHashtags(text)) },
-                    icon = Icons.Filled.Save,
-                    enabled = !isPublishing,
-                    modifier = Modifier.weight(1f)
-                )
-                NexaPrimaryButton(
-                    text = stringResource(R.string.create_publish),
-                    enabled = (text.isNotBlank() || imageUris.isNotEmpty()) && !isPublishing,
-                    loading = isPublishing,
-                    onClick = {
-                        val advancedTags = mutableListOf<String>()
-                        if (pinPost) advancedTags.add("مثبت")
-                        if (hideLikes) advancedTags.add("إخفاء_الإعجابات")
-                        if (!allowComments) advancedTags.add("تعليقات_مغلقة")
-                        val combinedTags = (extractHashtags(text) + 
-                            (if (locationText.isNotBlank()) listOf("موقع:$locationText") else emptyList<String>()) +
-                            advancedTags).distinct()
-                        viewModel.publish(text, imageUris, combinedTags)
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            NexaSecondaryButton(
+                text = stringResource(R.string.create_save_draft),
+                onClick = { viewModel.saveDraft(text, imageUris, extractHashtags(text)) },
+                icon = Icons.Filled.Save,
+                enabled = !isPublishing,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         // Bottom Sheet: Location
