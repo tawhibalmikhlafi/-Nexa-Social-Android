@@ -614,7 +614,7 @@ class GroupRepositoryImpl(
         val url = "$base/group_posts?group_id=eq.${encode(groupId)}&is_deleted=eq.false" +
             "&select=*,author:profiles!group_posts_author_id_fkey" +
             "(id,display_name,username,avatar_url)" +
-            "&order=created_at.desc&offset=$offset&limit=$limit"
+            "&order=pinned_at.desc.nullslast,created_at.desc,id.desc&offset=$offset&limit=$limit"
         val request = http.authenticatedRequest(url, token).get().build()
         when (val result = executeJsonArray(request)) {
             is Resource.Success -> {
@@ -628,6 +628,9 @@ class GroupRepositoryImpl(
                 } else {
                     emptyMap()
                 }
+                val saved = if (uid != null && rows.size() > 0) {
+                    fetchSavedGroupPosts(uid, rows.mapNotNull { it.asJsonObject.string("id") }, token)
+                } else emptySet()
                 Resource.Success(rows.map { element ->
                     val row = element.asJsonObject
                     val author = row.getAsJsonObject("author")
@@ -649,6 +652,8 @@ class GroupRepositoryImpl(
                         commentCount = row.intOrZero("comment_count"),
                         myReaction = reactions[postId],
                         isAuthor = uid != null && uid == authorId,
+                        pinnedAt = parseMillisOrNull(row.string("pinned_at")),
+                        savedByMe = postId in saved,
                     )
                 })
             }
@@ -675,6 +680,18 @@ class GroupRepositoryImpl(
                 postId to kind
             }.toMap()
             else -> emptyMap()
+        }
+    }
+
+    private suspend fun fetchSavedGroupPosts(uid: String, ids: List<String>, token: String): Set<String> {
+        if (ids.isEmpty()) return emptySet()
+        val url = "$base/group_post_saves?user_id=eq.${encode(uid)}" +
+            "&post_id=in.(${ids.joinToString(",")})&select=post_id"
+        return when (val result = executeJsonArray(
+            http.authenticatedRequest(url, token).get().build()
+        )) {
+            is Resource.Success -> result.data.mapNotNull { it.asJsonObject.string("post_id") }.toSet()
+            else -> emptySet()
         }
     }
 
@@ -739,6 +756,59 @@ class GroupRepositoryImpl(
             removeGroupPost(item.id)
         }
     }
+    override suspend fun editPost(postId: String, content: String): Resource<Unit> =
+        withContext(Dispatchers.IO) {
+            val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            if (content.trim().isBlank() || content.length > 4000) return@withContext Resource.Failure(FailureReason.REQUIRED)
+            val body = JsonObject().apply { addProperty("content", content.trim()) }
+            val request = http.authenticatedRequest("$base/group_posts?id=eq.${encode(postId)}", token)
+                .addHeader("Prefer", "return=minimal").patch(http.jsonBody(body)).build()
+            when (val result = execute(request)) {
+                is Resource.Success -> Resource.Success(Unit)
+                is Resource.Failure -> Resource.Failure(result.reason)
+                Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
+            }
+        }
+
+    override suspend fun savePost(postId: String, saved: Boolean): Resource<Unit> =
+        withContext(Dispatchers.IO) {
+            val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            val request = if (saved) {
+                val body = JsonObject().apply {
+                    addProperty("post_id", postId)
+                    addProperty("user_id", uid)
+                }
+                http.authenticatedRequest("$base/group_post_saves", token)
+                    .addHeader("Prefer", "resolution=ignore-duplicates,return=minimal")
+                    .post(http.jsonBody(body)).build()
+            } else {
+                http.authenticatedRequest("$base/group_post_saves?post_id=eq.${encode(postId)}&user_id=eq.${encode(uid)}", token)
+                    .delete().build()
+            }
+            when (val result = execute(request)) {
+                is Resource.Success -> Resource.Success(Unit)
+                is Resource.Failure -> Resource.Failure(result.reason)
+                Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
+            }
+        }
+
+    override suspend fun pinPost(postId: String, pinned: Boolean): Resource<Unit> =
+        withContext(Dispatchers.IO) {
+            val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            val body = JsonObject().apply {
+                addProperty("p_post_id", postId)
+                addProperty("p_pinned", pinned)
+            }
+            val request = http.authenticatedRequest("$base/rpc/nexa_set_group_post_pin", token)
+                .post(http.jsonBody(body)).build()
+            when (val result = execute(request)) {
+                is Resource.Success -> Resource.Success(Unit)
+                is Resource.Failure -> Resource.Failure(result.reason)
+                Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
+            }
+        }
+
     override suspend fun deletePost(postId: String): Resource<Unit> = withContext(Dispatchers.IO) {
         val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
         val token = accessToken.token()
