@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,9 +65,9 @@ fun GroupCommentsScreen(
     ),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var text by remember { mutableStateOf("") }
-    var replyToId by remember { mutableStateOf<String?>(null) }
-    var replyToName by remember { mutableStateOf<String?>(null) }
+    val text = state.draftContent
+    val replyToId = state.draftReplyId
+    val replyToName = state.draftReplyName
     val threaded = remember(state.comments) { threadComments(state.comments) }
 
     val title = if (state.comments.isEmpty()) {
@@ -101,6 +102,7 @@ fun GroupCommentsScreen(
 
                 state.comments.isEmpty() -> EmptyComments(
                     error = state.error != null,
+                    onRetry = viewModel::load,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
@@ -134,12 +136,19 @@ fun GroupCommentsScreen(
                             depth = entry.depth,
                             canDelete = comment.isAuthor || state.canManage,
                             onOpenProfile = { onOpenProfile(comment.authorId) },
-                            onReply = {
-                                replyToId = comment.id
-                                replyToName = comment.authorName
-                            },
+                            onReply = { viewModel.updateDraft(text, comment.id, comment.authorName) },
                             onDelete = { viewModel.delete(comment.id) },
                         )
+                    }
+                    if (state.hasMore || state.isLoadingMore) {
+                        item {
+                            TextButton(onClick = viewModel::loadMore,
+                                enabled = !state.isLoadingMore) {
+                                Text(if (state.isLoadingMore) "جارٍ تحميل التعليقات..." else "عرض المزيد من التعليقات")
+                            }
+                        }
+                    } else if (state.error == "load_more_failed") {
+                        item { TextButton(onClick = viewModel::loadMore) { Text("إعادة محاولة التحميل") } }
                     }
                 }
             }
@@ -147,25 +156,20 @@ fun GroupCommentsScreen(
             if (replyToName != null) {
                 ReplyBanner(
                     name = replyToName.orEmpty(),
-                    onCancel = {
-                        replyToId = null
-                        replyToName = null
-                    },
+                    onCancel = { viewModel.updateDraft(text, null, null) },
                 )
             }
 
             Composer(
                 text = text,
-                onTextChange = { text = it },
+                onTextChange = { viewModel.updateDraft(it, replyToId, replyToName) },
                 enabled = text.isNotBlank() && !state.isSaving,
                 onSend = {
                     val submitted = text
                     val target = replyToId
                     viewModel.add(submitted, target) {
-                        if (text == submitted) {
-                            text = ""
-                            replyToId = null
-                            replyToName = null
+                        if (state.draftContent == submitted && state.draftReplyId == target) {
+                            viewModel.updateDraft("", null, null)
                         }
                     }
                 },
@@ -175,7 +179,7 @@ fun GroupCommentsScreen(
 }
 
 @Composable
-private fun EmptyComments(error: Boolean, modifier: Modifier = Modifier) {
+private fun EmptyComments(error: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier.padding(NexaSpacing.lg),
         contentAlignment = Alignment.Center,
@@ -208,6 +212,7 @@ private fun EmptyComments(error: Boolean, modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                 )
+                TextButton(onClick = onRetry) { Text("إعادة المحاولة") }
             }
         }
     }
