@@ -71,9 +71,11 @@ class GroupDetailViewModel(
         val safeImages = images.distinct().take(5)
         _state.update { it.copy(postDraftText = content, postDraftImages = safeImages, draftLoaded = true) }
         val previous = lastDraftWrite
-        lastDraftWrite = viewModelScope.launch {
-            previous?.join()
-            repo.saveGroupDraft("post", groupId, GroupDraft(content, safeImages))
+        lastDraftWrite = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                previous?.join()
+                repo.saveGroupDraft("post", groupId, GroupDraft(content, safeImages))
+            }
         }
     }
 
