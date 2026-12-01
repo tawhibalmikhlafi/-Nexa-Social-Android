@@ -42,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -53,6 +54,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import androidx.media3.ui.AspectRatioFrameLayout
 import coil.compose.AsyncImage
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -295,6 +301,7 @@ fun ClipsScreen(
                     }
                 }
                 1 -> {
+                    pendingVideo?.let { ReelEditorPreview(it) }
                     Text("الفيديو المحدد · ${(durationMs / 1000f).toInt()} ثانية",
                         style = MaterialTheme.typography.titleSmall)
                     TextButton(onClick = { videoPicker.launch("video/*") }) { Text("تغيير الفيديو") }
@@ -344,6 +351,8 @@ fun ClipsScreen(
                     ) { Text("التالي: المعاينة والنشر") }
                 }
                 else -> {
+                    pendingVideo?.let { ReelEditorPreview(it) }
+                    Text("معاينة الفيديو الأصلي (تُطبّق التعديلات عند النشر)", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                     Text("جاهز للنشر · فيديو مدته ${((trimEndMs - trimStartMs) / 1000f).toInt()} ثانية",
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.titleSmall)
@@ -405,4 +414,28 @@ fun ClipsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun ReelEditorPreview(uri: String) {
+    val context = LocalContext.current
+    val player = remember(uri) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(uri))
+            playWhenReady = false
+            prepare()
+        }
+    }
+    DisposableEffect(player) {
+        onDispose { player.release() }
+    }
+    AndroidView(
+        factory = { PlayerView(it).apply {
+            useController = true
+            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+        } },
+        update = { view -> view.player = player },
+        modifier = Modifier.fillMaxWidth().height(200.dp)
+            .clip(RoundedCornerShape(16.dp))
+    )
 }
