@@ -9,6 +9,8 @@ import com.nexa.social.domain.model.Community
 import com.nexa.social.domain.model.CommunityCategory
 import com.nexa.social.domain.model.WorldPrivacy
 import com.nexa.social.domain.model.CommunityPost
+import com.nexa.social.domain.model.CommunityMember
+import com.nexa.social.domain.model.CommunityRole
 import com.nexa.social.domain.model.UserSummary
 import com.nexa.social.domain.model.AccountOrigin
 import java.time.Instant
@@ -39,8 +41,55 @@ class SupabaseWorldDataSource(
         val joinedIds = if (memberships?.successful == true) runCatching {
             JsonParser.parseString(memberships.body).asJsonArray.mapNotNull { it.asJsonObject.string("world_id") }.toSet()
         }.getOrDefault(emptySet()) else emptySet()
+        val memberResponse = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_members?select=world_id", access
+        ).get().build()).getOrNull()
+        val counts = if (memberResponse?.successful == true) runCatching {
+            JsonParser.parseString(memberResponse.body).asJsonArray.mapNotNull {
+                it.asJsonObject.string("world_id")
+            }.groupingBy { it }.eachCount()
+        }.getOrDefault(emptyMap()) else emptyMap()
         rows.mapNotNull { runCatching { mapWorld(it.asJsonObject, userId) }.getOrNull() }
-            .map { it.copy(isJoinedLocally = it.createdByMe || it.id in joinedIds) }
+            .map { it.copy(isJoinedLocally = it.createdByMe || it.id in joinedIds,
+                sampleMemberCount = (counts[it.id] ?: 0) + 1) }
+    }
+
+
+    suspend fun members(worldId: String): List<CommunityMember>? = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext null
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_members?select=world_id,user_id,joined_at&world_id=eq.$worldId&limit=200", access
+        ).get().build()).getOrNull() ?: return@withContext null
+        if (!response.successful) return@withContext null
+        val rows = runCatching { JsonParser.parseString(response.body).asJsonArray.map { it.asJsonObject } }
+            .getOrNull() ?: return@withContext null
+        val worldResponse = http.execute(http.authenticatedRequest(
+            "$endpoint?select=owner_id&id=eq.$worldId", access
+        ).get().build()).getOrNull()
+        val ownerId = if (worldResponse?.successful == true) runCatching {
+            JsonParser.parseString(worldResponse.body).asJsonArray.first().asJsonObject.string("owner_id")
+        }.getOrNull() else null
+        val ids = (rows.mapNotNull { it.string("user_id") } + listOfNotNull(ownerId)).distinct()
+        val profileResponse = if (ids.isNotEmpty()) http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/profiles?select=id,username,display_name,avatar_url&id=in.(${ids.joinToString(",")})", access
+        ).get().build()).getOrNull() else null
+        val profiles = if (profileResponse?.successful == true) runCatching {
+            JsonParser.parseString(profileResponse.body).asJsonArray.map { it.asJsonObject }
+                .associateBy { it.string("id") }
+        }.getOrDefault(emptyMap()) else emptyMap()
+        ids.map { id ->
+            val row = rows.firstOrNull { it.string("user_id") == id }
+            val profile = profiles[id]
+            CommunityMember(
+                userId = id, communityId = worldId,
+                username = profile?.string("username") ?: id.take(8),
+                displayName = profile?.string("display_name") ?: id.take(8),
+                avatarUri = profile?.string("avatar_url"),
+                role = if (id == ownerId) CommunityRole.OWNER else CommunityRole.MEMBER,
+                joinedAt = runCatching { Instant.parse(row?.string("joined_at")).toEpochMilli() }.getOrDefault(0L),
+                isSample = false
+            )
+        }
     }
 
     suspend fun create(name: String, description: String, category: CommunityCategory, privacy: WorldPrivacy, rules: List<String>): Community? =
