@@ -166,11 +166,11 @@ class SupabaseWorldDataSource(
     }
 
 
-    suspend fun posts(worldId: String): List<CommunityPost>? = withContext(Dispatchers.IO) {
+    suspend fun posts(worldId: String, offset: Int = 0, limit: Int = 40): List<CommunityPost>? = withContext(Dispatchers.IO) {
         val access = token() ?: return@withContext null
         val userId = uid() ?: return@withContext null
         val response = http.execute(http.authenticatedRequest(
-            "${http.config.restUrl}/nexa_world_posts?select=id,world_id,author_id,body,image_url,created_at&world_id=eq.$worldId&order=created_at.desc&limit=200",
+            "${http.config.restUrl}/nexa_world_posts?select=id,world_id,author_id,body,image_url,created_at&world_id=eq.$worldId&order=created_at.desc,id.desc&limit=${limit.coerceIn(1,100)}&offset=${offset.coerceAtLeast(0)}",
             access
         ).get().build()).getOrNull() ?: return@withContext null
         if (!response.successful) return@withContext null
@@ -183,6 +183,15 @@ class SupabaseWorldDataSource(
         val reactions = if (reactionResponse?.successful == true) runCatching {
             JsonParser.parseString(reactionResponse.body).asJsonArray.map { it.asJsonObject }
         }.getOrDefault(emptyList()) else emptyList()
+        val commentResponse = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/rpc/nexa_world_post_comment_counts?select=*", access
+        ).get().build()).getOrNull()
+        val commentCounts = if (commentResponse?.successful == true) runCatching {
+            JsonParser.parseString(commentResponse.body).asJsonArray.mapNotNull { element ->
+                val id = element.asJsonObject.string("post_id") ?: return@mapNotNull null
+                id to (element.asJsonObject.get("comment_count")?.asInt ?: 0)
+            }.toMap()
+        }.getOrDefault(emptyMap()) else emptyMap()
         val authorIds = rows.mapNotNull { runCatching { it.asJsonObject.string("author_id") }.getOrNull() }.distinct()
         val profileResponse = if (authorIds.isNotEmpty()) http.execute(http.authenticatedRequest(
             "${http.config.restUrl}/profiles?select=id,username,display_name,avatar_url&id=in.(${authorIds.joinToString(",")})", access
@@ -206,7 +215,7 @@ class SupabaseWorldDataSource(
                     text = row.string("body").orEmpty(), imageUri = row.string("image_url"),
                     createdAt = runCatching { Instant.parse(row.string("created_at")).toEpochMilli() }.getOrDefault(0L),
                     likeCount = reactions.count { it.string("post_id") == id },
-                    commentCount = 0, likedByMe = mine != null,
+                    commentCount = commentCounts[id] ?: 0, likedByMe = mine != null,
                     myReaction = mine?.string("reaction"), isLocal = false
                 )
             }.getOrNull()
