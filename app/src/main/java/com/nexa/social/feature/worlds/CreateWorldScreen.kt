@@ -56,6 +56,7 @@ fun CreateWorldScreen(
     var rulesText by remember { mutableStateOf("") }
     var prefilled by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
 
     LaunchedEffect(existing) {
         val current = existing
@@ -130,10 +131,12 @@ fun CreateWorldScreen(
         Spacer(Modifier.height(NexaSpacing.sm))
         NexaPrimaryButton(
             text = stringResource(R.string.action_save),
-            enabled = name.trim().length >= 3,
+            enabled = !isSaving && name.trim().length >= 3 && (!viewModel.isEditing || viewModel.canEdit(existing)),
             onClick = {
+                isSaving = true
                 val rules = rulesText.split("\n").map { it.trim() }.filter { it.isNotBlank() }
-                viewModel.submit(name, description, category, privacy, rules) { reason, id ->
+                viewModel.submit(name.trim(), description.trim(), category, privacy, rules) { reason, id ->
+                    isSaving = false
                     if (reason == null && id != null) {
                         snackbarHost?.let { host -> scope.launch { host.showSnackbar(savedMessage) } }
                         onSaved(id)
