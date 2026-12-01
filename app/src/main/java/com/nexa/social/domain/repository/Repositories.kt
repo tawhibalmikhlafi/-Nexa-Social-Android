@@ -14,6 +14,7 @@ import com.nexa.social.domain.model.Community
 import com.nexa.social.domain.model.WorldComment
 import com.nexa.social.domain.model.WorldJoinRequest
 import com.nexa.social.domain.model.WorldInvitation
+import com.nexa.social.domain.model.WorldReport
 import com.nexa.social.domain.model.CommunityRole
 import com.nexa.social.domain.model.CommunityCategory
 import com.nexa.social.domain.model.CommunityMember
@@ -265,6 +266,8 @@ interface CommunityRepository {
     suspend fun addWorldPostComment(postId: String, parentId: String?, text: String): Boolean = false
     suspend fun deleteWorldPostComment(commentId: String): Boolean = false
     suspend fun reportWorldPost(communityId: String, postId: String, reason: String): Boolean = false
+    suspend fun worldReports(communityId: String): List<WorldReport> = emptyList()
+    suspend fun dismissWorldReport(reportId: String): Boolean = false
     suspend fun createWorldEvent(communityId: String, title: String, location: String, startsAt: Long): Boolean = false
     fun worldChanges(): Flow<String> = kotlinx.coroutines.flow.emptyFlow()
     suspend fun createCommunity(
