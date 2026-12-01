@@ -27,6 +27,8 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.concurrent.ConcurrentHashMap
 
+data class DeletedClipMedia(val videoPath: String, val coverPath: String?)
+
 /** Supabase-backed short video feed. The device cache remains the offline read source. */
 class SupabaseClipDataSource(
     private val config: SupabaseConfig,
@@ -226,18 +228,24 @@ class SupabaseClipDataSource(
         if (response.successful) notifyChanged()
         return response.successful
     }
-    suspend fun deleteClip(clipId: String): String? {
+    suspend fun deleteClip(clipId: String): DeletedClipMedia? {
         val uid = currentUid() ?: return null
         val token = accessToken() ?: return null
         val rows = fetchRows("clips?select=video_path&id=eq.${encode(clipId)}&author_id=eq.${encode(uid)}", token)
             ?: return null
-        val path = rows.firstOrNull()?.string("video_path") ?: return null
+        val row = rows.firstOrNull() ?: return null
+        val path = row.string("video_path") ?: return null
+        val coverPath = row.string("cover_url")?.let { cover ->
+            if ("/clip-covers/" in cover) {
+                URLDecoder.decode(cover.substringAfter("/clip-covers/").substringBefore("?").replace("+", "%2B"), "UTF-8")
+            } else if (!cover.startsWith("http")) cover else null
+        }
         val response = http.execute(http.authenticatedRequest(
             "$restUrl/clips?id=eq.${encode(clipId)}&author_id=eq.${encode(uid)}", token
         ).delete().build()).getOrNull() ?: return null
         if (!response.successful) return null
         notifyChanged()
-        return path
+        return DeletedClipMedia(path, coverPath)
     }
 
     private suspend fun resolveStoredUrl(bucket: MediaBucket, value: String?, uid: String?): String? {
