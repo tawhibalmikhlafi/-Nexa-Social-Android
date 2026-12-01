@@ -132,6 +132,16 @@ data class GroupComment(
 )
 
 /** Local, user-scoped drafts; these are never uploaded to the server. */
+/** Moderation decisions visible only to group owners and administrators via RLS. */
+data class GroupModerationEvent(
+    val id: String,
+    val groupId: String,
+    val actorId: String?,
+    val targetUserId: String?,
+    val action: String,
+    val createdAt: Long,
+)
+
 data class GroupDraft(
     val content: String = "",
     val mediaUris: List<String> = emptyList(),
