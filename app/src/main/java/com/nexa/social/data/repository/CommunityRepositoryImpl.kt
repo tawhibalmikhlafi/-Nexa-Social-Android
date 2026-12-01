@@ -6,7 +6,6 @@ import com.nexa.social.core.common.Resource
 import com.nexa.social.data.remote.SupabaseWorldDataSource
 import com.nexa.social.data.local.CommunityLocalDataSource
 import com.nexa.social.data.local.CommunityMembershipState
-import com.nexa.social.data.sample.SampleData
 import com.nexa.social.domain.model.Community
 import com.nexa.social.domain.model.CommunityCategory
 import com.nexa.social.domain.model.CommunityMember
@@ -24,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -38,17 +38,11 @@ class CommunityRepositoryImpl(
 
     private val _serverWorlds = MutableStateFlow<List<Community>>(emptyList())
     private val _membership = MutableStateFlow(local.readMembership())
-    private val _posts = MutableStateFlow(local.readPosts())
-    private val _localCommunities = MutableStateFlow(local.readLocalCommunities())
+    private val _posts = MutableStateFlow<List<CommunityPost>>(emptyList())
+    private val _localCommunities = MutableStateFlow<List<Community>>(emptyList())
 
     private fun allCommunities(): List<Community> {
-        val joined = _membership.value.associate { it.communityId to it.isJoined }
-        val deleted = local.readDeletedIds().toSet()
-        return (_serverWorlds.value + SampleData.communities + _localCommunities.value)
-            .filterNot { it.id in deleted }
-            .map { community ->
-                community.copy(isJoinedLocally = joined[community.id] ?: community.isJoinedLocally)
-            }
+        return _serverWorlds.value
     }
 
     override fun observeCommunities(): Flow<List<Community>> =
@@ -69,6 +63,12 @@ class CommunityRepositoryImpl(
         remoteWorlds?.list()?.let { _serverWorlds.value = it }
     }
 
+    private suspend fun refreshPosts(worldId: String) {
+        remoteWorlds?.posts(worldId)?.let { incoming ->
+            _posts.value = _posts.value.filterNot { it.communityId == worldId } + incoming
+        }
+    }
+
     override suspend fun toggleMembership(id: String) {
         val serverWorld = _serverWorlds.value.firstOrNull { it.id == id }
         if (serverWorld != null) {
@@ -81,61 +81,35 @@ class CommunityRepositoryImpl(
             }
             return
         }
-        val current = _membership.value.firstOrNull { it.communityId == id }
-            ?: CommunityMembershipState(id, false)
-        val updated = current.copy(isJoined = !current.isJoined)
-        _membership.value = _membership.value.filterNot { it.communityId == id } + updated
-        val snapshot = _membership.value
-        withContext(Dispatchers.IO) { local.writeMembership(snapshot) }
-        if (updated.isJoined) achievements.record(CounterKind.WORLDS_JOINED)
+        return
     }
 
     override fun observeCommunityMembers(communityId: String): Flow<List<CommunityMember>> =
         combineFlows { membersOf(communityId) }
 
-    private fun membersOf(communityId: String): List<CommunityMember> {
-        val community = allCommunities().firstOrNull { it.id == communityId } ?: return emptyList()
-        val owner = community.creatorId?.let { id ->
-            SampleData.userById(id)?.let { user ->
-                CommunityMember(
-                    userId = user.id,
-                    communityId = communityId,
-                    username = user.username,
-                    displayName = user.displayName,
-                    avatarUri = user.avatarUri,
-                    role = CommunityRole.OWNER,
-                    joinedAt = community.createdAt,
-                    isSample = true
-                )
-            }
-        }
-        // Sample members are clearly marked; they are not real connected users.
-        val sampleMembers = SampleData.users.take(3).map { user ->
-            CommunityMember(
-                userId = user.id,
-                communityId = communityId,
-                username = user.username,
-                displayName = user.displayName,
-                avatarUri = user.avatarUri,
-                role = CommunityRole.MEMBER,
-                joinedAt = community.createdAt,
-                isSample = true
-            )
-        }
-        return listOfNotNull(owner) + sampleMembers
-    }
+    private fun membersOf(communityId: String): List<CommunityMember> = emptyList()
 
-    override fun observeCommunityPosts(communityId: String): Flow<List<CommunityPost>> =
-        _posts.asStateFlow().map { posts ->
+    override fun observeCommunityPosts(communityId: String): Flow<List<CommunityPost>> = kotlinx.coroutines.flow.flow {
+        refreshPosts(communityId)
+        emitAll(_posts.asStateFlow().map { posts ->
             posts.filter { it.communityId == communityId }
                 .sortedWith(compareByDescending<CommunityPost> { it.pinned }.thenByDescending { it.createdAt })
-        }
+        })
+    }
 
     override suspend fun createCommunityPost(
         communityId: String,
         text: String,
         imageUris: List<String>
     ): CommunityPost {
+        if (remoteWorlds != null) {
+            if (imageUris.isNotEmpty() || text.isBlank() || !remoteWorlds.createPost(communityId, text)) {
+                throw IllegalStateException("World post could not be saved to server")
+            }
+            refreshPosts(communityId)
+            return _posts.value.firstOrNull { it.communityId == communityId && it.text == text.trim() }
+                ?: throw IllegalStateException("World post was not returned by server")
+        }
         val author = currentIdentity()
         val post = CommunityPost(
             id = Ids.newId(),
@@ -157,6 +131,11 @@ class CommunityRepositoryImpl(
 
     override suspend fun deleteCommunityPost(postId: String): Boolean {
         val existing = _posts.value.firstOrNull { it.id == postId } ?: return false
+        if (remoteWorlds != null) {
+            if (!remoteWorlds.deletePost(postId)) return false
+            _posts.value = _posts.value.filterNot { it.id == postId }
+            return true
+        }
         if (existing.author.id != currentIdentity().id) return false
         _posts.value = _posts.value.filterNot { it.id == postId }
         persistPosts()
@@ -164,6 +143,12 @@ class CommunityRepositoryImpl(
     }
 
     override suspend fun toggleCommunityPostLike(communityId: String, postId: String, reaction: String?) {
+        if (remoteWorlds != null) {
+            val current = _posts.value.firstOrNull { it.id == postId }?.myReaction
+            val next = if (reaction != null && reaction != current) reaction else if (reaction == current) null else if (current == null) "👍" else null
+            if (remoteWorlds.react(postId, next)) refreshPosts(communityId)
+            return
+        }
         _posts.value = _posts.value.map { post ->
             if (post.id != postId) post else {
                 val currentReaction = post.myReaction
