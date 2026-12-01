@@ -51,18 +51,23 @@ class CommunityDetailsViewModel(
         viewModelScope.launch { communityRepository.toggleCommunityPostLike(communityId, postId, reaction) }
     }
 
+    private val _publishing = MutableStateFlow(false)
+    val publishing = _publishing.asStateFlow()
+
     private val _postError = MutableStateFlow(false)
     val postError = _postError.asStateFlow()
 
     fun clearPostError() { _postError.value = false }
 
     fun createPost(text: String, imageUris: List<String>, onCreated: () -> Unit) {
-        if (text.isBlank() && imageUris.isEmpty()) return
+        if (text.isBlank() || _publishing.value) return
         viewModelScope.launch {
+            _publishing.value = true
             _postError.value = false
             runCatching { communityRepository.createCommunityPost(communityId, text, imageUris) }
                 .onSuccess { onCreated() }
                 .onFailure { _postError.value = true }
+            _publishing.value = false
         }
     }
 
