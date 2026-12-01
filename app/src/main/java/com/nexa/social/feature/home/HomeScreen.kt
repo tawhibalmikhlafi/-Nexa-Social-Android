@@ -300,8 +300,8 @@ private fun NotificationIcon() {
     Icon(
         imageVector = Icons.Filled.Notifications,
         contentDescription = stringResource(R.string.notifications_title),
-        tint = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.size(20.dp)
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(23.dp)
     )
 }
 
@@ -333,8 +333,8 @@ private fun CompactIconButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = if (emphasized) MaterialTheme.colorScheme.onPrimary
-                else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(22.dp)
+                else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(23.dp)
             )
         }
     }
@@ -370,7 +370,7 @@ private fun StoryTray(
                 Text(
                     text = stories.size.toString(),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         }
@@ -482,7 +482,8 @@ private fun StoryPreviewTile(group: StoryGroup, onClick: () -> Unit) {
                 Text(
                     text = storyText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -553,10 +554,15 @@ private fun CreatePostCard(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .border(
+                        1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.8f),
+                        RoundedCornerShape(18.dp)
+                    )
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f),
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -565,14 +571,14 @@ private fun CreatePostCard(
             Icon(
                 Icons.Filled.Image,
                 contentDescription = stringResource(R.string.post_add_image),
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(22.dp)
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(23.dp)
             )
             Icon(
                 Icons.Filled.EmojiEmotions,
                 contentDescription = stringResource(R.string.post_feeling),
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(23.dp)
             )
         }
     }
