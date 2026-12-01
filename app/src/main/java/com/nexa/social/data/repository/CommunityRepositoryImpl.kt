@@ -9,11 +9,13 @@ import com.nexa.social.data.media.MediaStorage
 import com.nexa.social.data.media.MediaBucket
 import com.nexa.social.data.local.CommunityLocalDataSource
 import com.nexa.social.data.local.CommunityMembershipState
+import com.nexa.social.data.local.PendingWorldPost
 import com.nexa.social.domain.model.Community
 import com.nexa.social.domain.model.CommunityCategory
 import com.nexa.social.domain.model.CommunityMember
 import com.nexa.social.domain.model.CommunityPost
 import com.nexa.social.domain.model.CommunityRole
+import com.nexa.social.domain.model.AccountOrigin
 import com.nexa.social.domain.model.WorldComment
 import com.nexa.social.domain.model.WorldJoinRequest
 import com.nexa.social.domain.model.WorldInvitation
@@ -29,11 +31,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class CommunityRepositoryImpl(
     private val local: CommunityLocalDataSource,
@@ -50,6 +55,31 @@ class CommunityRepositoryImpl(
     private val _serverWorlds = MutableStateFlow<List<Community>>(emptyList())
     private var activeUserId: String? = null
     private val _posts = MutableStateFlow<List<CommunityPost>>(emptyList())
+    private val pendingWorldPosts = MutableStateFlow(local.readWorldPostOutbox())
+    private val postOutboxMutex = Mutex()
+
+    private fun PendingWorldPost.toDisplayPost(): CommunityPost = CommunityPost(
+        id = id, communityId = worldId,
+        author = UserSummary(userId, userId.take(8), authorName, null, AccountOrigin.REMOTE_ACCOUNT),
+        text = text, imageUri = null, createdAt = createdAt,
+        likeCount = 0, commentCount = 0, likedByMe = false, isLocal = true
+    )
+
+    private suspend fun retryPendingWorldPosts(userId: String) {
+        val store = remoteWorlds ?: return
+        postOutboxMutex.withLock {
+            for (queued in pendingWorldPosts.value.filter { it.userId == userId }) {
+                val sentId = runCatching {
+                    store.createPost(queued.worldId, queued.text, postId = queued.id)
+                }.getOrNull() ?: continue
+                val remaining = pendingWorldPosts.value.filterNot { it.id == queued.id }
+                withContext(Dispatchers.IO) { local.writeWorldPostOutbox(remaining) }
+                pendingWorldPosts.value = remaining
+                _posts.value = _posts.value.filterNot { it.id == queued.id } +
+                    queued.toDisplayPost().copy(isLocal = false)
+            }
+        }
+    }
     private var worldPageOffset = 0
     private var hasMoreWorlds = true
     private val postOffsets = mutableMapOf<String,Int>()
@@ -93,6 +123,7 @@ class CommunityRepositoryImpl(
             worldPageOffset = maxOf(worldPageOffset, fresh.size)
             if (fresh.size < 40) hasMoreWorlds = false
         }
+        retryPendingWorldPosts(userId)
     }
 
     override suspend fun loadMoreWorlds(): Int {
@@ -176,8 +207,11 @@ class CommunityRepositoryImpl(
 
     override fun observeCommunityPosts(communityId: String): Flow<List<CommunityPost>> = kotlinx.coroutines.flow.flow {
         refreshPosts(communityId)
-        emitAll(_posts.asStateFlow().map { posts ->
-            posts.filter { it.communityId == communityId }
+        emitAll(combine(_posts.asStateFlow(), pendingWorldPosts.asStateFlow()) { posts, queued ->
+            val localPending = queued.filter { it.worldId == communityId && it.userId == activeUserId }
+                .map { it.toDisplayPost() }
+            (posts.filter { it.communityId == communityId } + localPending)
+                .distinctBy { it.id }
                 .sortedWith(compareByDescending<CommunityPost> { it.pinned }.thenByDescending { it.createdAt })
         })
     }
@@ -205,9 +239,25 @@ class CommunityRepositoryImpl(
                     else -> throw IllegalStateException("Image upload failed")
                 }
             } else null
-            val postId = remoteWorlds.createPost(communityId, text, uploadedUrl)
+            val stableId = Ids.newId()
+            val postId = remoteWorlds.createPost(communityId, text, uploadedUrl, postId = stableId)
             if (postId == null) {
                 uploadedPath?.let { path -> runCatching { mediaStorage?.deleteObject(MediaBucket.WORLDS, path) } }
+                if (imageUris.isEmpty()) {
+                    val viewer = userRepository.currentUser.first()
+                    val pending = PendingWorldPost(
+                        id = stableId, worldId = communityId,
+                        userId = remoteWorlds.currentUserId() ?: throw IllegalStateException("Sign in required"),
+                        authorName = viewer?.displayName.orEmpty(),
+                        text = text.trim(), createdAt = System.currentTimeMillis()
+                    )
+                    postOutboxMutex.withLock {
+                        val next = pendingWorldPosts.value + pending
+                        withContext(Dispatchers.IO) { local.writeWorldPostOutbox(next) }
+                        pendingWorldPosts.value = next
+                    }
+                    return pending.toDisplayPost()
+                }
                 throw IllegalStateException("World post could not be saved to server")
             }
             refreshPosts(communityId)
@@ -218,6 +268,15 @@ class CommunityRepositoryImpl(
     }
 
     override suspend fun deleteCommunityPost(postId: String): Boolean {
+        val queued = pendingWorldPosts.value.firstOrNull { it.id == postId && it.userId == activeUserId }
+        if (queued != null) {
+            postOutboxMutex.withLock {
+                val remaining = pendingWorldPosts.value.filterNot { it.id == postId }
+                withContext(Dispatchers.IO) { local.writeWorldPostOutbox(remaining) }
+                pendingWorldPosts.value = remaining
+            }
+            return true
+        }
         val existing = _posts.value.firstOrNull { it.id == postId } ?: return false
         if (remoteWorlds != null) {
             if (!remoteWorlds.deletePost(postId)) return false
