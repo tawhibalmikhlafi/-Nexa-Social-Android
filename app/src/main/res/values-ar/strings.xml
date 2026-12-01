@@ -1195,4 +1195,5 @@
     <string name="worlds_results_count">%1$d عالم</string>
     <string name="worlds_new_badge">جديد</string>
     <string name="world_post_save_failed">تعذر نشر المنشور. تحقق من الاتصال وحاول مرة أخرى.</string>
+    <string name="world_owner">مالك العالم</string>
 </resources>
