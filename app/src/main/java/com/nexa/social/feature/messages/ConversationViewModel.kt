@@ -102,29 +102,43 @@ class ConversationViewModel(
         }
     }
 
+    private val _sending = MutableStateFlow(false)
+    val sending: StateFlow<Boolean> = _sending.asStateFlow()
+
     fun send(text: String, attachmentUri: String? = null, onComplete: (Boolean) -> Unit = {}) {
-        if (text.isBlank() && attachmentUri.isNullOrBlank()) return
+        if ((text.isBlank() && attachmentUri.isNullOrBlank()) || _sending.value) return
+        // Set synchronously so a second rapid tap cannot enqueue the same message twice.
+        _sending.value = true
         viewModelScope.launch {
-            when (val result = messageRepository.sendMessage(conversationId, text, attachmentUri)) {
-                is Resource.Success -> {
-                    _failure.value = null
-                    onComplete(true)
+            try {
+                when (val result = messageRepository.sendMessage(conversationId, text, attachmentUri)) {
+                    is Resource.Success -> {
+                        _failure.value = null
+                        onComplete(true)
+                    }
+                    is Resource.Failure -> {
+                        _failure.value = result.reason
+                        onComplete(false)
+                    }
+                    Resource.Loading -> onComplete(false)
                 }
-                is Resource.Failure -> {
-                    _failure.value = result.reason
-                    onComplete(false)
-                }
-                Resource.Loading -> Unit
+            } finally {
+                _sending.value = false
             }
         }
     }
 
     fun edit(messageId: String, text: String, onComplete: (Boolean) -> Unit = {}) {
-        if (text.isBlank()) return
+        if (text.isBlank() || _sending.value) return
+        _sending.value = true
         viewModelScope.launch {
-            val result = messageRepository.editMessage(messageId, text)
-            apply(result)
-            onComplete(result is Resource.Success<*>)
+            try {
+                val result = messageRepository.editMessage(messageId, text)
+                apply(result)
+                onComplete(result is Resource.Success<*>)
+            } finally {
+                _sending.value = false
+            }
         }
     }
 
