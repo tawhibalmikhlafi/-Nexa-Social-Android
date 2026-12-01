@@ -189,6 +189,17 @@ class MessageRepositoryImpl(
             }
         }
 
+    override suspend fun searchConversationIds(query: String): Set<String> {
+        val session = prefs.session.first()
+        return if (session is SessionState.RemoteAccount && remote != null) {
+            remote.findConversationIdsContaining(query)
+        } else {
+            _conversations.value.filter { conversation ->
+                conversation.messages.any { it.text.contains(query, ignoreCase = true) }
+            }.map { it.id }.toSet()
+        }
+    }
+
     /** Returns the number of older messages loaded, or -1 for a network failure. */
     override suspend fun loadOlderMessages(conversationId: String): Int {
         val session = prefs.session.first() as? SessionState.RemoteAccount ?: return 0
