@@ -66,6 +66,7 @@ fun CommunityDetailsScreen(
     val posts by viewModel.posts.collectAsStateWithLifecycle()
     val members by viewModel.members.collectAsStateWithLifecycle()
     val postError by viewModel.postError.collectAsStateWithLifecycle()
+    val publishing by viewModel.publishing.collectAsStateWithLifecycle()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     val current = community
@@ -177,6 +178,7 @@ fun CommunityDetailsScreen(
                         item {
                             CommunityComposer(
                                 allowImages = current.privacy == com.nexa.social.domain.model.WorldPrivacy.PUBLIC_LISTED,
+                                publishing = publishing,
                                 onPublish = { text, imageUri, onSuccess ->
                                     viewModel.createPost(text, listOfNotNull(imageUri), onSuccess)
                                 }
@@ -310,7 +312,7 @@ fun CommunityDetailsScreen(
 }
 
 @Composable
-private fun CommunityComposer(allowImages: Boolean, onPublish: (String, String?, () -> Unit) -> Unit) {
+private fun CommunityComposer(allowImages: Boolean, publishing: Boolean, onPublish: (String, String?, () -> Unit) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     var imageUri by rememberSaveable { mutableStateOf<String?>(null) }
     val pickImage = rememberImagePicker { uri -> imageUri = uri?.toString() }
@@ -334,11 +336,12 @@ private fun CommunityComposer(allowImages: Boolean, onPublish: (String, String?,
             if (allowImages) NexaSecondaryButton(
                 text = stringResource(R.string.create_add_image),
                 onClick = pickImage,
+                enabled = !publishing,
                 modifier = Modifier.weight(1f)
             )
             NexaPrimaryButton(
                 text = stringResource(R.string.create_publish),
-                enabled = text.isNotBlank(),
+                enabled = text.isNotBlank() && !publishing,
                 onClick = {
                     onPublish(text, imageUri) { text = ""; imageUri = null }
                 },
