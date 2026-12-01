@@ -11,10 +11,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -128,6 +131,7 @@ fun ClipsScreen(
     // "complete" is only set after the video and the Supabase clip row both succeed.
     var uploadResult by remember { mutableStateOf("idle") }
     var uploadError by remember { mutableStateOf<String?>(null) }
+    val editorScrollState = rememberScrollState()
     var creationStep by remember { mutableIntStateOf(0) }
     var showAdvancedEditing by remember { mutableStateOf(false) }
 
@@ -346,6 +350,10 @@ fun ClipsScreen(
         }
     }
 
+    LaunchedEffect(showAdd, creationStep, uploadResult) {
+        if (showAdd) editorScrollState.scrollTo(0)
+    }
+
     if (showAdd) {
         NexaBottomSheet(onDismiss = {
             if (!exporting) {
@@ -357,6 +365,13 @@ fun ClipsScreen(
                 uploadError = null
             }
         }) {
+            // Keep the progress bar and completion message reachable even on small screens.
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .heightIn(max = 620.dp)
+                    .verticalScroll(editorScrollState),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
             SheetTitle(
                 when (uploadResult) {
                     "complete" -> "تم التحميل"
@@ -572,6 +587,7 @@ fun ClipsScreen(
                             fontWeight = FontWeight.Bold)
                     }
                 }
+            }
             }
         }
     }
