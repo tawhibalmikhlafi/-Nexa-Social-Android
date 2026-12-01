@@ -111,6 +111,9 @@ data class GroupPost(
     val pinnedAt: Long? = null,
     val savedByMe: Boolean = false,
     val mediaUrls: List<String> = emptyList(),
+    /** Original database timestamps retain microseconds required by keyset pagination. */
+    val createdAtCursor: String? = null,
+    val pinnedAtCursor: String? = null,
 )
 
 data class GroupComment(
@@ -125,6 +128,8 @@ data class GroupComment(
     val editedAt: Long?,
     val isAuthor: Boolean = false,
     val pendingSync: Boolean = false,
+    /** Original server timestamp used for lossless cursor paging. */
+    val createdAtCursor: String? = null,
 )
 
 data class GroupInvite(
