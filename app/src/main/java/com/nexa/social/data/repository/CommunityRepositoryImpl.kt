@@ -4,6 +4,8 @@ import com.nexa.social.core.common.FailureReason
 import com.nexa.social.core.common.Ids
 import com.nexa.social.core.common.Resource
 import com.nexa.social.data.remote.SupabaseWorldDataSource
+import com.nexa.social.data.media.MediaStorage
+import com.nexa.social.data.media.MediaBucket
 import com.nexa.social.data.local.CommunityLocalDataSource
 import com.nexa.social.data.local.CommunityMembershipState
 import com.nexa.social.domain.model.Community
@@ -34,7 +36,8 @@ class CommunityRepositoryImpl(
     private val userRepository: UserRepository,
     private val sessionFlow: Flow<SessionState>,
     private val achievements: AchievementRepository,
-    private val remoteWorlds: SupabaseWorldDataSource? = null
+    private val remoteWorlds: SupabaseWorldDataSource? = null,
+    private val mediaStorage: MediaStorage? = null
 ) : CommunityRepository {
 
     private val _serverWorlds = MutableStateFlow<List<Community>>(emptyList())
@@ -108,8 +111,22 @@ class CommunityRepositoryImpl(
         imageUris: List<String>
     ): CommunityPost {
         if (remoteWorlds != null) {
-            if (imageUris.isNotEmpty() || text.isBlank()) throw IllegalStateException("Only text posts are currently supported")
-            val postId = remoteWorlds.createPost(communityId, text)
+            if (text.isBlank()) throw IllegalStateException("Post text is required")
+            val world = _serverWorlds.value.firstOrNull { it.id == communityId }
+                ?: throw IllegalStateException("World not found")
+            if (imageUris.size > 1) throw IllegalStateException("Only one image is supported")
+            if (imageUris.isNotEmpty() && world.privacy != WorldPrivacy.PUBLIC_LISTED)
+                throw IllegalStateException("Images require a public world")
+            val uploadedUrl = if (imageUris.isNotEmpty()) {
+                val storage = mediaStorage ?: throw IllegalStateException("Storage unavailable")
+                val owner = remoteWorlds.currentUserId() ?: throw IllegalStateException("Sign in required")
+                val path = owner + "/" + java.util.UUID.randomUUID() + ".jpg"
+                when (val result = storage.uploadImage(imageUris.first(), MediaBucket.WORLDS, path)) {
+                    is Resource.Success -> result.data
+                    else -> throw IllegalStateException("Image upload failed")
+                }
+            } else null
+            val postId = remoteWorlds.createPost(communityId, text, uploadedUrl)
                 ?: throw IllegalStateException("World post could not be saved to server")
             refreshPosts(communityId)
             return _posts.value.firstOrNull { it.id == postId }
