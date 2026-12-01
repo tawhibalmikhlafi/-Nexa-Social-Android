@@ -1187,4 +1187,7 @@
     <string name="notif_type_group_post_report">Reports on group posts</string>
     <string name="notif_group_post_report">A group member reported a post. Please review it.</string>
     <string name="verify_unavailable_release">Verification is currently unavailable. Please try again later or sign in when the service is available.</string>
+    <string name="worlds_joined_only">Joined worlds</string>
+    <string name="worlds_results_count">%1$d worlds</string>
+    <string name="worlds_new_badge">New</string>
 </resources>
