@@ -94,7 +94,7 @@ fun PostCard(
         }
     }
 
-    NexaCard(modifier = modifier, padding = 0) {
+    NexaCard(modifier = modifier, padding = 0, emphasized = true) {
         Column(modifier = Modifier.padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.sm)) {
             Row(
                 modifier = Modifier
@@ -115,7 +115,8 @@ fun PostCard(
                         Text(
                             text = authorName,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -133,7 +134,7 @@ fun PostCard(
                         Text(
                             text = meta,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -146,7 +147,7 @@ fun PostCard(
                     Icon(
                         imageVector = Icons.Filled.MoreVert,
                         contentDescription = stringResource(R.string.post_menu),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -158,6 +159,7 @@ fun PostCard(
                     text = post.title,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onOpenPost() }
@@ -169,6 +171,7 @@ fun PostCard(
                 Text(
                     text = post.text,
                     style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = if (expanded) Int.MAX_VALUE else 6,
                     overflow = TextOverflow.Ellipsis,
                     onTextLayout = { layout ->
@@ -218,7 +221,7 @@ fun PostCard(
 
         HorizontalDivider(
             modifier = Modifier.padding(top = NexaSpacing.sm, start = NexaSpacing.md, end = NexaSpacing.md),
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.20f)
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.70f)
         )
 
         Row(
@@ -253,7 +256,7 @@ fun PostCard(
                 icon = if (post.savedByMe) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                 label = null,
                 tint = if (post.savedByMe) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
+                else MaterialTheme.colorScheme.onSurface,
                 contentDescription = stringResource(R.string.post_save),
                 onClick = onSave,
                 modifier = Modifier.weight(1f)
@@ -530,7 +533,7 @@ private fun ReactionLikeButton(
         } else {
             PostAction(
                 icon = Icons.Filled.FavoriteBorder,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.onSurface,
                 contentDescription = stringResource(R.string.post_like),
                 onClick = onLike,
                 onLongClick = { showPicker = true },
@@ -590,7 +593,7 @@ private fun AudienceBadge(audience: Audience) {
                 Audience.ONLY_ME -> Icons.Filled.Lock
             },
             contentDescription = audienceLabel(audience),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(15.dp)
         )
     }
@@ -604,7 +607,7 @@ private fun PostAction(
     contentDescription: String,
     onClick: () -> Unit,
     label: String? = null,
-    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -617,6 +620,7 @@ private fun PostAction(
         modifier = modifier
             .height(42.dp)
             .clip(RoundedCornerShape(NexaRadius.chip))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.50f))
             .then(interaction),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
