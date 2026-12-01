@@ -104,6 +104,29 @@ class SupabaseClipDataSource(
         }
     }
 
+    /** Resolves a shared reel even if it is older than the loaded feed pages. */
+    suspend fun fetchClipById(id: String): Clip? {
+        val token = accessToken() ?: return null
+        val uid = currentUid()
+        val row = fetchRows(
+            "clips?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)&id=eq.${encode(id)}&limit=1",
+            token
+        )?.firstOrNull() ?: return null
+        val likes = fetchRows(
+            "clip_likes?select=clip_id&clip_id=eq.${encode(id)}&user_id=eq.${encode(uid.orEmpty())}",
+            token
+        )?.mapNotNull { it.string("clip_id") }?.toSet().orEmpty()
+        val saves = fetchRows(
+            "clip_saves?select=clip_id&clip_id=eq.${encode(id)}&user_id=eq.${encode(uid.orEmpty())}",
+            token
+        )?.mapNotNull { it.string("clip_id") }?.toSet().orEmpty()
+        val clip = parseClip(row, likes, saves, uid) ?: return null
+        return clip.copy(
+            videoUri = resolveStoredUrl(MediaBucket.CLIPS, row.string("video_path") ?: clip.videoUri, uid),
+            coverUrl = resolveStoredUrl(MediaBucket.CLIP_COVERS, row.string("cover_url") ?: clip.coverUrl, uid)
+        )
+    }
+
     suspend fun createClip(author: UserSummary, videoPath: String, videoUrl: String, caption: String, clipId: String = Ids.newId(), coverUrl: String? = null): Clip? {
         val uid = currentUid() ?: return null
         val token = accessToken() ?: return null
