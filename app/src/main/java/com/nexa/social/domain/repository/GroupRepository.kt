@@ -2,6 +2,7 @@ package com.nexa.social.domain.repository
 
 import com.nexa.social.core.common.Resource
 import com.nexa.social.domain.model.Group
+import com.nexa.social.domain.model.GroupDraft
 import com.nexa.social.domain.model.GroupComment
 import com.nexa.social.domain.model.GroupInvite
 import com.nexa.social.domain.model.GroupMember
@@ -70,6 +71,15 @@ interface GroupRepository {
         limit: Int = 20,
     ): Resource<List<GroupPost>>
 
+    /** Stable cursor pagination; the cursor is the final item of the preceding server page. */
+    suspend fun getGroupPostsAfter(
+        groupId: String, after: GroupPost? = null, limit: Int = 20,
+    ): Resource<List<GroupPost>> = getGroupPosts(groupId, 0, limit)
+
+    /** Drafts are scoped to the authenticated account and stored only on this device. */
+    suspend fun getGroupDraft(kind: String, targetId: String): GroupDraft? = null
+    suspend fun saveGroupDraft(kind: String, targetId: String, draft: GroupDraft) {}
+
     suspend fun createPost(groupId: String, content: String, mediaUrl: String?): Resource<String>
     suspend fun createPostWithMedia(groupId: String, content: String, mediaRefs: List<String>): Resource<String> =
         createPost(groupId, content, mediaRefs.firstOrNull())
@@ -87,6 +97,10 @@ interface GroupRepository {
     suspend fun reactToPost(postId: String, kind: ReactionKind?): Resource<Unit>
 
     suspend fun getPostComments(postId: String): Resource<List<GroupComment>>
+    suspend fun getPostCommentsPage(
+        postId: String, after: GroupComment? = null, limit: Int = 40,
+    ): Resource<List<GroupComment>> = getPostComments(postId)
+
     suspend fun addComment(postId: String, content: String, parentId: String?): Resource<String>
     suspend fun deleteComment(commentId: String): Resource<Unit>
 
