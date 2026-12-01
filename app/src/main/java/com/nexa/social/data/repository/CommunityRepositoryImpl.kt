@@ -305,6 +305,9 @@ class CommunityRepositoryImpl(
     override suspend fun inviteWorldMember(communityId: String, recipientId: String): Boolean =
         remoteWorlds?.inviteUser(communityId, recipientId) == true
 
+    override suspend fun inviteWorldMemberByUsername(communityId: String, username: String): Boolean =
+        remoteWorlds?.inviteByUsername(communityId, username) == true
+
     override suspend fun worldInvitations(): List<WorldInvitation> =
         remoteWorlds?.invitations().orEmpty()
 
