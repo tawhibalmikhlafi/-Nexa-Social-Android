@@ -131,7 +131,7 @@ fun MessagesScreen(
     var selectionMode by rememberSaveable { mutableStateOf(false) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
-    var selectedConversationIds by rememberSaveable { mutableStateOf(setOf<String>()) }
+    var selectedConversationIds by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })) { mutableStateOf(emptySet<String>()) }
     var bulkActionMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var showDeleteChoice by rememberSaveable { mutableStateOf(false) }
     var showConversationActions by rememberSaveable { mutableStateOf(false) }
@@ -141,7 +141,7 @@ fun MessagesScreen(
     var noteDuration by rememberSaveable { mutableStateOf(24) }
     var selectedNote by remember { mutableStateOf<UserNote?>(null) }
     var noteReply by rememberSaveable { mutableStateOf("") }
-    val displayedConversations = conversations.filter { it.archivedLocally == showArchived && (!unreadOnly || it.unreadCount > 0) }
+    val displayedConversations = conversations.filter { it.archivedLocally == showArchived && (!unreadOnly || it.unreadCount > 0) }.distinctBy { it.id }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         if (showConversationActions && actionConversationId != null) {
@@ -761,7 +761,7 @@ private fun NotesSection(
                     onClick = onMyNoteClick
                 )
             }
-            items(ordered.filterNot { it.userId == currentUserId }, key = { it.userId }) { entry ->
+            items(ordered.filterNot { it.userId == currentUserId }.distinctBy { it.userId }, key = { "note:${it.userId}" }) { entry ->
                 NoteAvatar(
                     title = entry.displayName,
                     note = entry.note,

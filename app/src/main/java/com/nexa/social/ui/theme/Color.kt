@@ -7,8 +7,8 @@ import com.nexa.social.domain.model.ThemeConfig
 
 /** Raw accent palette of the Nexa identity. */
 object NexaPalette {
-    val RoyalViolet = Color(0xFF7047FF)
-    val Lavender = Color(0xFFB69CFF)
+    val RoyalViolet = Color(0xFF8650FF)
+    val Lavender = Color(0xFFC8AEFF)
     val Midnight = Color(0xFF100B1C)
     val Cloud = Color(0xFFF8F5FF)
 
