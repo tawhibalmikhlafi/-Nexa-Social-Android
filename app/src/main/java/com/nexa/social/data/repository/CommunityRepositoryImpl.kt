@@ -4,6 +4,7 @@ import com.nexa.social.core.common.FailureReason
 import com.nexa.social.core.common.Ids
 import com.nexa.social.core.common.Resource
 import com.nexa.social.data.remote.SupabaseWorldDataSource
+import com.nexa.social.data.remote.SupabaseWorldRealtime
 import com.nexa.social.data.media.MediaStorage
 import com.nexa.social.data.media.MediaBucket
 import com.nexa.social.data.local.CommunityLocalDataSource
@@ -37,8 +38,11 @@ class CommunityRepositoryImpl(
     private val sessionFlow: Flow<SessionState>,
     private val achievements: AchievementRepository,
     private val remoteWorlds: SupabaseWorldDataSource? = null,
-    private val mediaStorage: MediaStorage? = null
+    private val mediaStorage: MediaStorage? = null,
+    private val realtime: SupabaseWorldRealtime? = null
 ) : CommunityRepository {
+
+    override fun worldChanges(): Flow<String> = realtime?.changes() ?: kotlinx.coroutines.flow.emptyFlow()
 
     private val _serverWorlds = MutableStateFlow<List<Community>>(emptyList())
     private var activeUserId: String? = null
