@@ -159,15 +159,36 @@ class ClipRepositoryImpl(
                 uploadExecutionLock.unlock()
             }
         }
+        val localClipId = Ids.newId()
+        val stableVideo = copyLocalClipAsset(videoUri, localClipId, "mp4")
+            ?: return Resource.Failure(FailureReason.UPLOAD_FAILED)
+        val stableCover = coverUri?.let { copyLocalClipAsset(it, "${localClipId}-cover", "jpg") }
         val clip = Clip(
-            id = Ids.newId(), author = author, videoUri = videoUri,
+            id = localClipId, author = author, videoUri = stableVideo,
             caption = caption.trim(), createdAt = System.currentTimeMillis(),
-            likeCount = 0, commentCount = 0, likedByMe = false, savedByMe = false, isLocal = true, coverUrl = coverUri
+            likeCount = 0, commentCount = 0, likedByMe = false, savedByMe = false, isLocal = true, coverUrl = stableCover
         )
         _clips.value = listOf(clip) + _clips.value
         persist()
         achievements.record(CounterKind.CLIPS_CREATED)
         return Resource.Success(clip)
+    }
+
+    /** Offline reels must survive cache eviction and application restarts. */
+    private suspend fun copyLocalClipAsset(source: String, id: String, extension: String): String? {
+        val context = appContext ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val dir = File(context.filesDir, "local_clips")
+                if (!dir.exists() && !dir.mkdirs()) return@withContext null
+                val target = File(dir, "$id.$extension")
+                val uri = Uri.parse(source)
+                val input = if (uri.scheme == "file") File(uri.path.orEmpty()).inputStream()
+                    else context.contentResolver.openInputStream(uri) ?: return@withContext null
+                input.use { stream -> target.outputStream().use { sink -> stream.copyTo(sink) } }
+                Uri.fromFile(target).toString()
+            }.getOrNull()
+        }
     }
 
     private suspend fun copyPendingVideo(source: String, id: String): String? = copyPendingAsset(source, id, "mp4")
@@ -400,6 +421,14 @@ class ClipRepositoryImpl(
         val currentId = (session as? SessionState.LocalAccount)?.userId ?: return false
         val existing = _clips.value.firstOrNull { it.id == clipId } ?: return false
         if (existing.author.id != currentId) return false
+        val localDir = appContext?.let { File(it.filesDir, "local_clips").canonicalPath + File.separator }
+        listOfNotNull(existing.videoUri, existing.coverUrl).forEach { fileUrl ->
+            val uri = Uri.parse(fileUrl)
+            if (uri.scheme == "file" && localDir != null) {
+                val file = File(uri.path.orEmpty())
+                if (file.canonicalPath.startsWith(localDir)) file.delete()
+            }
+        }
         _clips.value = _clips.value.filterNot { it.id == clipId }
         persist()
         return true
