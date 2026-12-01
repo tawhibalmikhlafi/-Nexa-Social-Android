@@ -67,11 +67,16 @@ class SupabaseMessageDataSource(
                 awaitNextPoll()
                 continue
             }
-            // The inbox asks Postgres for RLS-scoped counts in one request.
-            val unreadCounts = fetchRows("rpc/nexa_message_unread_counts?select=*")
-                ?.mapNotNull { row ->
-                    val id = row.string("conversation_id") ?: return@mapNotNull null
-                    id to (row.long("unread_count")?.toInt() ?: 0)
+            // Last visible message and unread counters both respect per-user message RLS.
+            val inboxMetadata = fetchRows("rpc/nexa_message_inbox_metadata?select=*")
+                ?.mapNotNull { metadata ->
+                    val id = metadata.string("conversation_id") ?: return@mapNotNull null
+                    id to Triple(
+                        (metadata.long("unread_count") ?: 0L)
+                            .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                        metadata.string("last_message_preview").orEmpty(),
+                        parseMillis(metadata.string("last_message_at"))
+                    )
                 }?.toMap().orEmpty()
             val conversations = mutableListOf<Conversation>()
             rows.forEach { row ->
@@ -103,14 +108,18 @@ class SupabaseMessageDataSource(
                 } ?: UserSummary(otherUid, "user", "User", null, AccountOrigin.REMOTE_ACCOUNT)
                 // Load message history only while its conversation is open.
                 val messages = emptyList<Message>()
-                val unreadCount = unreadCounts[id] ?: 0
+                val metadata = inboxMetadata[id]
+                val unreadCount = metadata?.first ?: 0
 
                 conversations.add(
                     Conversation(
                         id = id,
                         participant = participant,
-                        lastMessagePreview = row.string("last_message_preview").orEmpty(),
-                        lastTimestamp = parseMillis(row.string("last_message_at")),
+                        // Never surface the cached conversation preview; it can refer to a
+                        // message the current participant deleted only for themselves.
+                        lastMessagePreview = metadata?.second.orEmpty(),
+                        lastTimestamp = metadata?.third?.takeIf { it > 0L }
+                            ?: parseMillis(row.string("created_at")),
                         unreadCount = unreadCount,
                         messages = messages,
                         isLocalSample = false
