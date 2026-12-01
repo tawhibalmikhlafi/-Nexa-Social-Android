@@ -279,7 +279,14 @@ class SupabaseWorldDataSource(
             "$endpoint?select=*&id=eq.$id&limit=1", access
         ).get().build()).getOrNull() ?: return@withContext null
         if (!result.successful) return@withContext null
-        val entry = rows(result.body).firstOrNull() ?: return@withContext null
+        val entry = rows(result.body).firstOrNull() ?: run {
+            // Private worlds expose only safe metadata until membership is approved.
+            val previewResponse = http.execute(http.authenticatedRequest(
+                "${http.config.restUrl}/rpc/nexa_world_preview?p_world_id=$id", access
+            ).get().build()).getOrNull()
+            val preview = previewResponse?.takeIf { it.successful }?.let { rows(it.body).firstOrNull() }
+            return@withContext preview?.let { mapWorld(it,userId) }
+        }
         val member = http.execute(http.authenticatedRequest(
             "${http.config.restUrl}/nexa_world_members?select=user_id&world_id=eq.$id&user_id=eq.$userId&limit=1", access
         ).get().build()).getOrNull()
@@ -332,6 +339,19 @@ class SupabaseWorldDataSource(
             "${http.config.restUrl}/nexa_world_invitations?on_conflict=world_id,recipient_id", access
         ).header("Prefer", "resolution=ignore-duplicates").post(http.jsonBody(body)).build())
             .getOrNull()?.successful == true
+    }
+
+    suspend fun inviteByUsername(worldId: String, username: String): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val clean = username.trim().removePrefix("@").take(50)
+        if (clean.length < 2) return@withContext false
+        val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/profiles?select=id&username=eq.$encoded&limit=1", access
+        ).get().build()).getOrNull()
+        if (response?.successful != true) return@withContext false
+        val recipientId = rows(response.body).firstOrNull()?.string("id") ?: return@withContext false
+        inviteUser(worldId,recipientId)
     }
 
     suspend fun invitations(): List<WorldInvitation>? = withContext(Dispatchers.IO) {
