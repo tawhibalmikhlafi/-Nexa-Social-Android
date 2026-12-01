@@ -391,7 +391,8 @@ class ClipRepositoryImpl(
                 enqueueAction(session.userId, clipId, "delete_clip", true)
                 return true
             }
-            mediaStorage?.deleteObject(MediaBucket.CLIPS, path)
+            mediaStorage?.deleteObject(MediaBucket.CLIPS, path.videoPath)
+            path.coverPath?.let { mediaStorage?.deleteObject(MediaBucket.CLIP_COVERS, it) }
             removePending(session.userId, clipId, "delete_clip")
             remote.notifyChanged()
             return true
