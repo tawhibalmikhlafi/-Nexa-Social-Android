@@ -54,6 +54,25 @@ class ConversationViewModel(
 
     private var markedUnread: Set<String> = emptySet()
 
+    private val _loadingOlder = MutableStateFlow(false)
+    val loadingOlder: StateFlow<Boolean> = _loadingOlder.asStateFlow()
+    private val _hasOlder = MutableStateFlow(true)
+    val hasOlder: StateFlow<Boolean> = _hasOlder.asStateFlow()
+
+    fun loadOlder() {
+        if (_loadingOlder.value || !_hasOlder.value) return
+        viewModelScope.launch {
+            _loadingOlder.value = true
+            try {
+                val count = messageRepository.loadOlderMessages(conversationId)
+                if (count == 0) _hasOlder.value = false
+                if (count < 0) _failure.value = FailureReason.NETWORK
+            } finally {
+                _loadingOlder.value = false
+            }
+        }
+    }
+
     init {
         viewModelScope.launch { messageRepository.markConversationRead(conversationId) }
         viewModelScope.launch {
@@ -83,21 +102,29 @@ class ConversationViewModel(
         }
     }
 
-    fun send(text: String, attachmentUri: String? = null) {
+    fun send(text: String, attachmentUri: String? = null, onComplete: (Boolean) -> Unit = {}) {
         if (text.isBlank() && attachmentUri.isNullOrBlank()) return
         viewModelScope.launch {
             when (val result = messageRepository.sendMessage(conversationId, text, attachmentUri)) {
-                is Resource.Success -> _failure.value = null
-                is Resource.Failure -> _failure.value = result.reason
+                is Resource.Success -> {
+                    _failure.value = null
+                    onComplete(true)
+                }
+                is Resource.Failure -> {
+                    _failure.value = result.reason
+                    onComplete(false)
+                }
                 Resource.Loading -> Unit
             }
         }
     }
 
-    fun edit(messageId: String, text: String) {
+    fun edit(messageId: String, text: String, onComplete: (Boolean) -> Unit = {}) {
         if (text.isBlank()) return
         viewModelScope.launch {
-            apply(messageRepository.editMessage(messageId, text))
+            val result = messageRepository.editMessage(messageId, text)
+            apply(result)
+            onComplete(result is Resource.Success<*>)
         }
     }
 
