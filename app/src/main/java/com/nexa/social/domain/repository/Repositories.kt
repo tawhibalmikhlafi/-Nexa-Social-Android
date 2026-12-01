@@ -320,6 +320,11 @@ interface StoryRepository {
 interface MessageRepository {
     fun observeConversations(): Flow<List<Conversation>>
     fun observeConversation(id: String): Flow<Conversation?>
+    /** Loads older history for one conversation; -1 indicates a temporary failure. */
+    suspend fun loadOlderMessages(conversationId: String): Int = 0
+    /** Removes only the caller's own sent messages from both participant views. */
+    suspend fun deleteOwnConversationMessages(conversationId: String): Resource<Unit> =
+        Resource.Failure(FailureReason.NOT_CONFIGURED)
     suspend fun sendMessage(
         conversationId: String,
         text: String,
