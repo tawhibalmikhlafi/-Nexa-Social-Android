@@ -243,6 +243,7 @@ interface CommunityRepository {
     suspend fun deleteCommunityPost(postId: String): Boolean
     suspend fun toggleCommunityPostLike(communityId: String, postId: String, reaction: String? = null)
     suspend fun refresh() {}
+    suspend fun refreshCommunityPosts(communityId: String) {}
     suspend fun createCommunity(
         name: String,
         description: String,
