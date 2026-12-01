@@ -328,10 +328,19 @@ class SupabaseWorldDataSource(
             "${http.config.restUrl}/nexa_world_requests?select=id,world_id,user_id,status,created_at&world_id=eq.$worldId&status=eq.PENDING&order=created_at.desc&limit=100", access
         ).get().build()).getOrNull() ?: return@withContext null
         if (!response.successful) return@withContext null
-        rows(response.body).mapNotNull { row ->
+        val requests = rows(response.body)
+        val ids = requests.mapNotNull { it.string("user_id") }
+        val profiles = if (ids.isNotEmpty()) http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/profiles?select=id,username,display_name&id=in.(${ids.joinToString(",")})", access
+        ).get().build()).getOrNull()?.takeIf { it.successful }?.let { rows(it.body) }
+            ?.associateBy { it.string("id") }.orEmpty() else emptyMap()
+        requests.mapNotNull { row ->
             val id = row.string("id") ?: return@mapNotNull null
-            WorldJoinRequest(id, worldId, row.string("user_id").orEmpty(), row.string("status").orEmpty(),
-                runCatching { Instant.parse(row.string("created_at")).toEpochMilli() }.getOrDefault(0L))
+            val userId = row.string("user_id") ?: return@mapNotNull null
+            val user = profiles[userId]
+            WorldJoinRequest(id, worldId, userId, row.string("status").orEmpty(),
+                runCatching { Instant.parse(row.string("created_at")).toEpochMilli() }.getOrDefault(0L),
+                user?.string("display_name") ?: user?.string("username") ?: userId.take(8))
         }
     }
 
