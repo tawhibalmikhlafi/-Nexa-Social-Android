@@ -60,6 +60,8 @@ class CommunityRepositoryImpl(
         remoteWorlds?.list()?.let { _serverWorlds.value = it }
     }
 
+    override suspend fun refreshCommunityPosts(communityId: String) = refreshPosts(communityId)
+
     private suspend fun refreshPosts(worldId: String) {
         remoteWorlds?.posts(worldId)?.let { incoming ->
             _posts.value = _posts.value.filterNot { it.communityId == worldId } + incoming
