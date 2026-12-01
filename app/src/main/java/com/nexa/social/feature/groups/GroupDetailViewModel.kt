@@ -167,6 +167,45 @@ class GroupDetailViewModel(
         }
     }
 
+    private val pendingPostActions = mutableSetOf<String>()
+
+    fun editPost(postId: String, content: String, onResult: (Boolean) -> Unit = {}) {
+        if (content.trim().isBlank() || !pendingPostActions.add("edit:$postId")) return
+        viewModelScope.launch {
+            val ok = repo.editPost(postId, content.trim()) is Resource.Success
+            if (ok) refreshPosts()
+            else _state.update { it.copy(error = "edit_failed") }
+            pendingPostActions.remove("edit:$postId")
+            onResult(ok)
+        }
+    }
+
+    fun toggleSaved(postId: String) {
+        val before = _state.value.posts.firstOrNull { it.id == postId } ?: return
+        if (!pendingPostActions.add("save:$postId")) return
+        viewModelScope.launch {
+            val target = !before.savedByMe
+            val result = repo.savePost(postId, target)
+            if (result is Resource.Success) {
+                _state.update { s -> s.copy(posts = s.posts.map {
+                    if (it.id == postId) it.copy(savedByMe = target) else it
+                }) }
+            } else _state.update { it.copy(error = "save_failed") }
+            pendingPostActions.remove("save:$postId")
+        }
+    }
+
+    fun togglePinned(postId: String) {
+        val before = _state.value.posts.firstOrNull { it.id == postId } ?: return
+        if (!pendingPostActions.add("pin:$postId")) return
+        viewModelScope.launch {
+            val ok = repo.pinPost(postId, before.pinnedAt == null) is Resource.Success
+            if (ok) refreshPosts()
+            else _state.update { it.copy(error = "pin_failed") }
+            pendingPostActions.remove("pin:$postId")
+        }
+    }
+
     fun deletePost(postId: String) = viewModelScope.launch {
         when (repo.deletePost(postId)) {
             is Resource.Success -> refreshPosts()
@@ -206,7 +245,7 @@ class GroupDetailViewModel(
         val offset = if (reset) 0 else current.posts.size
         when (val result = repo.getGroupPosts(groupId, offset, PAGE_SIZE)) {
             is Resource.Success -> _state.update { state ->
-                val posts = if (reset) result.data else state.posts + result.data
+                val posts = if (reset) result.data else (state.posts + result.data).distinctBy { it.id }
                 state.copy(
                     posts = posts,
                     hasMore = result.data.size == PAGE_SIZE,
