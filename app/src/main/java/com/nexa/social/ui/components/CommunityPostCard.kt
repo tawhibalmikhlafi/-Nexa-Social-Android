@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,9 @@ fun CommunityPostCard(
     post: CommunityPost,
     onLike: () -> Unit,
     onReaction: (String) -> Unit = { onLike() },
+    onOpenComments: () -> Unit = {},
+    onDeletePost: (() -> Unit)? = null,
+    onReportPost: (() -> Unit)? = null,
     onOpenProfile: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -134,7 +138,12 @@ fun CommunityPostCard(
                         color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.clip(MaterialTheme.shapes.small)
+                        .clickable(onClick = onOpenComments)
+                        .padding(horizontal = NexaSpacing.xs, vertical = NexaSpacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
                         imageVector = Icons.Filled.ChatBubbleOutline,
                         contentDescription = null,
@@ -147,6 +156,16 @@ fun CommunityPostCard(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+            if (onDeletePost != null || onReportPost != null) {
+                Column {
+                    if (onDeletePost != null) TextButton(onClick = onDeletePost) {
+                        Text("حذف المنشور", color = MaterialTheme.colorScheme.error)
+                    }
+                    if (onReportPost != null) TextButton(onClick = onReportPost) {
+                        Text("إبلاغ")
+                    }
                 }
             }
             if (showPicker) {
