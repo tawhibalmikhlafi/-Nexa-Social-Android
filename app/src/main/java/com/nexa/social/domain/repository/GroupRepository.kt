@@ -50,6 +50,10 @@ interface GroupRepository {
      */
     suspend fun uploadGroupImage(groupId: String, localUri: String, cover: Boolean): Resource<String>
 
+    /** Upload an image to a protected group-post path, returning a durable object reference. */
+    suspend fun uploadGroupPostImage(groupId: String, localUri: String): Resource<String> =
+        Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
+
     suspend fun joinOrRequest(groupId: String, message: String?): Resource<String>
     suspend fun leaveGroup(groupId: String): Resource<Unit>
     suspend fun getJoinRequests(groupId: String): Resource<List<JoinRequest>>
