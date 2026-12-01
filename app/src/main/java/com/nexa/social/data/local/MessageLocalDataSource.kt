@@ -14,6 +14,8 @@ class MessageLocalDataSource(private val store: JsonFileStore) {
         const val OUTBOX_FILE = "message_outbox.json"
         const val ACTION_OUTBOX_FILE = "message_action_outbox.json"
         const val CONVERSATION_OUTBOX_FILE = "conversation_outbox.json"
+        const val REMOTE_INBOX_CACHE_FILE = "remote_inbox_cache.json"
+        const val REMOTE_MESSAGE_CACHE_FILE = "remote_message_cache.json"
     }
 
     fun seedIfEmpty() {
@@ -38,6 +40,36 @@ class MessageLocalDataSource(private val store: JsonFileStore) {
     fun writeActionOutbox(actions: List<PendingMessageAction>) = store.writeList(ACTION_OUTBOX_FILE, actions)
     fun readConversationOutbox(): List<PendingConversation> = store.readList(CONVERSATION_OUTBOX_FILE)
     fun writeConversationOutbox(items: List<PendingConversation>) = store.writeList(CONVERSATION_OUTBOX_FILE, items)
+
+    /** Only metadata is cached; data from different signed-in accounts is never mixed. */
+    fun readRemoteInbox(userId: String): List<Conversation> =
+        store.readList<StoredRemoteInbox>(REMOTE_INBOX_CACHE_FILE)
+            .firstOrNull { it.userId == userId }?.conversations.orEmpty()
+
+    fun writeRemoteInbox(userId: String, conversations: List<Conversation>) {
+        val previous = store.readList<StoredRemoteInbox>(REMOTE_INBOX_CACHE_FILE)
+            .filterNot { it.userId == userId }
+        val metadataOnly = conversations.map { it.copy(messages = emptyList()) }
+        store.writeList(
+            REMOTE_INBOX_CACHE_FILE,
+            (previous + StoredRemoteInbox(userId, metadataOnly)).takeLast(3)
+        )
+    }
+
+    /** Recent message bodies are kept only in app-private account-scoped storage. */
+    fun readRemoteMessages(userId: String, conversationId: String): List<Message> =
+        store.readList<StoredRemoteMessagePage>(REMOTE_MESSAGE_CACHE_FILE)
+            .firstOrNull { it.userId == userId && it.conversationId == conversationId }
+            ?.messages.orEmpty()
+
+    fun writeRemoteMessages(userId: String, conversationId: String, messages: List<Message>) {
+        val previous = store.readList<StoredRemoteMessagePage>(REMOTE_MESSAGE_CACHE_FILE)
+            .filterNot { it.userId == userId && it.conversationId == conversationId }
+        store.writeList(
+            REMOTE_MESSAGE_CACHE_FILE,
+            (previous + StoredRemoteMessagePage(userId, conversationId, messages.takeLast(50))).takeLast(30)
+        )
+    }
 }
 
 
@@ -72,4 +104,12 @@ data class PendingMessageAction(
     val action: String,
     val value: String?,
     val createdAt: Long
+)
+
+/** On-device cache entries are scoped by the owning Supabase account. */
+private data class StoredRemoteInbox(val userId: String, val conversations: List<Conversation>)
+private data class StoredRemoteMessagePage(
+    val userId: String,
+    val conversationId: String,
+    val messages: List<Message>
 )
