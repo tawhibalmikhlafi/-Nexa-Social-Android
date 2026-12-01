@@ -65,7 +65,7 @@ fun GroupCommentsScreen(
     ),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var text by rememberSaveable(postId) { mutableStateOf("") }
+    var text by rememberGroupDraftText("comment", postId)
     var replyToId by rememberSaveable(postId) { mutableStateOf<String?>(null) }
     var replyToName by rememberSaveable(postId) { mutableStateOf<String?>(null) }
     val threaded = remember(state.comments) { threadComments(state.comments) }
