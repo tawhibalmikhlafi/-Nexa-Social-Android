@@ -939,10 +939,39 @@ class MessageRepositoryImpl(
         return withContext(Dispatchers.IO) {
             val directory = File(context.filesDir, "message_attachments")
             if (!directory.exists() && !directory.mkdirs()) return@withContext null
-            val displayName = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null }
+            val sourceMime = context.contentResolver.getType(uri)
+                ?.takeUnless { it.isBlank() || it == "application/octet-stream" }
+            val providerName = runCatching {
+                context.contentResolver.query(
+                    uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null
+                )?.use { cursor ->
+                    val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+                }
+            }.getOrNull()
+            val displayName = providerName?.ifBlank { null }
+                ?: uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null }
                 ?: "attachment"
-            val extension = displayName.substringAfterLast('.', "")
+            // Preserve an extension even for content:// providers whose URI is just a UUID.
+            // Storage MIME sniffing cannot identify every video/audio container by its header.
+            val rawExtension = displayName.substringAfterLast('.', "")
                 .lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }.orEmpty()
+            val extension = rawExtension.ifBlank {
+                when (sourceMime?.lowercase()) {
+                    "audio/mp4", "audio/x-m4a" -> "m4a"
+                    "audio/mpeg" -> "mp3"
+                    "audio/ogg" -> "ogg"
+                    "video/mp4" -> "mp4"
+                    "video/quicktime" -> "mov"
+                    "video/webm" -> "webm"
+                    "image/jpeg" -> "jpg"
+                    "image/png" -> "png"
+                    "image/gif" -> "gif"
+                    "image/webp" -> "webp"
+                    "application/pdf" -> "pdf"
+                    else -> ""
+                }
+            }
             val suffix = if (extension.isBlank()) "" else ".$extension"
             val target = File(directory, Ids.newId() + suffix)
             try {
@@ -955,8 +984,7 @@ class MessageRepositoryImpl(
                     target.delete()
                     return@withContext null
                 }
-                val contentType = context.contentResolver.getType(uri)?.takeIf { it.isNotBlank() }
-                    ?: when (extension) {
+                val contentType = sourceMime ?: when (extension) {
                         "m4a", "mp4a" -> "audio/mp4"
                         "mp3" -> "audio/mpeg"
                         "aac" -> "audio/aac"
