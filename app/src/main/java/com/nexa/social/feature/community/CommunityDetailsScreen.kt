@@ -64,6 +64,7 @@ fun CommunityDetailsScreen(
 ) {
     val community by viewModel.community.collectAsStateWithLifecycle()
     val posts by viewModel.posts.collectAsStateWithLifecycle()
+    val members by viewModel.members.collectAsStateWithLifecycle()
     val postError by viewModel.postError.collectAsStateWithLifecycle()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
@@ -157,6 +158,11 @@ fun CommunityDetailsScreen(
                     Tab(
                         selected = selectedTab == 3,
                         onClick = { selectedTab = 3 },
+                        text = { Text(stringResource(R.string.community_members)) }
+                    )
+                    Tab(
+                        selected = selectedTab == 4,
+                        onClick = { selectedTab = 4 },
                         text = { Text(stringResource(R.string.community_tab_about)) }
                     )
                 }
@@ -248,6 +254,24 @@ fun CommunityDetailsScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                3 -> {
+                    items(members, key = { it.userId }) { member ->
+                        NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                NexaAvatar(displayName = member.displayName, avatarUri = member.avatarUri, size = 42.dp)
+                                Column(modifier = Modifier.padding(start = NexaSpacing.md)) {
+                                    Text(member.displayName, style = MaterialTheme.typography.titleMedium)
+                                    Text("@${member.username}", style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (member.role == com.nexa.social.domain.model.CommunityRole.OWNER) {
+                                        Text(stringResource(R.string.world_owner), style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary)
                                     }
                                 }
                             }
