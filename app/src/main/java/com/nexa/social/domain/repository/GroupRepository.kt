@@ -2,11 +2,10 @@ package com.nexa.social.domain.repository
 
 import com.nexa.social.core.common.Resource
 import com.nexa.social.domain.model.Group
-import com.nexa.social.domain.model.GroupDraft
 import com.nexa.social.domain.model.GroupComment
 import com.nexa.social.domain.model.GroupInvite
 import com.nexa.social.domain.model.GroupMember
-import com.nexa.social.domain.model.GroupModerationEvent
+import com.nexa.social.domain.model.GroupModerationEntry
 import com.nexa.social.domain.model.GroupPost
 import com.nexa.social.domain.model.GroupPostReport
 import com.nexa.social.domain.model.GroupSearchResult
@@ -61,8 +60,6 @@ interface GroupRepository {
     suspend fun getJoinRequests(groupId: String): Resource<List<JoinRequest>>
     suspend fun approveJoinRequest(requestId: String, approve: Boolean): Resource<Unit>
 
-    suspend fun getModerationLog(groupId: String): Resource<List<GroupModerationEvent>> =
-        Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
     suspend fun getMembers(groupId: String): Resource<List<GroupMember>>
     suspend fun setMemberRole(groupId: String, userId: String, role: String): Resource<Unit>
     suspend fun removeMember(groupId: String, userId: String, ban: Boolean): Resource<Unit>
@@ -74,14 +71,12 @@ interface GroupRepository {
         limit: Int = 20,
     ): Resource<List<GroupPost>>
 
-    /** Stable cursor pagination; the cursor is the final item of the preceding server page. */
+    /** Fetch the next page after the last visible item using the feed's stable sort keys. */
     suspend fun getGroupPostsAfter(
-        groupId: String, after: GroupPost? = null, limit: Int = 20,
+        groupId: String,
+        cursor: GroupPost,
+        limit: Int = 20,
     ): Resource<List<GroupPost>> = getGroupPosts(groupId, 0, limit)
-
-    /** Drafts are scoped to the authenticated account and stored only on this device. */
-    suspend fun getGroupDraft(kind: String, targetId: String): GroupDraft? = null
-    suspend fun saveGroupDraft(kind: String, targetId: String, draft: GroupDraft) {}
 
     suspend fun createPost(groupId: String, content: String, mediaUrl: String?): Resource<String>
     suspend fun createPostWithMedia(groupId: String, content: String, mediaRefs: List<String>): Resource<String> =
@@ -96,12 +91,17 @@ interface GroupRepository {
         Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
     suspend fun submitGroupPostReport(groupId: String, postId: String, postPreview: String, reason: String, note: String): Resource<Unit>
     suspend fun getGroupPostReports(groupId: String): Resource<List<GroupPostReport>>
+    suspend fun getGroupModerationLog(groupId: String): Resource<List<GroupModerationEntry>> =
+        Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
     suspend fun reviewGroupPostReport(reportId: String): Resource<Unit>
     suspend fun reactToPost(postId: String, kind: ReactionKind?): Resource<Unit>
 
     suspend fun getPostComments(postId: String): Resource<List<GroupComment>>
+    /** Returns one chronological page. The cursor is the last non-queued comment. */
     suspend fun getPostCommentsPage(
-        postId: String, after: GroupComment? = null, limit: Int = 40,
+        postId: String,
+        after: GroupComment? = null,
+        limit: Int = 50,
     ): Resource<List<GroupComment>> = getPostComments(postId)
 
     suspend fun addComment(postId: String, content: String, parentId: String?): Resource<String>

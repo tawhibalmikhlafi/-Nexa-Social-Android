@@ -9,9 +9,8 @@ import com.nexa.social.core.common.Resource
 import com.nexa.social.core.ui.nexaApplication
 import com.nexa.social.domain.model.Group
 import com.nexa.social.domain.model.GroupMember
-import com.nexa.social.domain.model.GroupModerationEvent
-import com.nexa.social.domain.model.GroupDraft
 import com.nexa.social.domain.model.GroupPost
+import com.nexa.social.domain.model.GroupModerationEntry
 import com.nexa.social.domain.model.GroupPostReport
 import com.nexa.social.domain.model.GroupStats
 import com.nexa.social.domain.model.ReactionKind
@@ -31,16 +30,12 @@ data class GroupDetailUiState(
     val members: List<GroupMember> = emptyList(),
     val stats: GroupStats? = null,
     val groupPostReports: List<GroupPostReport> = emptyList(),
+    val moderationLog: List<GroupModerationEntry> = emptyList(),
+    val isLoadingModerationLog: Boolean = false,
     val isLoadingReports: Boolean = false,
-    val moderationEvents: List<GroupModerationEvent> = emptyList(),
-    val isLoadingModeration: Boolean = false,
-    val moderationError: Boolean = false,
     val isSaving: Boolean = false,
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = true,
-    val postDraftText: String = "",
-    val postDraftImages: List<String> = emptyList(),
-    val draftLoaded: Boolean = false,
     val error: String? = null,
     val successMessage: String? = null,
 )
@@ -53,34 +48,8 @@ class GroupDetailViewModel(
     private val _state = MutableStateFlow(GroupDetailUiState())
     val state: StateFlow<GroupDetailUiState> = _state.asStateFlow()
 
-    private var draftTouched = false
-    private var lastDraftWrite: kotlinx.coroutines.Job? = null
-
     init {
-        viewModelScope.launch {
-            val saved = repo.getGroupDraft("post", groupId)
-            if (!draftTouched) {
-                _state.update {
-                    it.copy(postDraftText = saved?.content.orEmpty(),
-                        postDraftImages = saved?.mediaUris.orEmpty().take(5), draftLoaded = true)
-                }
-            } else _state.update { it.copy(draftLoaded = true) }
-        }
         load()
-    }
-
-    /** Save after every edit, in order, so navigation or network failure keeps the draft. */
-    fun updatePostDraft(content: String, images: List<String>) {
-        draftTouched = true
-        val safeImages = images.distinct().take(5)
-        _state.update { it.copy(postDraftText = content, postDraftImages = safeImages, draftLoaded = true) }
-        val previous = lastDraftWrite
-        lastDraftWrite = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                previous?.join()
-                repo.saveGroupDraft("post", groupId, GroupDraft(content, safeImages))
-            }
-        }
     }
 
     fun load() = viewModelScope.launch {
@@ -110,7 +79,7 @@ class GroupDetailViewModel(
 
     fun loadMore() {
         val current = _state.value
-        if (current.isLoadingMore || !current.hasMore || current.isLoading) return
+        if (current.isLoadingMore || !current.hasMore || current.isLoading || current.posts.none { !it.pendingSync }) return
         _state.update { it.copy(isLoadingMore = true) }
         viewModelScope.launch { loadPosts(reset = false) }
     }
@@ -136,8 +105,9 @@ class GroupDetailViewModel(
     fun createPost(content: String, imageUris: List<String>, onAccepted: () -> Unit = {}) {
         val normalized = content.trim()
         if ((normalized.isBlank() && imageUris.isEmpty()) || _state.value.isSaving) return
+        // Set the pending flag before dispatching: consecutive taps must not duplicate a post.
+        _state.update { it.copy(isSaving = true, error = null) }
         viewModelScope.launch {
-            _state.update { it.copy(isSaving = true, error = null) }
             val uploaded = mutableListOf<String>()
             for (uri in imageUris.take(5)) {
                 when (val result = repo.uploadGroupPostImage(groupId, uri)) {
@@ -252,7 +222,9 @@ class GroupDetailViewModel(
                     is Resource.Success -> refreshPosts()
                     else -> _state.update { it.copy(error = "delete_failed") }
                 }
-            } finally { pendingPostActions.remove("delete:$postId") }
+            } finally {
+                pendingPostActions.remove("delete:$postId")
+            }
         }
     }
 
@@ -261,17 +233,6 @@ class GroupDetailViewModel(
             is Resource.Success -> _state.update { it.copy(successMessage = "report_sent") }
             is Resource.Failure -> _state.update { it.copy(error = "report_failed") }
             Resource.Loading -> Unit
-        }
-    }
-
-    fun loadModerationLog() = viewModelScope.launch {
-        if (_state.value.group?.canManage != true) return@launch
-        _state.update { it.copy(isLoadingModeration = true, moderationError = false) }
-        when (val result = repo.getModerationLog(groupId)) {
-            is Resource.Success -> _state.update {
-                it.copy(moderationEvents = result.data, isLoadingModeration = false)
-            }
-            else -> _state.update { it.copy(isLoadingModeration = false, moderationError = true) }
         }
     }
 
@@ -292,12 +253,32 @@ class GroupDetailViewModel(
         }
     }
 
+    fun loadModerationLog() {
+        if (_state.value.isLoadingModerationLog || _state.value.group?.canManage != true) return
+        _state.update { it.copy(isLoadingModerationLog = true) }
+        viewModelScope.launch {
+            when (val result = repo.getGroupModerationLog(groupId)) {
+                is Resource.Success -> _state.update {
+                    it.copy(moderationLog = result.data, isLoadingModerationLog = false)
+                }
+                is Resource.Failure -> _state.update {
+                    it.copy(isLoadingModerationLog = false, error = "moderation_log_failed")
+                }
+                Resource.Loading -> _state.update { it.copy(isLoadingModerationLog = false) }
+            }
+        }
+    }
+
     fun clearMessage() = _state.update { it.copy(successMessage = null, error = null) }
 
     private suspend fun loadPosts(reset: Boolean) {
         val current = _state.value
-        val cursor = if (reset) null else current.posts.lastOrNull { !it.pendingSync }
-        when (val result = repo.getGroupPostsAfter(groupId, cursor, PAGE_SIZE)) {
+        val page = if (reset || current.posts.isEmpty()) {
+            repo.getGroupPosts(groupId, 0, PAGE_SIZE)
+        } else {
+            repo.getGroupPostsAfter(groupId, current.posts.last { !it.pendingSync }, PAGE_SIZE)
+        }
+        when (val result = page) {
             is Resource.Success -> _state.update { state ->
                 val posts = if (reset) result.data else (state.posts + result.data).distinctBy { it.id }
                 state.copy(
@@ -314,9 +295,14 @@ class GroupDetailViewModel(
     }
 
     private suspend fun refreshPosts() {
-        // A fresh cursor is needed after publishing, editing, deleting or pinning;
-        // do not mix older pages with a reordered server feed.
-        loadPosts(reset = true)
+        val limit = _state.value.posts.count { !it.pendingSync }.coerceAtLeast(PAGE_SIZE)
+        when (val result = repo.getGroupPosts(groupId, 0, limit)) {
+            is Resource.Success -> _state.update {
+                it.copy(posts = result.data, hasMore = result.data.count { post -> !post.pendingSync } == limit)
+            }
+            is Resource.Failure -> _state.update { it.copy(error = "posts_failed") }
+            Resource.Loading -> Unit
+        }
     }
 
     companion object {

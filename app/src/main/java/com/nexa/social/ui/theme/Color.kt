@@ -7,8 +7,8 @@ import com.nexa.social.domain.model.ThemeConfig
 
 /** Raw accent palette of the Nexa identity. */
 object NexaPalette {
-    val RoyalViolet = Color(0xFF7047FF)
-    val Lavender = Color(0xFFB69CFF)
+    val RoyalViolet = Color(0xFF8650FF)
+    val Lavender = Color(0xFFC8AEFF)
     val Midnight = Color(0xFF100B1C)
     val Cloud = Color(0xFFF8F5FF)
 
@@ -24,16 +24,16 @@ object NexaPalette {
     val Ink = Color(0xFF070912)
     val InkSurface = Color(0xFF0E1220)
     val InkSurfaceHigh = Color(0xFF161B2E)
-    val InkOutline = Color(0xFF2A3350)
-    val OnInk = Color(0xFFE8EBF7)
-    val OnInkMuted = Color(0xFF9AA3C0)
+    val InkOutline = Color(0xFF596785)
+    val OnInk = Color(0xFFF8F9FF)
+    val OnInkMuted = Color(0xFFD8E0F5)
 
     val Paper = Color(0xFFF5F6FB)
     val PaperSurface = Color(0xFFFFFFFF)
     val PaperSurfaceHigh = Color(0xFFECEEF8)
-    val PaperOutline = Color(0xFFD4D8E8)
-    val OnPaper = Color(0xFF14162B)
-    val OnPaperMuted = Color(0xFF5B617A)
+    val PaperOutline = Color(0xFF98A3BD)
+    val OnPaper = Color(0xFF101426)
+    val OnPaperMuted = Color(0xFF3B4663)
 }
 
 /** Returns the base background colors for a chosen background style and dark flag. */

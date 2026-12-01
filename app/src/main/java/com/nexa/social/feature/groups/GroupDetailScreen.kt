@@ -42,7 +42,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -106,12 +106,13 @@ fun GroupDetailScreen(
     viewModel: GroupDetailViewModel = viewModel(factory = GroupDetailViewModel.factory(groupId)),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val postText = state.postDraftText
-    val postImageUris = state.postDraftImages
+    var postText by rememberGroupDraftText("post", groupId)
+    var postImageUris by rememberSaveable(groupId) { mutableStateOf<List<String>>(emptyList()) }
     val pickPostImages = rememberMultipleImagePicker(5) { picked ->
-        viewModel.updatePostDraft(postText, postImageUris + picked.map { it.toString() })
+        postImageUris = (postImageUris + picked.map { it.toString() }).distinct().take(5)
     }
-    var selectedTab by remember(groupId) { mutableStateOf("posts") }
+    var selectedTab by rememberSaveable(groupId) { mutableStateOf("posts") }
+    var showModerationHistory by rememberSaveable(groupId) { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var joinMessage by remember { mutableStateOf("") }
     var postToDelete by remember { mutableStateOf<GroupPost?>(null) }
@@ -256,10 +257,7 @@ fun GroupDetailScreen(
                             items(tabs) { (key, label) ->
                                 FilterChip(
                                     selected = selectedTab == key,
-                                    onClick = {
-                                        selectedTab = key
-                                        if (key == "admin") viewModel.loadModerationLog()
-                                    },
+                                    onClick = { selectedTab = key },
                                     label = { Text(label) }
                                 )
                             }
@@ -316,53 +314,38 @@ fun GroupDetailScreen(
                                     }
                                 }
                                 item {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth()
-                                            .padding(horizontal = NexaSpacing.md),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text("سجل قرارات الإدارة",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.weight(1f))
-                                        TextButton(onClick = viewModel::loadModerationLog,
-                                            enabled = !state.isLoadingModeration) { Text("تحديث") }
-                                    }
+                                    TextButton(
+                                        onClick = {
+                                            showModerationHistory = !showModerationHistory
+                                            if (showModerationHistory) viewModel.loadModerationLog()
+                                        },
+                                        modifier = Modifier.padding(horizontal = NexaSpacing.md),
+                                    ) { Text(if (showModerationHistory) "إخفاء سجل الإدارة" else "سجل القرارات الإدارية") }
                                 }
-                                if (state.isLoadingModeration) {
-                                    item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()
-                                        .padding(horizontal = NexaSpacing.lg)) }
-                                } else if (state.moderationError) {
-                                    item { TextButton(onClick = viewModel::loadModerationLog) {
-                                        Text("تعذر تحميل السجل، إعادة المحاولة")
-                                    } }
-                                } else if (state.moderationEvents.isEmpty()) {
-                                    item { InlineNotice("لا توجد قرارات إدارية مسجلة",
-                                        modifier = Modifier.padding(horizontal = NexaSpacing.md)) }
-                                } else {
-                                    items(state.moderationEvents, key = { "audit_${it.id}" }) { event ->
-                                        val actionLabel = when (event.action) {
-                                            "promote" -> "ترقية عضو إلى مشرف"
-                                            "demote" -> "إزالة صلاحية الإشراف"
-                                            "ban" -> "حظر عضو"
-                                            "unban" -> "إلغاء حظر عضو"
-                                            "remove" -> "إزالة عضو"
-                                            "archive" -> "أرشفة المجموعة"
-                                            "unarchive" -> "استعادة المجموعة"
-                                            "update_details" -> "تعديل إعدادات المجموعة"
-                                            "approve" -> "الموافقة على طلب"
-                                            "reject" -> "رفض طلب"
-                                            else -> event.action
-                                        }
-                                        NexaCard(
-                                            modifier = Modifier.padding(horizontal = NexaSpacing.md),
-                                            padding = 12,
-                                        ) {
-                                            Text(actionLabel, style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold)
-                                            Text(TimeUtils.relativeFromNow(event.createdAt),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (showModerationHistory) {
+                                    if (state.isLoadingModerationLog) item {
+                                        CircularProgressIndicator(modifier = Modifier.padding(NexaSpacing.lg))
+                                    }
+                                    if (!state.isLoadingModerationLog && state.moderationLog.isEmpty()) item {
+                                        Text(
+                                            "لا توجد قرارات إدارية مسجلة أو تعذر تحميلها",
+                                            modifier = Modifier.padding(horizontal = NexaSpacing.lg),
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                    items(state.moderationLog, key = { "moderation_${it.id}" }) { entry ->
+                                        Column(modifier = Modifier.fillMaxWidth().padding(
+                                            horizontal = NexaSpacing.lg,
+                                            vertical = NexaSpacing.sm,
+                                        )) {
+                                            Text(entry.action, style = MaterialTheme.typography.bodyMedium)
+                                            Text(
+                                                "بواسطة ${entry.actorId.take(8)}" +
+                                                    (entry.targetUserId?.let { " • على ${it.take(8)}" } ?: "") +
+                                                    " • ${TimeUtils.relativeFromNow(entry.createdAt)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
                                     }
                                 }
@@ -404,18 +387,17 @@ fun GroupDetailScreen(
                                 item {
                                     GroupComposer(
                                         text = postText,
-                                        onTextChange = { viewModel.updatePostDraft(it, postImageUris) },
+                                        onTextChange = { postText = it },
                                         imageUris = postImageUris,
                                         onPickImages = pickPostImages,
-                                        onRemoveImage = { image -> viewModel.updatePostDraft(postText, postImageUris - image) },
+                                        onRemoveImage = { image -> postImageUris = postImageUris - image },
                                         isSaving = state.isSaving,
                                         onPublish = {
                                             val submitted = postText
                                             val images = postImageUris
                                             viewModel.createPost(submitted, images) {
-                                                if (state.postDraftText == submitted && state.postDraftImages == images) {
-                                                    viewModel.updatePostDraft("", emptyList())
-                                                }
+                                                if (postText == submitted) postText = ""
+                                                if (postImageUris == images) postImageUris = emptyList()
                                             }
                                         },
                                         modifier = Modifier.padding(horizontal = NexaSpacing.lg)
@@ -912,24 +894,7 @@ private fun GroupComposer(
     onPublish: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val showEditor = expanded || text.isNotBlank() || imageUris.isNotEmpty()
     NexaCard(modifier = modifier, padding = 12) {
-        if (!showEditor) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { expanded = true }, modifier = Modifier.weight(1f)) {
-                    Text("شارك فكرة مع أعضاء المجموعة...",
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                IconButton(onClick = {
-                    expanded = true
-                    onPickImages()
-                }) {
-                    Icon(Icons.Filled.Image, contentDescription = "إضافة صورة",
-                        tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-        } else {
         OutlinedTextField(
             value = text,
             onValueChange = { onTextChange(it.take(4000)) },
@@ -988,7 +953,6 @@ private fun GroupComposer(
                 Text(stringResource(R.string.groups_publish))
             }
         }
-        }
     }
 }
 
@@ -1039,6 +1003,11 @@ private fun GroupPostCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (post.pendingSync) Text(
+                        "بانتظار إرسال المنشور",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     Text(
                         text = meta,
                         style = MaterialTheme.typography.bodySmall,
@@ -1053,6 +1022,13 @@ private fun GroupPostCard(
                             tint = MaterialTheme.colorScheme.onSurface)
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (post.pendingSync) {
+                            DropdownMenuItem(
+                                text = { Text("إلغاء المنشور المعلّق") },
+                                leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                                onClick = { menuOpen = false; onDelete() },
+                            )
+                        } else {
                         DropdownMenuItem(
                             text = { Text(if (post.savedByMe) "إزالة من المحفوظات" else "حفظ المنشور") },
                             leadingIcon = { Icon(if (post.savedByMe) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, null) },
@@ -1091,16 +1067,11 @@ private fun GroupPostCard(
                                 onClick = { menuOpen = false; onDelete() }
                             )
                         }
+                        }
                     }
                 }
             }
 
-            if (post.pendingSync) {
-                Text("بانتظار الاتصال لإرسال المنشور",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = NexaSpacing.md))
-            }
             if (post.content.isNotBlank()) {
                 Spacer(Modifier.height(NexaSpacing.md))
                 Text(
@@ -1139,7 +1110,7 @@ private fun GroupPostCard(
         Spacer(Modifier.height(NexaSpacing.md))
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
 
-        Row(
+        if (!post.pendingSync) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.xs),

@@ -102,6 +102,7 @@ import com.nexa.social.feature.studio.StudioScreen
 import com.nexa.social.feature.wellbeing.WellbeingScreen
 import com.nexa.social.feature.worlds.CreateWorldScreen
 import com.nexa.social.feature.worlds.WorldsScreen
+import com.nexa.social.feature.worlds.WorldManagementScreen
 import com.nexa.social.ui.components.NexaPullToRefresh
 import com.nexa.social.ui.components.rememberNexaRefresh
 
@@ -207,11 +208,11 @@ fun NexaRoot() {
                                     },
                                     alwaysShowLabel = false,
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = Color.White,
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
                                         selectedTextColor = MaterialTheme.colorScheme.primary,
                                         indicatorColor = MaterialTheme.colorScheme.primary,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurface,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurface
                                     )
                                 )
                             }
@@ -608,9 +609,18 @@ fun NexaRoot() {
                         communityId = communityId,
                         onBack = { navController.popBackStack() },
                         onOpenSpaces = { id -> navController.navigate(NexaDestinations.spaces(id)) },
+                        onManageWorld = { id -> navController.navigate(NexaDestinations.worldManagement(id)) },
                         onEditWorld = { id -> navController.navigate(NexaDestinations.editWorld(id)) },
                         onOpenProfile = { id -> navController.navigate(NexaDestinations.user(id)) }
                     )
+                }
+
+                composable(
+                    route = NexaDestinations.WORLD_MANAGEMENT,
+                    arguments = listOf(navArgument(NexaDestinations.COMMUNITY_ARG) { type = NavType.StringType })
+                ) { entry ->
+                    val worldId = entry.arguments?.getString(NexaDestinations.COMMUNITY_ARG).orEmpty()
+                    WorldManagementScreen(worldId = worldId, onBack = { navController.popBackStack() })
                 }
 
                 composable(

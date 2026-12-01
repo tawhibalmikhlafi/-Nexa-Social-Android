@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,13 +67,11 @@ fun GroupCommentsScreen(
     ),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val text = state.draftContent
-    val replyToId = state.draftReplyId
-    val replyToName = state.draftReplyName
+    var text by rememberGroupDraftText("comment", postId)
+    var replyToId by rememberSaveable(postId) { mutableStateOf<String?>(null) }
+    var replyToName by rememberSaveable(postId) { mutableStateOf<String?>(null) }
     var newestFirst by remember { mutableStateOf(false) }
-    val threaded = remember(state.comments, newestFirst) {
-        threadComments(state.comments, newestFirst)
-    }
+    val threaded = remember(state.comments, newestFirst) { threadComments(state.comments, newestFirst) }
 
     val title = if (state.comments.isEmpty()) {
         stringResource(R.string.groups_comments_title)
@@ -106,7 +105,7 @@ fun GroupCommentsScreen(
 
                 state.comments.isEmpty() -> EmptyComments(
                     error = state.error != null,
-                    onRetry = viewModel::load,
+                    onRetry = { viewModel.load() },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
@@ -122,7 +121,7 @@ fun GroupCommentsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(NexaSpacing.lg),
                 ) {
-                    item {
+                    item(key = "group_comment_sort") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = !newestFirst, onClick = { newestFirst = false },
                                 label = { Text("الأقدم أولاً") })
@@ -148,19 +147,26 @@ fun GroupCommentsScreen(
                             depth = entry.depth,
                             canDelete = comment.isAuthor || state.canManage,
                             onOpenProfile = { onOpenProfile(comment.authorId) },
-                            onReply = { viewModel.updateDraft(text, comment.id, comment.authorName) },
+                            onReply = {
+                                replyToId = comment.id
+                                replyToName = comment.authorName
+                            },
                             onDelete = { viewModel.delete(comment.id) },
                         )
                     }
-                    if (state.hasMore || state.isLoadingMore) {
-                        item {
-                            TextButton(onClick = viewModel::loadMore,
-                                enabled = !state.isLoadingMore) {
-                                Text(if (state.isLoadingMore) "جارٍ تحميل التعليقات..." else "عرض المزيد من التعليقات")
+                    if (state.hasMore) {
+                        item(key = "load_more_group_comments") {
+                            TextButton(
+                                onClick = viewModel::loadMore,
+                                enabled = !state.isLoadingMore,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                if (state.isLoadingMore) CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                ) else Text(if (state.error == "load_more_failed") "إعادة تحميل التعليقات" else "عرض المزيد من التعليقات")
                             }
                         }
-                    } else if (state.error == "load_more_failed") {
-                        item { TextButton(onClick = viewModel::loadMore) { Text("إعادة محاولة التحميل") } }
                     }
                 }
             }
@@ -168,20 +174,25 @@ fun GroupCommentsScreen(
             if (replyToName != null) {
                 ReplyBanner(
                     name = replyToName.orEmpty(),
-                    onCancel = { viewModel.updateDraft(text, null, null) },
+                    onCancel = {
+                        replyToId = null
+                        replyToName = null
+                    },
                 )
             }
 
             Composer(
                 text = text,
-                onTextChange = { viewModel.updateDraft(it, replyToId, replyToName) },
+                onTextChange = { text = it },
                 enabled = text.isNotBlank() && !state.isSaving,
                 onSend = {
                     val submitted = text
                     val target = replyToId
                     viewModel.add(submitted, target) {
-                        if (state.draftContent == submitted && state.draftReplyId == target) {
-                            viewModel.updateDraft("", null, null)
+                        if (text == submitted) {
+                            text = ""
+                            replyToId = null
+                            replyToName = null
                         }
                     }
                 },
@@ -427,32 +438,4 @@ private fun Composer(
             )
         }
     }
-}
-
-/** Flatten loaded replies, guard against cycles, and keep missing-parent replies visible. */
-internal data class ThreadedGroupComment(val comment: GroupComment, val depth: Int)
-
-internal fun threadComments(
-    comments: List<GroupComment>, newestFirst: Boolean = false,
-): List<ThreadedGroupComment> {
-    val ids = comments.mapTo(hashSetOf()) { it.id }
-    val sorted = if (newestFirst) {
-        comments.sortedWith(compareByDescending<GroupComment> { it.createdAt }.thenByDescending { it.id })
-    } else {
-        comments.sortedWith(compareBy<GroupComment> { it.createdAt }.thenBy { it.id })
-    }
-    val byParent = sorted.groupBy { comment ->
-        comment.parentId?.takeIf { it != comment.id && it in ids }
-    }
-    val visited = hashSetOf<String>()
-    val flattened = mutableListOf<ThreadedGroupComment>()
-    fun addThread(comment: GroupComment, depth: Int) {
-        if (!visited.add(comment.id)) return
-        flattened += ThreadedGroupComment(comment, depth.coerceAtMost(5))
-        byParent[comment.id].orEmpty().forEach { addThread(it, depth + 1) }
-    }
-    byParent[null].orEmpty().forEach { addThread(it, 0) }
-    // In a malformed parent cycle no root exists; show each item exactly once.
-    sorted.forEach { addThread(it, 0) }
-    return flattened
 }

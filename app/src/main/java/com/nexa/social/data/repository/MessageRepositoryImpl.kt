@@ -27,10 +27,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -54,6 +56,8 @@ class MessageRepositoryImpl(
     private val _conversations = MutableStateFlow(local.readConversations())
 
     private val pendingMessages = MutableStateFlow<Map<String, List<Message>>>(emptyMap())
+    private val olderMessagePages = MutableStateFlow<Map<String, List<Message>>>(emptyMap())
+    private val hiddenMessageIds = MutableStateFlow<Set<String>>(emptySet())
     private val outboxLock = kotlinx.coroutines.sync.Mutex()
     private val actionOutboxLock = kotlinx.coroutines.sync.Mutex()
     private val outbox = MutableStateFlow(local.readOutbox())
@@ -89,6 +93,10 @@ class MessageRepositoryImpl(
                 val remoteUid = (session as SessionState.RemoteAccount).userId
                 if (lastRemoteUid != remoteUid) {
                     lastRemoteUid = remoteUid
+                    olderMessagePages.value = emptyMap()
+                    hiddenMessageIds.value = actionOutbox.value
+                        .filter { it.userId == remoteUid && it.action in setOf("delete_me", "delete_all") }
+                        .map { it.messageId }.toSet()
                     pendingMessages.value = outbox.value
                         .filter { it.senderId == remoteUid }
                         .groupBy { it.conversationId }
@@ -107,7 +115,14 @@ class MessageRepositoryImpl(
                         }
                 }
                 combine(
-                    remote.observeConversations(remoteUid).onStart { emit(emptyList()) },
+                    remote.observeConversations(remoteUid)
+                        .distinctUntilChanged()
+                        .onEach { latest ->
+                            withContext(Dispatchers.IO) { local.writeRemoteInbox(remoteUid, latest) }
+                        }
+                        .onStart {
+                            emit(withContext(Dispatchers.IO) { local.readRemoteInbox(remoteUid) })
+                        },
                     pendingMessages,
                     prefs.pinnedConversationIds,
                     prefs.mutedConversationIds,
@@ -124,7 +139,9 @@ class MessageRepositoryImpl(
                                 message.text.ifBlank { message.attachmentName.orEmpty() }
                             } ?: conversation.lastMessagePreview,
                             lastTimestamp = maxOf(conversation.lastTimestamp, last?.timestamp ?: 0L),
-                            unreadCount = merged.count { !it.isRead && !it.isMine },
+                            // The inbox holds pending outgoing messages only. Preserve the
+                            // authoritative unread count calculated by Postgres for all history.
+                            unreadCount = conversation.unreadCount,
                             pinnedLocally = conversation.id in pinned,
                             mutedLocally = conversation.id in muted,
                             archivedLocally = conversation.id in archived
@@ -167,7 +184,62 @@ class MessageRepositoryImpl(
         }
 
     override fun observeConversation(id: String): Flow<Conversation?> =
-        observeConversations().map { list -> list.firstOrNull { it.id == id } }
+        prefs.session.flatMapLatest { session ->
+            if (session is SessionState.RemoteAccount && remote != null) {
+                combine(
+                    observeConversations(),
+                    remote.observeMessages(session.userId, id)
+                        .distinctUntilChanged()
+                        .onEach { latest ->
+                            val visible = latest.filterNot { it.id in hiddenMessageIds.value }
+                            withContext(Dispatchers.IO) { local.writeRemoteMessages(session.userId, id, visible) }
+                        }
+                        .onStart {
+                            emit(withContext(Dispatchers.IO) { local.readRemoteMessages(session.userId, id) })
+                        },
+                    olderMessagePages,
+                    hiddenMessageIds
+                ) { inbox, recent, history, hidden ->
+                    inbox.firstOrNull { it.id == id }?.let { conversation ->
+                        // Keep unsent messages visible; deduplicate across history, recent page and outbox.
+                        val merged = mergeConversationMessagePages(history[id].orEmpty(), recent, conversation.messages)
+                            .filterNot { it.id in hidden }
+                        conversation.copy(messages = merged)
+                    }
+                }
+            } else {
+                observeConversations().map { list -> list.firstOrNull { it.id == id } }
+            }
+        }
+
+    override suspend fun searchConversationIds(query: String): Set<String> {
+        val session = prefs.session.first()
+        return if (session is SessionState.RemoteAccount && remote != null) {
+            remote.findConversationIdsContaining(query)
+        } else {
+            _conversations.value.filter { conversation ->
+                conversation.messages.any { it.text.contains(query, ignoreCase = true) }
+            }.map { it.id }.toSet()
+        }
+    }
+
+    /** Returns the number of older messages loaded, or -1 for a network failure. */
+    override suspend fun loadOlderMessages(conversationId: String): Int {
+        val session = prefs.session.first() as? SessionState.RemoteAccount ?: return 0
+        val store = remote ?: return 0
+        val onDisk = withContext(Dispatchers.IO) {
+            local.readRemoteMessages(session.userId, conversationId)
+        }
+        val loaded = olderMessagePages.value[conversationId].orEmpty() +
+            store.cachedMessages(session.userId, conversationId) + onDisk
+        val oldest = oldestSyncedMessage(loaded) ?: return 0
+        val page = store.loadMessagesBefore(session.userId, conversationId, oldest) ?: return -1
+        olderMessagePages.update { current ->
+            val merged = mergeConversationMessagePages(current[conversationId].orEmpty(), page, emptyList())
+            current + (conversationId to merged)
+        }
+        return page.size
+    }
 
     override suspend fun sendMessage(
         conversationId: String,
@@ -230,6 +302,7 @@ class MessageRepositoryImpl(
                 val current = pending[conversationId].orEmpty()
                 pending + (conversationId to (current.filterNot { it.id == sent.id } + sent).takeLast(50))
             }
+            remoteStore.refresh()
             return Resource.Success(sent)
         }
         val message = Message(
@@ -308,11 +381,38 @@ class MessageRepositoryImpl(
             val deleted = runCatching {
                 remoteStore.deleteConversationForMe(conversationId, uid)
             }.getOrDefault(false)
+            if (deleted) {
+                withContext(Dispatchers.IO) { local.clearCachedRemoteConversation(uid, conversationId) }
+                remoteStore.refresh()
+            }
             return if (deleted) Resource.Success(Unit) else Resource.Failure(FailureReason.NETWORK)
         }
         val existed = _conversations.value.any { it.id == conversationId }
         if (!existed) return Resource.Failure(FailureReason.GENERIC)
         _conversations.value = _conversations.value.filterNot { it.id == conversationId }
+        persist()
+        return Resource.Success(Unit)
+    }
+
+    override suspend fun deleteOwnConversationMessages(conversationId: String): Resource<Unit> {
+        val session = prefs.session.first()
+        val remoteStore = remote
+        if (session is SessionState.RemoteAccount && remoteStore != null) {
+            val ok = runCatching { remoteStore.deleteOwnConversationMessages(conversationId) }.getOrDefault(false)
+            if (ok) {
+                withContext(Dispatchers.IO) {
+                    local.clearCachedRemoteConversation(session.userId, conversationId)
+                }
+                remoteStore.refresh()
+            }
+            return if (ok) Resource.Success(Unit) else Resource.Failure(FailureReason.NETWORK)
+        }
+        val conversation = _conversations.value.firstOrNull { it.id == conversationId }
+            ?: return Resource.Failure(FailureReason.GENERIC)
+        _conversations.value = _conversations.value.map {
+            if (it.id != conversationId) it
+            else it.copy(messages = conversation.messages.filterNot { message -> message.isMine })
+        }
         persist()
         return Resource.Success(Unit)
     }
@@ -363,6 +463,11 @@ class MessageRepositoryImpl(
         val remoteStore = remote
         if (isRemote(session) && remoteStore != null) {
             val uid = (session as SessionState.RemoteAccount).userId
+            if (cancelQueuedMessage(uid, messageId)) return Resource.Success(Unit)
+            hiddenMessageIds.update { it + messageId }
+            withContext(Dispatchers.IO) {
+                local.removeCachedRemoteMessage(uid, conversationId, messageId)
+            }
             val deleted = runCatching { remoteStore.deleteForMe(messageId, uid) }
                 .getOrDefault(false)
             if (!deleted) {
@@ -386,6 +491,12 @@ class MessageRepositoryImpl(
         val session = prefs.session.first()
         val remoteStore = remote
         if (isRemote(session) && remoteStore != null) {
+            val uid = (session as SessionState.RemoteAccount).userId
+            if (cancelQueuedMessage(uid, messageId)) return Resource.Success(Unit)
+            hiddenMessageIds.update { it + messageId }
+            withContext(Dispatchers.IO) {
+                local.removeCachedRemoteMessage(uid, conversationId, messageId)
+            }
             val deleted = runCatching { remoteStore.deleteForEveryone(messageId) }
                 .getOrDefault(false)
             if (!deleted) {
@@ -646,8 +757,14 @@ class MessageRepositoryImpl(
     }
 
     override fun observeStarredMessages(): Flow<List<Message>> =
-        observeConversations().map { list ->
-            list.flatMap { it.messages }.filter { it.isStarred }.sortedByDescending { it.timestamp }
+        prefs.session.flatMapLatest { session ->
+            if (session is SessionState.RemoteAccount && remote != null) {
+                remote.observeStarredMessages(session.userId).onStart { emit(emptyList()) }
+            } else {
+                observeConversations().map { list ->
+                    list.flatMap { it.messages }.filter { it.isStarred }.sortedByDescending { it.timestamp }
+                }
+            }
         }
 
     override fun observeMessageRequests(): Flow<List<Conversation>> =
@@ -695,6 +812,27 @@ class MessageRepositoryImpl(
         remote?.refresh()
     }
 
+    /** Cancel an unsent message under the same lock as the retry worker. */
+    private suspend fun cancelQueuedMessage(userId: String, messageId: String): Boolean {
+        var localAttachment: String? = null
+        outboxLock.lock()
+        try {
+            val queued = outbox.value.firstOrNull { it.id == messageId && it.senderId == userId }
+                ?: return false
+            localAttachment = queued.localAttachmentUri
+            val remaining = outbox.value.filterNot { it.id == messageId }
+            outbox.value = remaining
+            withContext(Dispatchers.IO) { local.writeOutbox(remaining) }
+        } finally {
+            outboxLock.unlock()
+        }
+        localAttachment?.let { deleteLocalAttachment(it) }
+        pendingMessages.update { current ->
+            current.mapValues { (_, list) -> list.filterNot { it.id == messageId } }
+        }
+        return true
+    }
+
     private suspend fun enqueue(item: PendingMessage) {
         outboxLock.lock()
         try {
@@ -716,40 +854,48 @@ class MessageRepositoryImpl(
             removeQueuedConversation(item.id)
         }
         drainMessageActions(store, session.userId)
-        for (item in outbox.value.filter { it.senderId == session.userId }) {
-            var queued = item
-            val localAttachmentUri = queued.localAttachmentUri
-            if (localAttachmentUri != null) {
-                val storage = mediaStorage ?: continue
-                val uploaded = storage.uploadAttachment(localAttachmentUri, "${session.userId}/${queued.id}")
-                if (uploaded !is Resource.Success) continue
-                queued = queued.copy(attachmentPath = uploaded.data.path, localAttachmentUri = null, attachmentMime = uploaded.data.mimeType, attachmentName = uploaded.data.displayName)
-                outboxLock.lock()
-                try {
-                    val next = outbox.value.map { if (it.id == queued.id) queued else it }
-                    outbox.value = next
-                    withContext(Dispatchers.IO) { local.writeOutbox(next) }
-                } finally { outboxLock.unlock() }
-                deleteLocalAttachment(localAttachmentUri)
-            }
-            val sent = runCatching {
-                store.sendMessage(
-                    conversationId = queued.conversationId, senderId = queued.senderId,
-                    text = queued.text, attachmentPath = queued.attachmentPath, attachmentMime = queued.attachmentMime,
-                    attachmentName = queued.attachmentName, replyToStoryId = queued.replyToStoryId, messageId = queued.id
-                )
-            }.getOrNull() ?: continue
+        // Serialize the entire send with cancellation. A cancelled item must never be sent later.
+        for (snapshot in outbox.value.filter { it.senderId == session.userId }) {
             outboxLock.lock()
             try {
-                val next = outbox.value.filterNot { it.id == queued.id }
-                outbox.value = next
-                withContext(Dispatchers.IO) { local.writeOutbox(next) }
-            } finally { outboxLock.unlock() }
-            pendingMessages.update { current ->
-                val list = current[queued.conversationId].orEmpty()
-                current + (queued.conversationId to (list.filterNot { it.id == queued.id } + sent).takeLast(50))
+                var queued = outbox.value.firstOrNull { it.id == snapshot.id && it.senderId == session.userId }
+                    ?: continue
+                val localAttachmentUri = queued.localAttachmentUri
+                if (localAttachmentUri != null) {
+                    val storage = mediaStorage ?: continue
+                    val uploaded = storage.uploadAttachment(localAttachmentUri, "${session.userId}/${queued.id}")
+                    if (uploaded !is Resource.Success) continue
+                    queued = queued.copy(
+                        attachmentPath = uploaded.data.path,
+                        localAttachmentUri = null,
+                        attachmentMime = uploaded.data.mimeType,
+                        attachmentName = uploaded.data.displayName
+                    )
+                    val staged = outbox.value.map { if (it.id == queued.id) queued else it }
+                    outbox.value = staged
+                    withContext(Dispatchers.IO) { local.writeOutbox(staged) }
+                    deleteLocalAttachment(localAttachmentUri)
+                }
+                val sent = runCatching {
+                    store.sendMessage(
+                        conversationId = queued.conversationId, senderId = queued.senderId,
+                        text = queued.text, attachmentPath = queued.attachmentPath, attachmentMime = queued.attachmentMime,
+                        attachmentName = queued.attachmentName, replyToStoryId = queued.replyToStoryId,
+                        messageId = queued.id
+                    )
+                }.getOrNull() ?: continue
+                val remaining = outbox.value.filterNot { it.id == queued.id }
+                outbox.value = remaining
+                withContext(Dispatchers.IO) { local.writeOutbox(remaining) }
+                pendingMessages.update { current ->
+                    val list = current[queued.conversationId].orEmpty()
+                    current + (queued.conversationId to (list.filterNot { it.id == queued.id } + sent).takeLast(50))
+                }
+            } finally {
+                outboxLock.unlock()
             }
         }
+
         if (conversationOutbox.value.any { it.userId == session.userId } ||
             actionOutbox.value.any { it.userId == session.userId } ||
             outbox.value.any { it.senderId == session.userId }) {
@@ -820,45 +966,101 @@ class MessageRepositoryImpl(
             } finally { actionOutboxLock.unlock() }
         }
     }
+    /**
+     * Always copy into private app storage before a send. In particular, never delete or
+     * mutate the caller's original file:// URI; offline retries own only our copied bytes.
+     */
     private suspend fun copyLocalAttachment(localUri: String): StoredMedia? {
         val context = appContext ?: return null
         val uri = Uri.parse(localUri)
-        if (uri.scheme == "file") {
-            val file = File(uri.path.orEmpty())
-            return StoredMedia(
-                path = localUri,
-                publicUrl = null,
-                mimeType = context.contentResolver.getType(uri).orEmpty(),
-                displayName = file.name,
-                sizeBytes = file.length()
-            )
-        }
-        return runCatching {
-            withContext(Dispatchers.IO) {
-                val directory = File(context.filesDir, "message_attachments")
-                if (!directory.exists() && !directory.mkdirs()) return@withContext null
-                val target = File(directory, Ids.newId())
+        return withContext(Dispatchers.IO) {
+            val directory = File(context.filesDir, "message_attachments")
+            if (!directory.exists() && !directory.mkdirs()) return@withContext null
+            val sourceMime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+                ?.takeUnless { it.isBlank() || it == "application/octet-stream" }
+            val providerName = runCatching {
+                context.contentResolver.query(
+                    uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null
+                )?.use { cursor ->
+                    val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+                }
+            }.getOrNull()
+            val displayName = providerName?.ifBlank { null }
+                ?: uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null }
+                ?: "attachment"
+            // Preserve an extension even for content:// providers whose URI is just a UUID.
+            // Storage MIME sniffing cannot identify every video/audio container by its header.
+            val rawExtension = displayName.substringAfterLast('.', "")
+                .lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }.orEmpty()
+            val extension = rawExtension.ifBlank {
+                when (sourceMime?.lowercase()) {
+                    "audio/mp4", "audio/x-m4a" -> "m4a"
+                    "audio/mpeg" -> "mp3"
+                    "audio/ogg" -> "ogg"
+                    "video/mp4" -> "mp4"
+                    "video/quicktime" -> "mov"
+                    "video/webm" -> "webm"
+                    "image/jpeg" -> "jpg"
+                    "image/png" -> "png"
+                    "image/gif" -> "gif"
+                    "image/webp" -> "webp"
+                    "application/pdf" -> "pdf"
+                    else -> ""
+                }
+            }
+            val suffix = if (extension.isBlank()) "" else ".$extension"
+            val target = File(directory, Ids.newId() + suffix)
+            try {
                 val input = context.contentResolver.openInputStream(uri)
                     ?: return@withContext null
                 input.use { source ->
                     target.outputStream().use { sink -> source.copyTo(sink) }
                 }
+                if (target.length() == 0L) {
+                    target.delete()
+                    return@withContext null
+                }
+                val contentType = sourceMime ?: when (extension) {
+                        "m4a", "mp4a" -> "audio/mp4"
+                        "mp3" -> "audio/mpeg"
+                        "aac" -> "audio/aac"
+                        "wav" -> "audio/wav"
+                        "ogg", "opus" -> "audio/ogg"
+                        "mp4", "m4v" -> "video/mp4"
+                        "mov" -> "video/quicktime"
+                        "jpg", "jpeg" -> "image/jpeg"
+                        "png" -> "image/png"
+                        "gif" -> "image/gif"
+                        "webp" -> "image/webp"
+                        "pdf" -> "application/pdf"
+                        else -> ""
+                    }
                 StoredMedia(
                     path = Uri.fromFile(target).toString(),
                     publicUrl = null,
-                    mimeType = context.contentResolver.getType(uri).orEmpty(),
-                    displayName = uri.lastPathSegment ?: target.name,
+                    mimeType = contentType,
+                    displayName = displayName,
                     sizeBytes = target.length()
                 )
+            } catch (e: Exception) {
+                target.delete()
+                null
             }
-        }.getOrNull()
+        }
     }
 
     private suspend fun deleteLocalAttachment(path: String) {
         runCatching {
             withContext(Dispatchers.IO) {
                 val uri = Uri.parse(path)
-                if (uri.scheme == "file") File(uri.path.orEmpty()).delete()
+                val context = appContext
+                if (uri.scheme == "file" && context != null) {
+                    val candidate = File(uri.path.orEmpty())
+                    if (isOwnedMessageAttachment(candidate, context.filesDir, context.cacheDir)) {
+                        candidate.delete()
+                    }
+                }
             }
         }
     }

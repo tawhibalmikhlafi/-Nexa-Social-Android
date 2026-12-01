@@ -111,9 +111,9 @@ data class GroupPost(
     val pinnedAt: Long? = null,
     val savedByMe: Boolean = false,
     val mediaUrls: List<String> = emptyList(),
-    /** Exact server timestamps preserve stable keyset paging across millisecond ties. */
-    val createdAtIso: String? = null,
-    val pinnedAtIso: String? = null,
+    /** Original database timestamps retain microseconds required by keyset pagination. */
+    val createdAtCursor: String? = null,
+    val pinnedAtCursor: String? = null,
     val pendingSync: Boolean = false,
 )
 
@@ -129,25 +129,8 @@ data class GroupComment(
     val editedAt: Long?,
     val isAuthor: Boolean = false,
     val pendingSync: Boolean = false,
-    val createdAtIso: String? = null,
-)
-
-/** Local, user-scoped drafts; these are never uploaded to the server. */
-/** Moderation decisions visible only to group owners and administrators via RLS. */
-data class GroupModerationEvent(
-    val id: String,
-    val groupId: String,
-    val actorId: String?,
-    val targetUserId: String?,
-    val action: String,
-    val createdAt: Long,
-)
-
-data class GroupDraft(
-    val content: String = "",
-    val mediaUris: List<String> = emptyList(),
-    val replyToId: String? = null,
-    val replyToName: String? = null,
+    /** Original server timestamp used for lossless cursor paging. */
+    val createdAtCursor: String? = null,
 )
 
 data class GroupInvite(
@@ -204,4 +187,13 @@ data class GroupPostReport(
     val note: String,
     val createdAt: Long,
     val status: String,
+)
+
+/** Audit entry written by server-side group moderation actions. */
+data class GroupModerationEntry(
+    val id: String,
+    val action: String,
+    val actorId: String,
+    val targetUserId: String?,
+    val createdAt: Long,
 )

@@ -182,10 +182,15 @@ class SupabaseClipDataSource(
         val path = "clip_comments?select=*,author:profiles!author_id(id,display_name,username,avatar_url)&clip_id=eq." + encode(clipId) + "&is_deleted=eq.false&order=created_at.asc"
         val rows = fetchRows(path, token) ?: return null
         return rows.mapNotNull { row ->
-            val author = row.getAsJsonObject("author") ?: return@mapNotNull null
-            val authorId = author.string("id") ?: return@mapNotNull null
-            val username = author.string("username") ?: "user"
-            ClipComment(row.string("id") ?: return@mapNotNull null, clipId, authorId, author.string("display_name") ?: username, author.string("avatar_url"), row.string("content").orEmpty(), parseMillis(row.string("created_at")), authorId == uid)
+            val commentId = row.string("id") ?: return@mapNotNull null
+            val authorId = row.string("author_id") ?: return@mapNotNull null
+            // Never discard a real DB comment just because its author profile is unavailable.
+            val author = row.get("author")?.takeIf { it.isJsonObject }?.asJsonObject
+            val name = author?.string("display_name")?.takeIf { it.isNotBlank() }
+                ?: author?.string("username")?.takeIf { it.isNotBlank() }
+                ?: authorId.take(8)
+            ClipComment(commentId, clipId, authorId, name, author?.string("avatar_url"),
+                row.string("content").orEmpty(), parseMillis(row.string("created_at")), authorId == uid)
         }
     }
     suspend fun addComment(clipId: String, content: String, commentId: String = Ids.newId()): ClipComment? {

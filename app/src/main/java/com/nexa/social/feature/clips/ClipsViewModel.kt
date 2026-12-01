@@ -38,6 +38,9 @@ class ClipsViewModel(
     val followingIds: StateFlow<Set<String>> = userRepository.observeFollowingIds()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
+    val uploadProgress: StateFlow<Int> = clipRepository.uploadProgress
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     private val directClip = MutableStateFlow<Clip?>(null)
     val clips: StateFlow<List<Clip>> = combine(clipRepository.observeClips(), directClip) { feed, linked ->
         if (linked != null && feed.none { it.id == linked.id }) listOf(linked) + feed else feed
@@ -126,9 +129,11 @@ class ClipsViewModel(
         _commentError.value = false
         when (val result = clipRepository.addComment(clipId, content)) {
             is Resource.Success -> {
-                _comments.value = _comments.value + result.data
+                _comments.value = (_comments.value + result.data).distinctBy { it.id }
                 _commentError.value = false
                 onResult(true)
+                // Reconcile optimistic UI with the authoritative Supabase comment rows.
+                loadComments(clipId)
             }
             is Resource.Failure -> {
                 _commentError.value = true
@@ -166,11 +171,17 @@ class ClipsViewModel(
         onResult(clipRepository.updateCaption(clipId, caption))
     }
 
-    fun addClip(videoUri: String, caption: String, coverUri: String? = null, onResult: (FailureReason?) -> Unit) {
+    /** isUploaded distinguishes confirmed Supabase publishing from a queued offline reel. */
+    fun addClip(
+        videoUri: String, caption: String, coverUri: String? = null,
+        onResult: (reason: FailureReason?, isUploaded: Boolean) -> Unit
+    ) {
         viewModelScope.launch {
             when (val result = clipRepository.addClip(videoUri, caption, coverUri)) {
-                is Resource.Success -> onResult(null)
-                is Resource.Failure -> onResult(result.reason)
+                is Resource.Success -> onResult(
+                    null, !result.data.isLocal && result.data.uploadState == null
+                )
+                is Resource.Failure -> onResult(result.reason, false)
                 Resource.Loading -> Unit
             }
         }

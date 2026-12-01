@@ -42,6 +42,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -129,7 +130,8 @@ fun MessagesScreen(
     var showNotesEditor by rememberSaveable { mutableStateOf(false) }
     var selectionMode by rememberSaveable { mutableStateOf(false) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
-    var selectedConversationIds by rememberSaveable { mutableStateOf(setOf<String>()) }
+    var unreadOnly by rememberSaveable { mutableStateOf(false) }
+    var selectedConversationIds by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })) { mutableStateOf(emptySet<String>()) }
     var bulkActionMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var showDeleteChoice by rememberSaveable { mutableStateOf(false) }
     var showConversationActions by rememberSaveable { mutableStateOf(false) }
@@ -139,7 +141,7 @@ fun MessagesScreen(
     var noteDuration by rememberSaveable { mutableStateOf(24) }
     var selectedNote by remember { mutableStateOf<UserNote?>(null) }
     var noteReply by rememberSaveable { mutableStateOf("") }
-    val displayedConversations = conversations.filter { it.archivedLocally == showArchived }
+    val displayedConversations = conversations.filter { it.archivedLocally == showArchived && (!unreadOnly || it.unreadCount > 0) }.distinctBy { it.id }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         if (showConversationActions && actionConversationId != null) {
@@ -373,8 +375,41 @@ fun MessagesScreen(
                 }
 
                 item {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp)
+                    ) {
+                        item {
+                            FilterChip(
+                                selected = !showArchived && !unreadOnly,
+                                onClick = { showArchived = false; unreadOnly = false },
+                                label = { Text("الكل") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = unreadOnly,
+                                onClick = { showArchived = false; unreadOnly = true },
+                                label = { Text("غير المقروءة") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = false,
+                                onClick = onOpenGroups,
+                                label = { Text("المجموعات") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = showArchived,
+                                onClick = { showArchived = true; unreadOnly = false },
+                                label = { Text("المؤرشفة") }
+                            )
+                        }
+                    }
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -383,21 +418,15 @@ fun MessagesScreen(
                             selectedConversationIds = emptySet()
                             bulkActionMessage = null
                         }) { Text(if (selectionMode) "إلغاء التحديد" else "تحديد الدردشات") }
-                        TextButton(onClick = {
-                            showArchived = !showArchived
-                            selectionMode = false
-                            selectedConversationIds = emptySet()
-                            bulkActionMessage = null
-                        }) { Text(if (showArchived) "العودة للمحادثات" else "المؤرشفة") }
                         if (selectionMode && selectedConversationIds.isNotEmpty()) {
                             Text("${selectedConversationIds.size} محددة", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                             Spacer(Modifier.weight(1f))
                             TextButton(onClick = {
                                 viewModel.archiveConversations(selectedConversationIds, archived = !showArchived) { ok ->
-                                    bulkActionMessage = if (ok) "تمت أرشفة الدردشات المحددة" else "تعذرت أرشفة بعض الدردشات"
+                                    bulkActionMessage = if (ok) "تم تحديث الأرشفة" else "تعذرت أرشفة بعض الدردشات"
                                     if (ok) { selectionMode = false; selectedConversationIds = emptySet() }
                                 }
-                            }) { Text(if (showArchived) "إلغاء الأرشفة" else "أرشفة") }
+                            }) { Text(if (showArchived) "استعادة" else "أرشفة") }
                             TextButton(onClick = { showDeleteChoice = true }) {
                                 Text("حذف", color = MaterialTheme.colorScheme.error)
                             }
@@ -407,7 +436,7 @@ fun MessagesScreen(
                         Text(bulkActionMessage.orEmpty(), modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
                 }
-                item {
+                if (!showArchived && !unreadOnly && search.isBlank()) item {
                     NotesSection(
                         notes = notes,
                         currentUserId = viewModel.currentUserId,
@@ -431,7 +460,12 @@ fun MessagesScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (showArchived) "لا توجد دردشات مؤرشفة" else "لا توجد رسائل حالياً",
+                                text = when {
+                                    search.isNotBlank() -> "لا توجد نتائج مطابقة"
+                                    showArchived -> "لا توجد دردشات مؤرشفة"
+                                    unreadOnly -> "لا توجد رسائل غير مقروءة"
+                                    else -> "لا توجد رسائل حالياً"
+                                },
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 14.sp
                             )
@@ -541,7 +575,7 @@ fun SearchBarSection(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp),
-        placeholder = { Text("البحث في الرسائل أو الأصدقاء...", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        placeholder = { Text("ابحث عن محادثة أو محتوى رسالة...", color = MaterialTheme.colorScheme.onSurfaceVariant) },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         shape = RoundedCornerShape(12.dp),
         colors = OutlinedTextFieldDefaults.colors(
@@ -655,15 +689,6 @@ fun ChatListItem(
                 fontSize = 16.sp
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (conversation.unreadCount == 0) {
-                    Icon(
-                        imageVector = Icons.Default.DoneAll,
-                        contentDescription = "Read",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                }
                 Text(
                     text = conversation.lastMessagePreview.ifBlank { "..." },
                     color = if (conversation.unreadCount > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -692,7 +717,7 @@ fun ChatListItem(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = conversation.unreadCount.toString(),
+                        text = if (conversation.unreadCount > 99) "99+" else conversation.unreadCount.toString(),
                         color = Color.White,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
@@ -736,7 +761,7 @@ private fun NotesSection(
                     onClick = onMyNoteClick
                 )
             }
-            items(ordered.filterNot { it.userId == currentUserId }, key = { it.userId }) { entry ->
+            items(ordered.filterNot { it.userId == currentUserId }.distinctBy { it.userId }, key = { "note:${it.userId}" }) { entry ->
                 NoteAvatar(
                     title = entry.displayName,
                     note = entry.note,

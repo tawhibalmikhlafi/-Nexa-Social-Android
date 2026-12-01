@@ -5,11 +5,9 @@ on:
   push:
     branches:
       - fix/nexa-config-audit
-      - feat/groups-reliability-completion
   pull_request:
     branches:
       - main
-      - fix/nexa-config-audit
 
 concurrency:
   group: nexa-android-${{ github.event.pull_request.head.ref || github.ref_name }}

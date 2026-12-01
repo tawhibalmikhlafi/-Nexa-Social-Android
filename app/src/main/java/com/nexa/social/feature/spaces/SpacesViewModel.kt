@@ -11,11 +11,16 @@ import com.nexa.social.domain.repository.SpaceRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 class SpacesViewModel(
     communityId: String,
     spaceRepository: SpaceRepository
 ) : ViewModel() {
+
+    init {
+        viewModelScope.launch { spaceRepository.refreshWorldSpaces(communityId) }
+    }
 
     val spaces: StateFlow<List<Space>> = spaceRepository.observeSpaces(communityId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

@@ -477,7 +477,16 @@ class DefaultAppContainer(context: Context) : AppContainer {
             remote = remoteStories
         )
     override val spaceRepository: SpaceRepository =
-        SpaceRepositoryImpl(spaceLocal, userRepository, preferenceStorage.session)
+        SpaceRepositoryImpl(
+            spaceLocal, userRepository, preferenceStorage.session,
+            remoteWorlds = supabaseHttp?.let { http ->
+                SupabaseWorldDataSource(
+                    http = http,
+                    token = { supabaseTokens?.currentSession()?.accessToken },
+                    uid = { supabaseTokens?.currentSession()?.userId }
+                )
+            }
+        )
     override val clipRepository: ClipRepository =
         ClipRepositoryImpl(clipLocal, userRepository, preferenceStorage.session, achievementRepository, mediaStorage, remoteClips, appContext)
     override val messageRepository: MessageRepository =

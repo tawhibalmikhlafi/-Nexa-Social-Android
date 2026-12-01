@@ -1,104 +1,709 @@
 package com.nexa.social.feature.stories
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AlternateEmail
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Filter
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
 import com.nexa.social.R
 import com.nexa.social.core.ui.LocalSnackbarHostState
 import com.nexa.social.core.ui.failureMessageRes
-import com.nexa.social.ui.components.NexaCover
-import com.nexa.social.ui.components.NexaPrimaryButton
-import com.nexa.social.ui.components.NexaSecondaryButton
-import com.nexa.social.ui.components.NexaTextField
-import com.nexa.social.ui.components.NexaTopBar
 import com.nexa.social.ui.components.rememberImagePicker
-import com.nexa.social.ui.theme.NexaSpacing
 import kotlinx.coroutines.launch
+import java.io.File
 
+/**
+ * A functional portrait story studio: edits are rendered into the published artwork,
+ * and the audience label always reflects the current server visibility rules.
+ */
 @Composable
 fun CreateStoryScreen(
     onBack: () -> Unit,
     onCreated: () -> Unit,
     viewModel: StoriesViewModel = viewModel(factory = StoriesViewModel.Factory)
 ) {
-    val snackbarHost = LocalSnackbarHostState.current
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var imageUri by remember { mutableStateOf<String?>(null) }
-    var text by remember { mutableStateOf("") }
-    val publishedMessage = stringResource(R.string.story_created)
+    val scope = rememberCoroutineScope()
+    val snackbarHost = LocalSnackbarHostState.current
+    var imageUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var caption by rememberSaveable { mutableStateOf("") }
+    var palette by rememberSaveable { mutableIntStateOf(0) }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    var sticker by rememberSaveable { mutableStateOf<String?>(null) }
+    var cropFill by rememberSaveable { mutableStateOf(true) }
+    var activeTool by rememberSaveable { mutableStateOf("text") }
+    var fullPreview by remember { mutableStateOf(false) }
+    var showAudienceInfo by remember { mutableStateOf(false) }
+    var publishing by remember { mutableStateOf(false) }
+    var savingDraft by remember { mutableStateOf(false) }
+    var cameraTarget by remember { mutableStateOf<Uri?>(null) }
 
-    val picker = rememberImagePicker { uri -> imageUri = uri?.toString() }
+    val hasArtwork = !imageUri.isNullOrBlank() || caption.isNotBlank() || sticker != null
+    val photoPicker = rememberImagePicker { selected ->
+        if (selected != null) imageUri = selected.toString()
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        if (success) cameraTarget?.let { imageUri = it.toString() }
+        cameraTarget = null
+    }
+    fun openCamera() {
+        runCatching {
+            val directory = File(context.cacheDir, "story_camera")
+            if (!directory.exists()) directory.mkdirs()
+            val file = File.createTempFile("nexa_story_", ".jpg", directory)
+            val uri = FileProvider.getUriForFile(
+                context, context.packageName + ".storyfiles", file
+            )
+            cameraTarget = uri
+            camera.launch(uri)
+        }.onFailure {
+            scope.launch { snackbarHost?.showSnackbar("تعذر فتح الكاميرا") }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        StoryDraftStore.load(context)?.let { draft ->
+            imageUri = draft.imageUri
+            caption = draft.text
+            palette = draft.palette.coerceIn(StoryArtworkExporter.palettes.indices)
+            filter = draft.filter.coerceIn(0, 2)
+            sticker = draft.sticker
+            cropFill = draft.fill
+        }
+    }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(NexaSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(NexaSpacing.lg)
+        modifier = Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        NexaTopBar(title = stringResource(R.string.story_create_title), onBack = onBack)
-
-        if (imageUri != null) {
-            NexaCover(seed = imageUri!!.hashCode().toLong(), coverUri = imageUri, height = 320.dp)
-            NexaSecondaryButton(
-                text = stringResource(R.string.story_remove_image),
-                onClick = { imageUri = null }
+        // Compact, high-contrast header like the provided mockup.
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack, enabled = !publishing) {
+                Icon(Icons.Filled.Close, contentDescription = "إغلاق إنشاء القصة",
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(26.dp))
+            }
+            Text(
+                text = "إنشاء قصة",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
             )
-        } else {
-            NexaSecondaryButton(
-                text = stringResource(R.string.story_add_image),
-                onClick = picker,
-                icon = Icons.Filled.Image
-            )
+            TextButton(
+                enabled = hasArtwork && !publishing && !savingDraft,
+                onClick = {
+                    savingDraft = true
+                    scope.launch {
+                        val ok = StoryDraftStore.save(
+                            context,
+                            StoryDraft(imageUri, caption, palette, filter, sticker, cropFill)
+                        )
+                        savingDraft = false
+                        snackbarHost?.showSnackbar(
+                            if (ok) "تم حفظ المسودة على جهازك" else "تعذر حفظ المسودة"
+                        )
+                    }
+                }
+            ) {
+                Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(if (savingDraft) "جارٍ الحفظ" else "حفظ مسودة", fontWeight = FontWeight.SemiBold)
+            }
         }
 
-        NexaTextField(
-            value = text,
-            onValueChange = { text = it },
-            label = stringResource(R.string.story_caption_hint),
-            singleLine = false,
-            imeAction = ImeAction.Default
-        )
-
-        Spacer(Modifier.height(NexaSpacing.sm))
-        NexaPrimaryButton(
-            text = stringResource(R.string.story_publish),
-            enabled = !imageUri.isNullOrBlank() || text.isNotBlank(),
-            onClick = {
-                viewModel.createStory(imageUri, text) { reason ->
-                    if (reason == null) {
-                        snackbarHost?.let { host -> scope.launch { host.showSnackbar(publishedMessage) } }
-                        onCreated()
-                    } else {
-                        val message = context.getString(failureMessageRes(reason))
-                        snackbarHost?.let { host -> scope.launch { host.showSnackbar(message) } }
+        Column(
+            modifier = Modifier.weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "صمّم لحظتك",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "قصة لمدة 24 ساعة",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().height(445.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    StoryCanvasPreview(
+                        imageUri = imageUri,
+                        caption = caption,
+                        sticker = sticker,
+                        paletteIndex = palette,
+                        filterIndex = filter,
+                        cropFill = cropFill,
+                        modifier = Modifier.fillMaxSize().clickable { fullPreview = true }
+                    )
+                    if (imageUri != null) {
+                        IconButton(
+                            onClick = { imageUri = null },
+                            modifier = Modifier.align(Alignment.TopStart)
+                                .padding(8.dp).size(32.dp)
+                                .background(Color.Black.copy(alpha = 0.62f), CircleShape)
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = "إزالة الصورة",
+                                tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+                Column(
+                    modifier = Modifier.width(68.dp).fillMaxHeight()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(
+                            1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                            RoundedCornerShape(22.dp)
+                        )
+                        .padding(vertical = 6.dp, horizontal = 3.dp),
+                    verticalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    StoryTool(Icons.Filled.TextFields, "نص", activeTool == "text") {
+                        activeTool = if (activeTool == "text") "" else "text"
+                    }
+                    StoryTool(Icons.Filled.EmojiEmotions, "ملصقات", activeTool == "sticker") {
+                        activeTool = if (activeTool == "sticker") "" else "sticker"
+                    }
+                    StoryTool(Icons.Filled.Filter, "فلتر", activeTool == "filter") {
+                        activeTool = if (activeTool == "filter") "" else "filter"
+                    }
+                    StoryTool(Icons.Filled.Crop, "اقتصاص", !cropFill) {
+                        cropFill = !cropFill
+                    }
+                    StoryTool(Icons.Filled.AlternateEmail, "إشارة", activeTool == "text") {
+                        activeTool = "text"
+                        if (!caption.endsWith("@")) caption = (caption + " @").take(180)
                     }
                 }
             }
+            // Controls remain below the preview, leaving the composition unobstructed.
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(
+                    1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                )
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Palette, null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("لون الخلفية", color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        Text("اختر لمسة تناسب قصتك",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        StoryArtworkExporter.palettes.forEachIndexed { index, colors ->
+                            Box(
+                                modifier = Modifier.size(35.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(colors[0]), Color(colors[1]))
+                                        )
+                                    )
+                                    .border(
+                                        if (palette == index) 3.dp else 1.dp,
+                                        if (palette == index) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outline,
+                                        CircleShape
+                                    )
+                                    .clickable { palette = index },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (palette == index) Icon(Icons.Filled.Check, null,
+                                    tint = Color.White, modifier = Modifier.size(19.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth().animateContentSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (activeTool == "text") {
+                    OutlinedTextField(
+                        value = caption,
+                        onValueChange = { caption = it.take(180) },
+                        label = { Text("اكتب نص قصتك") },
+                        placeholder = { Text("لحظة جميلة تستحق المشاركة…") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 4,
+                        shape = RoundedCornerShape(16.dp),
+                        supportingText = { Text(caption.length.toString() + "/180") }
+                    )
+                }
+                if (activeTool == "sticker") {
+                    Text("اختر ملصقًا", fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface)
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        listOf("✨", "💜", "🤍", "🌸", "☀️", "🎉").forEach { emoji ->
+                            Surface(
+                                color = if (sticker == emoji) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(13.dp),
+                                modifier = Modifier.clickable { sticker = if (sticker == emoji) null else emoji }
+                            ) {
+                                Text(emoji, fontSize = 23.sp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp))
+                            }
+                        }
+                    }
+                    if (sticker != null) TextButton(onClick = { sticker = null }) {
+                        Text("إزالة الملصق", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                if (activeTool == "filter") {
+                    Text("فلتر الصورة", fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("أصلي", "أبيض وأسود", "دافئ").forEachIndexed { index, name ->
+                            OutlinedButton(
+                                onClick = { filter = index },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (filter == index) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline
+                                ),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (filter == index)
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp)
+                            ) { Text(name, fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                StoryMediaAction(
+                    modifier = Modifier.weight(1f),
+                    icon = Icons.Filled.Image,
+                    label = "المعرض",
+                    enabled = !publishing,
+                    onClick = photoPicker
+                )
+                StoryMediaAction(
+                    modifier = Modifier.weight(1f),
+                    icon = Icons.Filled.CameraAlt,
+                    label = "الكاميرا",
+                    enabled = !publishing,
+                    onClick = ::openCamera
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+
+        // Sticky privacy and publishing controls remain reachable on short devices.
+        Surface(
+            tonalElevation = 3.dp,
+            shadowElevation = 8.dp,
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { showAudienceInfo = true }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.Groups, null,
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(9.dp))
+                    Text("من يمكنه رؤية القصة؟",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    Text("المسجلون",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = { fullPreview = true },
+                        enabled = hasArtwork && !publishing,
+                        modifier = Modifier.weight(1f).height(49.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                    ) {
+                        Icon(Icons.Filled.Visibility, null,
+                            modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("معاينة", fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = {
+                            if (!hasArtwork || publishing) return@Button
+                            publishing = true
+                            scope.launch {
+                                val artwork = StoryArtworkExporter.render(
+                                    context, imageUri, caption, sticker, palette, filter, cropFill
+                                )
+                                if (artwork == null) {
+                                    publishing = false
+                                    snackbarHost?.showSnackbar("تعذّر تجهيز القصة، تأكد من الصورة")
+                                } else {
+                                    viewModel.createStory(artwork, null) { reason ->
+                                        publishing = false
+                                        if (reason == null) {
+                                            StoryDraftStore.clear(context)
+                                            onCreated()
+                                        } else {
+                                            val message = context.getString(failureMessageRes(reason))
+                                            scope.launch { snackbarHost?.showSnackbar(message) }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        enabled = hasArtwork && !publishing,
+                        modifier = Modifier.weight(1.65f).height(49.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF6930D7),
+                            contentColor = Color.White
+                        )
+                    ) {
+                        if (publishing) CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = Color.White, strokeWidth = 2.dp
+                        ) else Icon(Icons.Filled.Send, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text(if (publishing) "جارٍ النشر..." else stringResource(R.string.story_publish),
+                            fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    if (fullPreview) {
+        Dialog(onDismissRequest = { fullPreview = false }) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 12.dp
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("معاينة قبل النشر",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f))
+                        IconButton(onClick = { fullPreview = false }) {
+                            Icon(Icons.Filled.Close, "إغلاق المعاينة")
+                        }
+                    }
+                    StoryCanvasPreview(
+                        imageUri, caption, sticker, palette, filter, cropFill,
+                        Modifier.fillMaxWidth().heightIn(max = 490.dp).height(460.dp)
+                    )
+                    Text("هذه هي المعاينة التي ستظهر في القصة",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+    if (showAudienceInfo) {
+        AlertDialog(
+            onDismissRequest = { showAudienceInfo = false },
+            title = { Text("خصوصية القصة") },
+            text = {
+                Text(
+                    "تظهر القصص حاليًا للمستخدمين المسجلين الذين تسمح لهم إعدادات الحساب برؤية المحتوى. " +
+                        "اختيار جمهور مخصص غير متاح في هذه النسخة."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showAudienceInfo = false }) { Text("فهمت") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun StoryCanvasPreview(
+    imageUri: String?,
+    caption: String,
+    sticker: String?,
+    paletteIndex: Int,
+    filterIndex: Int,
+    cropFill: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = StoryArtworkExporter.palettes[paletteIndex.coerceIn(StoryArtworkExporter.palettes.indices)]
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.linearGradient(listOf(Color(colors[0]), Color(colors[1]))))
+            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(22.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (imageUri != null) {
+            val photoFilter = if (filterIndex == 1)
+                ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+            else null
+            AsyncImage(
+                model = imageUri,
+                contentDescription = "معاينة صورة القصة",
+                contentScale = if (cropFill) ContentScale.Crop else ContentScale.Fit,
+                colorFilter = photoFilter,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (filterIndex == 2) Box(
+                Modifier.fillMaxSize().background(Color(0x22FFA863))
+            )
+            Box(
+                modifier = Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color(0x25100720),
+                            Color(0x770E0A22)
+                        )
+                    )
+                )
+            )
+        }
+
+        if (caption.isNotBlank()) {
+            Box(
+                modifier = Modifier.fillMaxWidth(0.90f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0x66160B2D))
+                    .padding(horizontal = 12.dp, vertical = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = caption,
+                    color = Color.White,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    lineHeight = 31.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        } else if (imageUri == null && sticker == null) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Filled.AutoFixHigh, null,
+                    tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(40.dp))
+                Spacer(Modifier.height(9.dp))
+                Text(
+                    "لحظاتك تستحق قصة",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    "أضف صورة أو اكتب نصًا",
+                    color = Color.White.copy(alpha = 0.88f),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+        if (sticker != null) Text(
+            sticker, fontSize = 43.sp, color = Color.White,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 65.dp)
         )
         Text(
-            text = stringResource(R.string.story_expiry_notice),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            "Nexa  ·  قصتك",
+            color = Color.White.copy(alpha = 0.9f),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.align(Alignment.TopEnd).padding(14.dp)
         )
+    }
+}
+
+@Composable
+private fun StoryTool(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer
+                else Color.Transparent
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(
+            icon, contentDescription = label,
+            modifier = Modifier.size(23.dp),
+            tint = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            label, maxLines = 1, color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun StoryMediaAction(
+    modifier: Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier.clip(RoundedCornerShape(18.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(
+            1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+        ),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(
+            Modifier.padding(vertical = 13.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(icon, label, tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(26.dp))
+            Text(label, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.labelLarge)
+        }
     }
 }

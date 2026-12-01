@@ -19,11 +19,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 class MessagesViewModel(
     private val messageRepository: MessageRepository,
     notificationRepository: NotificationRepository,
@@ -33,14 +36,16 @@ class MessagesViewModel(
 
     private val _search = MutableStateFlow("")
     val search: StateFlow<String> = _search.asStateFlow()
+    private val _contentMatches = MutableStateFlow("" to emptySet<String>())
 
     val conversations: StateFlow<List<Conversation>> =
-        combine(messageRepository.observeConversations(), _search, preferenceStorage.hiddenConversationIds) { list, query, hidden ->
+        combine(messageRepository.observeConversations(), _search, preferenceStorage.hiddenConversationIds, _contentMatches) { list, query, hidden, matches ->
             val visible = list.filterNot { it.id in hidden }
             if (query.isBlank()) visible
             else visible.filter {
                 it.participant.displayName.contains(query, ignoreCase = true) ||
-                    it.participant.username.contains(query, ignoreCase = true)
+                    it.participant.username.contains(query, ignoreCase = true) ||
+                    (matches.first == query.trim() && it.id in matches.second)
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -60,6 +65,18 @@ class MessagesViewModel(
     val currentUserId: String? get() = notesDataSource?.currentUserId()
 
     init {
+        viewModelScope.launch {
+            _search.debounce(350).collectLatest { query ->
+                val normalized = query.trim()
+                if (normalized.length < 2) {
+                    _contentMatches.value = "" to emptySet()
+                } else {
+                    val results = runCatching { messageRepository.searchConversationIds(normalized) }
+                        .getOrDefault(emptySet())
+                    _contentMatches.value = normalized to results
+                }
+            }
+        }
         refreshNotes()
         viewModelScope.launch {
             while (true) {
@@ -81,28 +98,23 @@ class MessagesViewModel(
     fun deleteConversations(ids: Set<String>, forEveryone: Boolean, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val snapshot = conversations.value
-            var success = ids.isNotEmpty()
+            val deleted = mutableSetOf<String>()
             for (id in ids) {
-                val conversation = snapshot.firstOrNull { it.id == id }
-                if (conversation == null) {
-                    success = false
-                    continue
-                }
-                for (message in conversation.messages) {
-                    val result = runCatching {
-                        if (forEveryone && message.isMine) {
-                            messageRepository.deleteMessageForEveryone(id, message.id)
-                        } else {
-                            messageRepository.deleteMessageForMe(id, message.id)
-                        }
-                    }.getOrNull()
-                    if (result !is Resource.Success<*>) success = false
-                }
+                if (snapshot.none { it.id == id }) continue
+                val everyoneOk = !forEveryone || runCatching {
+                    messageRepository.deleteOwnConversationMessages(id) is Resource.Success<*>
+                }.getOrDefault(false)
+                if (!everyoneOk) continue
+                val mineOk = runCatching {
+                    messageRepository.deleteConversationForMe(id) is Resource.Success<*>
+                }.getOrDefault(false)
+                if (mineOk) deleted += id
             }
-            if (success) {
+            if (deleted.isNotEmpty()) {
                 val hidden = preferenceStorage.hiddenConversationIds.first()
-                preferenceStorage.setHiddenConversationIds(hidden + ids)
+                preferenceStorage.setHiddenConversationIds(hidden + deleted)
             }
+            val success = ids.isNotEmpty() && deleted.size == ids.size
             onComplete(success)
         }
     }

@@ -11,12 +11,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -29,9 +33,12 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Comment
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -70,7 +77,6 @@ import com.nexa.social.R
 import com.nexa.social.core.common.TimeUtils
 import com.nexa.social.core.ui.LocalSnackbarHostState
 import com.nexa.social.core.ui.failureMessageRes
-import com.nexa.social.ui.components.AccountRequiredBanner
 import com.nexa.social.ui.components.LocalDataBanner
 import com.nexa.social.ui.components.NexaAvatar
 import com.nexa.social.ui.components.NexaBottomSheet
@@ -98,11 +104,11 @@ fun ClipsScreen(
         else -> clips
     }
     val isRemote by viewModel.isRemote.collectAsStateWithLifecycle()
+    val uploadProgress by viewModel.uploadProgress.collectAsStateWithLifecycle()
     val snackbarHost = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var showAdd by remember { mutableStateOf(false) }
-    val addedMessage = stringResource(R.string.clip_added)
     val gridState = rememberLazyGridState()
     val nearFeedEnd by remember { derivedStateOf {
         val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
@@ -121,6 +127,11 @@ fun ClipsScreen(
     var audioVolume by remember { mutableStateOf(1f) }
     var videoFilter by remember { mutableStateOf("original") }
     var exporting by remember { mutableStateOf(false) }
+    var preparingVideo by remember { mutableStateOf(false) }
+    // "complete" is only set after the video and the Supabase clip row both succeed.
+    var uploadResult by remember { mutableStateOf("idle") }
+    var uploadError by remember { mutableStateOf<String?>(null) }
+    val editorScrollState = rememberScrollState()
     var creationStep by remember { mutableIntStateOf(0) }
     var showAdvancedEditing by remember { mutableStateOf(false) }
 
@@ -145,8 +156,17 @@ fun ClipsScreen(
             title = stringResource(R.string.clips_title),
             onBack = onBack,
             actions = {
-                IconButton(onClick = { showAdd = true }) {
-                    Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.clip_add_title))
+                IconButton(onClick = {
+                    uploadResult = "idle"
+                    uploadError = null
+                    showAdd = true
+                }) {
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = stringResource(R.string.clip_add_title),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(27.dp)
+                    )
                 }
             }
         )
@@ -157,17 +177,35 @@ fun ClipsScreen(
             FilterChip(
                 selected = !showFollowing && !showSaved,
                 onClick = { showFollowing = false; showSaved = false; scope.launch { gridState.scrollToItem(0) } },
-                label = { Text("لك") }
+                label = { Text("لك", fontWeight = FontWeight.Bold) },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                )
             )
             FilterChip(
                 selected = showFollowing,
                 onClick = { showFollowing = true; showSaved = false; scope.launch { gridState.scrollToItem(0) } },
-                label = { Text("المتابَعون") }
+                label = { Text("المتابَعون", fontWeight = FontWeight.Bold) },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                )
             )
             FilterChip(
                 selected = showSaved,
                 onClick = { showSaved = true; showFollowing = false; scope.launch { gridState.scrollToItem(0) } },
-                label = { Text("المحفوظات") }
+                label = { Text("المحفوظات", fontWeight = FontWeight.Bold) },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                )
             )
         }
         if (!isRemote) {
@@ -231,7 +269,7 @@ fun ClipsScreen(
                             )
                             Column(
                                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                                    .background(Color.Black.copy(alpha = 0.68f))
+                                    .background(Color.Black.copy(alpha = 0.84f))
                                     .padding(horizontal = 10.dp, vertical = 11.dp),
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
@@ -242,35 +280,67 @@ fun ClipsScreen(
                                         clip.author.displayName.ifBlank { clip.author.username },
                                         color = Color.White,
                                         style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
                                 if (clip.caption.isNotBlank()) {
-                                    Text(clip.caption, color = Color.White, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                    Text(
+                                        clip.caption,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 2
+                                    )
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         if (clip.likedByMe) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                                         contentDescription = null,
                                         tint = if (clip.likedByMe) Color(0xFFFF5577) else Color.White,
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                    Text(" " + clip.likeCount, color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                    Text(" " + clip.likeCount, color = Color.White,
+                                        fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
                                     Spacer(Modifier.width(12.dp))
-                                    Icon(Icons.Filled.Visibility, contentDescription = "مشاهدات", tint = Color.White, modifier = Modifier.size(15.dp))
-                                    Text(" " + clip.viewCount, color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                    Icon(Icons.Filled.Visibility, contentDescription = "مشاهدات",
+                                        tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Text(" " + clip.viewCount, color = Color.White,
+                                        fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                                    Spacer(Modifier.width(8.dp))
+                                    Icon(Icons.Filled.Comment, contentDescription = "التعليقات",
+                                        tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Text(" " + clip.commentCount, color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.labelMedium)
                                 }
                                 clip.uploadState?.let { state ->
                                     Text(
                                         when (state) {
-                                            "uploading" -> "جارٍ الرفع " + (((clip.uploadProgress ?: 0f) * 100).toInt()) + "٪"
-                                            "publishing" -> "جارٍ النشر"
-                                            else -> "بانتظار الاتصال"
+                                            "uploading" -> "جارٍ الرفع " +
+                                                (((clip.uploadProgress ?: 0f) * 100).toInt()) + "٪"
+                                            "publishing" -> "جارٍ حفظ الريلز..."
+                                            else -> "بانتظار استكمال الرفع"
                                         },
-                                        color = Color(0xFFFFD180),
-                                        style = MaterialTheme.typography.labelSmall
+                                        color = Color(0xFFFFE4A8),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
                                     )
+                                    if (state == "uploading") {
+                                        LinearProgressIndicator(
+                                            progress = { (clip.uploadProgress ?: 0f).coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            color = Color(0xFFBFA5FF),
+                                            trackColor = Color.White.copy(alpha = 0.32f)
+                                        )
+                                    } else if (state == "publishing") {
+                                        LinearProgressIndicator(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            color = Color(0xFFBFA5FF),
+                                            trackColor = Color.White.copy(alpha = 0.32f)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -280,6 +350,10 @@ fun ClipsScreen(
         }
     }
 
+    LaunchedEffect(showAdd, creationStep, uploadResult) {
+        if (showAdd) editorScrollState.scrollTo(0)
+    }
+
     if (showAdd) {
         NexaBottomSheet(onDismiss = {
             if (!exporting) {
@@ -287,18 +361,63 @@ fun ClipsScreen(
                 pendingVideo = null
                 caption = ""
                 creationStep = 0
+                uploadResult = "idle"
+                uploadError = null
             }
         }) {
+            // Keep the progress bar and completion message reachable even on small screens.
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .heightIn(max = 620.dp)
+                    .verticalScroll(editorScrollState),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
             SheetTitle(
-                when (creationStep) {
-                    0 -> "اختيار فيديو الريلز"
-                    1 -> "تحرير الفيديو"
-                    else -> "معاينة ونشر الريلز"
+                when (uploadResult) {
+                    "complete" -> "تم التحميل"
+                    "queued" -> "بانتظار استكمال الرفع"
+                    "local" -> "تم حفظ المقطع"
+                    else -> when (creationStep) {
+                        0 -> "اختيار فيديو الريلز"
+                        1 -> "تحرير الفيديو"
+                        else -> "معاينة ونشر الريلز"
+                    }
                 }
             )
-            AccountRequiredBanner(text = stringResource(R.string.clip_requires_account))
             Spacer(Modifier.height(NexaSpacing.sm))
-            when (creationStep) {
+            if (uploadResult == "complete" || uploadResult == "queued" || uploadResult == "local") {
+                Text(
+                    when (uploadResult) {
+                        "complete" -> "تم التحميل ونشر الريلز بنجاح"
+                        "queued" -> "تم حفظ الريلز في قائمة الانتظار. سيُستكمل الرفع عند عودة الاتصال."
+                        else -> "تم حفظ الفيديو على جهازك"
+                    },
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Spacer(Modifier.height(NexaSpacing.sm))
+                if (uploadResult == "complete") {
+                    LinearProgressIndicator(
+                        progress = { 1f },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                    Text("100٪ — تم التحميل",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+                Button(onClick = {
+                    showAdd = false
+                    pendingVideo = null
+                    caption = ""
+                    creationStep = 0
+                    uploadResult = "idle"
+                    uploadError = null
+                }, modifier = Modifier.fillMaxWidth()) { Text("تم") }
+            } else when (creationStep) {
                 0 -> {
                     Text("اختر الفيديو من جهازك، وبعدها يمكنك قصّه وضبط الغلاف والصوت قبل النشر.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -372,8 +491,47 @@ fun ClipsScreen(
                         onValueChange = { caption = it.take(2200) },
                         label = stringResource(R.string.clip_caption_hint)
                     )
-                    Text("${caption.length}/2200", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${caption.length}/2200", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface)
+                    uploadError?.let { error ->
+                        Text(error, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error)
+                    }
+                    if (exporting) {
+                        Spacer(Modifier.height(NexaSpacing.sm))
+                        Text(
+                            when {
+                                preparingVideo -> "جارٍ تجهيز الفيديو للرفع..."
+                                uploadProgress >= 90 -> "جارٍ حفظ الريلز في قاعدة البيانات..."
+                                uploadProgress > 0 -> "جارٍ رفع الفيديو إلى الخادم..."
+                                else -> "جارٍ بدء رفع الفيديو..."
+                            },
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        if (!preparingVideo && uploadProgress > 0) {
+                            LinearProgressIndicator(
+                                progress = { uploadProgress.coerceIn(0, 100) / 100f },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            Text(
+                                "${uploadProgress.coerceIn(0,100)}٪",
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(NexaSpacing.sm))
                     TextButton(enabled = !exporting, onClick = { creationStep = 1 }) { Text("العودة إلى التحرير") }
                     Button(
@@ -383,30 +541,37 @@ fun ClipsScreen(
                             val video = pendingVideo
                             if (video != null) {
                                 exporting = true
+                                preparingVideo = true
+                                uploadResult = "idle"
+                                uploadError = null
                                 scope.launch {
                                     val start = trimStartMs.toLong()
                                     val endMs = trimEndMs.toLong().coerceAtLeast(start + 1000L)
                                     val edited = ClipVideoEditor.export(context, video, start, endMs, audioVolume, videoFilter)
                                     if (edited == null) {
                                         exporting = false
+                                        preparingVideo = false
+                                        uploadError = "تعذر تحرير الفيديو"
                                         snackbarHost?.showSnackbar("تعذر تحرير الفيديو")
                                     } else {
                                         val cover = ClipVideoEditor.extractCover(context, edited, coverPositionMs.toLong().coerceAtLeast(0L))
-                                        viewModel.addClip(edited, caption.trim(), cover) { reason ->
+                                        preparingVideo = false
+                                        viewModel.addClip(edited, caption.trim(), cover) { reason, isUploaded ->
                                             exporting = false
+                                            preparingVideo = false
                                             if (isRemote) {
                                                 runCatching { java.io.File(android.net.Uri.parse(edited).path.orEmpty()).delete() }
                                                 cover?.let { runCatching { java.io.File(android.net.Uri.parse(it).path.orEmpty()).delete() } }
                                             }
                                             if (reason == null) {
-                                                snackbarHost?.let { host -> scope.launch { host.showSnackbar(addedMessage) } }
-                                                showAdd = false
-                                                pendingVideo = null
-                                                caption = ""
-                                                creationStep = 0
+                                                uploadResult = when {
+                                                    !isRemote -> "local"
+                                                    isUploaded -> "complete"
+                                                    else -> "queued"
+                                                }
                                             } else {
-                                                val message = context.getString(failureMessageRes(reason))
-                                                snackbarHost?.let { host -> scope.launch { host.showSnackbar(message) } }
+                                                uploadError = context.getString(failureMessageRes(reason))
+                                                snackbarHost?.let { host -> scope.launch { host.showSnackbar(uploadError.orEmpty()) } }
                                             }
                                         }
                                     }
@@ -418,9 +583,11 @@ fun ClipsScreen(
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text(if (exporting) "جارٍ تجهيز الفيديو ورفعه..." else "نشر الريلز")
+                        Text(if (exporting) "جارٍ تجهيز الفيديو ورفعه..." else "نشر الريلز",
+                            fontWeight = FontWeight.Bold)
                     }
                 }
+            }
             }
         }
     }

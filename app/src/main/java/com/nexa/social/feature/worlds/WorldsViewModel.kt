@@ -8,12 +8,16 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nexa.social.core.ui.nexaApplication
 import com.nexa.social.domain.model.Community
 import com.nexa.social.domain.model.CommunityCategory
+import com.nexa.social.domain.model.isDiscoverableForViewer
+import com.nexa.social.domain.model.WorldInvitation
 import com.nexa.social.domain.repository.CommunityRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
@@ -26,6 +30,7 @@ data class WorldsUiState(
     val totalCount: Int = 0
 )
 
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 class WorldsViewModel(
     private val communityRepository: CommunityRepository
 ) : ViewModel() {
@@ -34,7 +39,8 @@ class WorldsViewModel(
         viewModelScope.launch {
             while (kotlinx.coroutines.currentCoroutineContext().isActive) {
                 communityRepository.refresh()
-                kotlinx.coroutines.delay(30_000)
+                refreshInvitations()
+                kotlinx.coroutines.delay(60_000)
             }
         }
     }
@@ -42,6 +48,39 @@ class WorldsViewModel(
     init {
         viewModelScope.launch {
             communityRepository.worldChanges().collect { communityRepository.refresh() }
+        }
+    }
+
+    private val _invitations = MutableStateFlow<List<WorldInvitation>>(emptyList())
+    val invitations: StateFlow<List<WorldInvitation>> = _invitations.asStateFlow()
+    private val _loadingMore = MutableStateFlow(false)
+    val loadingMore: StateFlow<Boolean> = _loadingMore.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            refreshInvitations()
+        }
+    }
+
+    private suspend fun refreshInvitations() {
+        _invitations.value = runCatching { communityRepository.worldInvitations() }.getOrDefault(emptyList())
+    }
+
+    fun answerInvitation(invitationId: String, accept: Boolean) {
+        viewModelScope.launch {
+            if (communityRepository.respondWorldInvitation(invitationId, accept)) {
+                refreshInvitations()
+                communityRepository.refresh()
+            }
+        }
+    }
+
+    fun loadMore() {
+        if (_loadingMore.value) return
+        viewModelScope.launch {
+            _loadingMore.value = true
+            try { communityRepository.loadMoreWorlds() }
+            finally { _loadingMore.value = false }
         }
     }
 
@@ -53,14 +92,33 @@ class WorldsViewModel(
 
     private val _search = MutableStateFlow("")
     val search: StateFlow<String> = _search.asStateFlow()
+    private val _serverSearch = MutableStateFlow("" to emptyList<Community>())
+
+    init {
+        viewModelScope.launch {
+            _search.debounce(350L).collectLatest { q ->
+                val normalized = q.trim()
+                _serverSearch.value = if (normalized.length >= 2) {
+                    normalized to runCatching {
+                        communityRepository.searchCommunities(normalized)
+                    }.getOrDefault(emptyList())
+                } else "" to emptyList()
+            }
+        }
+    }
 
     val uiState: StateFlow<WorldsUiState> =
-        combine(communityRepository.observeCommunities(), _category, _search, _joinedOnly) { communities, category, search, joinedOnly ->
+        combine(
+            communityRepository.observeCommunities(), _category, _search, _joinedOnly, _serverSearch
+        ) { communities, category, search, joinedOnly, serverSearch ->
             val query = search.trim()
-            val filtered = communities.filter { community ->
+            val candidates = if (query.length >= 2 && serverSearch.first == query) {
+                (serverSearch.second + communities).distinctBy { it.id }
+            } else communities
+            val filtered = candidates.filter { community ->
                 val matchesCategory = category == null || community.category == category
                 val matchesJoined = !joinedOnly || community.isJoinedLocally
-                val isDiscoverable = community.privacy == com.nexa.social.domain.model.WorldPrivacy.PUBLIC_LISTED || community.createdByMe || community.isJoinedLocally
+                val isDiscoverable = community.isDiscoverableForViewer()
                 val matchesSearch = query.isBlank() ||
                     community.name.contains(query, ignoreCase = true) ||
                     community.description.contains(query, ignoreCase = true) ||

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,9 @@ fun CommunityPostCard(
     post: CommunityPost,
     onLike: () -> Unit,
     onReaction: (String) -> Unit = { onLike() },
+    onOpenComments: () -> Unit = {},
+    onDeletePost: (() -> Unit)? = null,
+    onReportPost: (() -> Unit)? = null,
     onOpenProfile: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -96,6 +100,11 @@ fun CommunityPostCard(
             )
         }
 
+        if (post.isLocal) {
+            Text("بانتظار إرسال المنشور — يمكنك إلغاؤه من زر الحذف",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Spacer(Modifier.height(NexaSpacing.sm))
         Box {
             Row(
@@ -108,8 +117,8 @@ fun CommunityPostCard(
                     modifier = Modifier
                         .clip(MaterialTheme.shapes.small)
                         .combinedClickable(
-                            onClick = onLike,
-                            onLongClick = { showPicker = true }
+                            onClick = { if (!post.isLocal) onLike() },
+                            onLongClick = { if (!post.isLocal) showPicker = true }
                         )
                         .padding(horizontal = 6.dp, vertical = NexaSpacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
@@ -134,7 +143,12 @@ fun CommunityPostCard(
                         color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.clip(MaterialTheme.shapes.small)
+                        .clickable { if (!post.isLocal) onOpenComments() }
+                        .padding(horizontal = NexaSpacing.xs, vertical = NexaSpacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
                         imageVector = Icons.Filled.ChatBubbleOutline,
                         contentDescription = null,
@@ -159,6 +173,17 @@ fun CommunityPostCard(
                         onReaction(emoji)
                     }
                 )
+            }
+        }
+        if (onDeletePost != null || onReportPost != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onDeletePost != null) TextButton(onClick = onDeletePost) {
+                    Text(if (post.isLocal) "إلغاء المنشور" else "حذف المنشور",
+                        color = MaterialTheme.colorScheme.error)
+                }
+                if (onReportPost != null) TextButton(onClick = onReportPost) {
+                    Text("إبلاغ")
+                }
             }
         }
     }
