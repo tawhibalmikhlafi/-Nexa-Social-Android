@@ -18,6 +18,7 @@ import com.nexa.social.core.supabase.string
 import com.nexa.social.data.media.MediaBucket
 import com.nexa.social.data.media.MediaStorage
 import com.nexa.social.domain.model.Group
+import com.nexa.social.domain.model.GroupDraft
 import com.nexa.social.domain.model.GroupComment
 import com.nexa.social.domain.model.GroupInvite
 import com.nexa.social.domain.model.GroupMember
@@ -52,6 +53,34 @@ class GroupRepositoryImpl(
 ) : GroupRepository {
 
     private val base get() = http.config.restUrl
+    private val draftLock = kotlinx.coroutines.sync.Mutex()
+    private var groupDrafts = jsonStore?.readList<SavedGroupDraft>("group_drafts.json").orEmpty()
+
+    override suspend fun getGroupDraft(kind: String, targetId: String): GroupDraft? = withContext(Dispatchers.IO) {
+        val uid = currentUid.uid() ?: return@withContext null
+        draftLock.lock()
+        try {
+            groupDrafts.firstOrNull { it.userId == uid && it.kind == kind && it.targetId == targetId }
+                ?.let { GroupDraft(it.content, it.mediaUris, it.replyToId, it.replyToName) }
+        } finally { draftLock.unlock() }
+    }
+
+    override suspend fun saveGroupDraft(kind: String, targetId: String, draft: GroupDraft) {
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+            val uid = currentUid.uid() ?: return@withContext
+            draftLock.lock()
+            try {
+                val remaining = groupDrafts.filterNot {
+                    it.userId == uid && it.kind == kind && it.targetId == targetId
+                }
+                groupDrafts = if (draft.content.isBlank() && draft.mediaUris.isEmpty()) remaining
+                    else remaining + SavedGroupDraft(uid, kind, targetId, draft.content,
+                        draft.mediaUris, draft.replyToId, draft.replyToName)
+                jsonStore?.writeList("group_drafts.json", groupDrafts)
+            } finally { draftLock.unlock() }
+        }
+    }
+
     private val _myGroups = MutableStateFlow<List<Group>>(emptyList())
     private val reactionOutboxLock = kotlinx.coroutines.sync.Mutex()
     private val reactionOutbox = MutableStateFlow(jsonStore?.readList<PendingGroupReaction>("group_reaction_outbox.json").orEmpty())
@@ -612,17 +641,39 @@ class GroupRepositoryImpl(
         }
 
     // ── Posts ──────────────────────────────────────────────────────────────
-    override suspend fun getGroupPosts(
-        groupId: String,
-        offset: Int,
-        limit: Int,
+    override suspend fun getGroupPosts(groupId: String, offset: Int, limit: Int): Resource<List<GroupPost>> =
+        fetchGroupPosts(groupId, offset, null, limit)
+
+    override suspend fun getGroupPostsAfter(
+        groupId: String, after: GroupPost?, limit: Int
+    ): Resource<List<GroupPost>> = fetchGroupPosts(groupId, null, after, limit)
+
+    private suspend fun fetchGroupPosts(
+        groupId: String, offset: Int?, after: GroupPost?, limit: Int
     ): Resource<List<GroupPost>> = withContext(Dispatchers.IO) {
         val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
         val uid = currentUid.uid()
+        val paging = if (after?.createdAtIso == null) {
+            if (offset != null) "&offset=$offset" else ""
+        } else {
+            val created = encode(after.createdAtIso)
+            val id = encode(after.id)
+            val pinned = after.pinnedAtIso?.let(::encode)
+            // Composite cursor matches the three-column sort, including NULLS LAST.
+            if (pinned == null) {
+                "&pinned_at=is.null&or=(created_at.lt.$created," +
+                    "and(created_at.eq.$created,id.lt.$id))"
+            } else {
+                "&or=(pinned_at.lt.$pinned," +
+                    "and(pinned_at.eq.$pinned,created_at.lt.$created)," +
+                    "and(pinned_at.eq.$pinned,created_at.eq.$created,id.lt.$id)," +
+                    "pinned_at.is.null)"
+            }
+        }
         val url = "$base/group_posts?group_id=eq.${encode(groupId)}&is_deleted=eq.false" +
             "&select=*,author:profiles!group_posts_author_id_fkey" +
             "(id,display_name,username,avatar_url)" +
-            "&order=pinned_at.desc.nullslast,created_at.desc,id.desc&offset=$offset&limit=$limit"
+            "&order=pinned_at.desc.nullslast,created_at.desc,id.desc&limit=$limit$paging"
         val request = http.authenticatedRequest(url, token).get().build()
         when (val result = executeJsonArray(request)) {
             is Resource.Success -> {
@@ -666,6 +717,8 @@ class GroupRepositoryImpl(
                             runCatching { element.asString }.getOrNull()
                         }.orEmpty().ifEmpty { listOfNotNull(row.string("media_url")) })
                             .mapNotNull { resolveGroupMedia(it) },
+                        createdAtIso = row.string("created_at"),
+                        pinnedAtIso = row.string("pinned_at"),
                     )
                 })
             }
@@ -1047,12 +1100,25 @@ class GroupRepositoryImpl(
 
     // ── Comments ───────────────────────────────────────────────────────────
     override suspend fun getPostComments(postId: String): Resource<List<GroupComment>> =
-        withContext(Dispatchers.IO) {
+        fetchPostComments(postId, null, null)
+
+    override suspend fun getPostCommentsPage(
+        postId: String, after: GroupComment?, limit: Int
+    ): Resource<List<GroupComment>> = fetchPostComments(postId, after, limit)
+
+    private suspend fun fetchPostComments(
+        postId: String, after: GroupComment?, limit: Int?
+    ): Resource<List<GroupComment>> = withContext(Dispatchers.IO) {
             val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
             val uid = currentUid.uid()
+            val paging = after?.let { cursor -> cursor.createdAtIso?.let { timestamp ->
+                val ts = encode(timestamp)
+                "&or=(created_at.gt.$ts,and(created_at.eq.$ts,id.gt.${encode(cursor.id)}))"
+            } }.orEmpty()
+            val size = limit?.let { "&limit=$it" }.orEmpty()
             val url = "$base/group_post_comments?post_id=eq.${encode(postId)}&is_deleted=eq.false" +
                 "&select=*,author:profiles!group_post_comments_author_id_fkey" +
-                "(id,display_name,username,avatar_url)&order=created_at.asc"
+                "(id,display_name,username,avatar_url)&order=created_at.asc,id.asc$paging$size"
             val request = http.authenticatedRequest(url, token).get().build()
             when (val result = executeJsonArray(request)) {
                 is Resource.Success -> Resource.Success(result.data.map { element ->
@@ -1072,6 +1138,7 @@ class GroupRepositoryImpl(
                         createdAt = parseMillis(row.string("created_at")),
                         editedAt = parseMillisOrNull(row.string("edited_at")),
                         isAuthor = uid != null && uid == authorId,
+                        createdAtIso = row.string("created_at"),
                     )
                 } + commentOutbox.value.filter { it.userId == uid && it.postId == postId }.map { queued ->
                     GroupComment(
@@ -1291,6 +1358,16 @@ class GroupRepositoryImpl(
     }
 }
 
+
+private data class SavedGroupDraft(
+    val userId: String,
+    val kind: String,
+    val targetId: String,
+    val content: String,
+    val mediaUris: List<String>,
+    val replyToId: String?,
+    val replyToName: String?,
+)
 
 data class PendingGroupReaction(
     val userId: String,
