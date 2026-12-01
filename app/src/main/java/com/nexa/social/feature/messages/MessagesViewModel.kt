@@ -88,15 +88,14 @@ class MessagesViewModel(
                     success = false
                     continue
                 }
-                for (message in conversation.messages) {
-                    val result = runCatching {
-                        if (forEveryone && message.isMine) {
-                            messageRepository.deleteMessageForEveryone(id, message.id)
-                        } else {
-                            messageRepository.deleteMessageForMe(id, message.id)
-                        }
-                    }.getOrNull()
-                    if (result !is Resource.Success<*>) success = false
+                // Handle every message on the server; the inbox is intentionally metadata-only.
+                if (forEveryone) {
+                    val everyone = runCatching { messageRepository.deleteOwnConversationMessages(id) }.getOrNull()
+                    if (everyone !is Resource.Success<*>) success = false
+                }
+                if (success) {
+                    val mine = runCatching { messageRepository.deleteConversationForMe(id) }.getOrNull()
+                    if (mine !is Resource.Success<*>) success = false
                 }
             }
             if (success) {
