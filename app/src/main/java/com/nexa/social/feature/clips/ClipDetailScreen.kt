@@ -127,6 +127,10 @@ fun ClipDetailScreen(
     val followStates by viewModel.followStates.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(pageCount = { clips.size.coerceAtLeast(1) })
     var positioned by remember(clipId) { mutableStateOf(false) }
+    var linkLookupFailed by remember(clipId) { mutableStateOf(false) }
+    LaunchedEffect(clipId) {
+        viewModel.ensureClipLoaded(clipId) { linkLookupFailed = !it }
+    }
     LaunchedEffect(clips, clipId) {
         if (!positioned && clips.isNotEmpty()) {
             val index = clips.indexOfFirst { it.id == clipId }
@@ -185,6 +189,26 @@ fun ClipDetailScreen(
             return@VerticalPager
         }
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        if (!positioned) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (!linkLookupFailed) CircularProgressIndicator(color = Color.White)
+                Text(
+                    if (linkLookupFailed) "تعذر العثور على الريلز أو تحميله" else "جارٍ تحميل الريلز...",
+                    color = Color.White,
+                    modifier = Modifier.padding(16.dp)
+                )
+                if (linkLookupFailed) {
+                    TextButton(onClick = {
+                        linkLookupFailed = false
+                        viewModel.ensureClipLoaded(clipId) { linkLookupFailed = !it }
+                    }) { Text("إعادة المحاولة", color = Color.White) }
+                }
+            }
+            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", tint = Color.White)
+            }
+            return@Box
+        }
         if (clip == null) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Filled.Videocam, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
