@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -68,7 +69,10 @@ fun GroupCommentsScreen(
     val text = state.draftContent
     val replyToId = state.draftReplyId
     val replyToName = state.draftReplyName
-    val threaded = remember(state.comments) { threadComments(state.comments) }
+    var newestFirst by remember { mutableStateOf(false) }
+    val threaded = remember(state.comments, newestFirst) {
+        threadComments(state.comments, newestFirst)
+    }
 
     val title = if (state.comments.isEmpty()) {
         stringResource(R.string.groups_comments_title)
@@ -118,6 +122,14 @@ fun GroupCommentsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(NexaSpacing.lg),
                 ) {
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = !newestFirst, onClick = { newestFirst = false },
+                                label = { Text("الأقدم أولاً") })
+                            FilterChip(selected = newestFirst, onClick = { newestFirst = true },
+                                label = { Text("الأحدث أولاً") })
+                        }
+                    }
                     if (state.error != null) {
                         item {
                             ErrorPill(
@@ -415,4 +427,32 @@ private fun Composer(
             )
         }
     }
+}
+
+/** Flatten loaded replies, guard against cycles, and keep missing-parent replies visible. */
+private data class ThreadedGroupComment(val comment: GroupComment, val depth: Int)
+
+private fun threadComments(
+    comments: List<GroupComment>, newestFirst: Boolean = false,
+): List<ThreadedGroupComment> {
+    val ids = comments.mapTo(hashSetOf()) { it.id }
+    val sorted = if (newestFirst) {
+        comments.sortedWith(compareByDescending<GroupComment> { it.createdAt }.thenByDescending { it.id })
+    } else {
+        comments.sortedWith(compareBy<GroupComment> { it.createdAt }.thenBy { it.id })
+    }
+    val byParent = sorted.groupBy { comment ->
+        comment.parentId?.takeIf { it != comment.id && it in ids }
+    }
+    val visited = hashSetOf<String>()
+    val flattened = mutableListOf<ThreadedGroupComment>()
+    fun addThread(comment: GroupComment, depth: Int) {
+        if (!visited.add(comment.id)) return
+        flattened += ThreadedGroupComment(comment, depth.coerceAtMost(5))
+        byParent[comment.id].orEmpty().forEach { addThread(it, depth + 1) }
+    }
+    byParent[null].orEmpty().forEach { addThread(it, 0) }
+    // In a malformed parent cycle no root exists; show each item exactly once.
+    sorted.forEach { addThread(it, 0) }
+    return flattened
 }
