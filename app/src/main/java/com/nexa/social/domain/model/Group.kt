@@ -114,6 +114,7 @@ data class GroupPost(
     /** Original database timestamps retain microseconds required by keyset pagination. */
     val createdAtCursor: String? = null,
     val pinnedAtCursor: String? = null,
+    val pendingSync: Boolean = false,
 )
 
 data class GroupComment(
