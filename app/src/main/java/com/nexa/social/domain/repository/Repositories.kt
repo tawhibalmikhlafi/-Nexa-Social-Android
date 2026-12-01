@@ -317,6 +317,8 @@ interface SpaceRepository {
 }
 
 interface ClipRepository {
+    /** Upload progress from confirmed resumable video chunk offsets (0-100). */
+    val uploadProgress: Flow<Int> get() = flowOf(0)
     suspend fun fetchClipById(id: String): Clip? = null
     suspend fun loadMore() {}
     fun observeClips(): Flow<List<Clip>>
