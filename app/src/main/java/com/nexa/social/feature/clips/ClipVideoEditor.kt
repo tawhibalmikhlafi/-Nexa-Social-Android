@@ -70,8 +70,8 @@ object ClipVideoEditor {
         val audio: List<androidx.media3.common.audio.AudioProcessor> =
             if (gain >= 0.999f) emptyList()
             else listOf(ChannelMixingAudioProcessor().apply {
-                putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(1, 1).scaleBy(gain))
-                putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(2, 2).scaleBy(gain))
+                putChannelMixingMatrix(ChannelMixingMatrix(1, 1, floatArrayOf(gain)))
+                putChannelMixingMatrix(ChannelMixingMatrix(2, 2, floatArrayOf(gain, 0f, 0f, gain)))
             })
         val videoEffects: List<Effect> = when (filter) {
             "grayscale" -> listOf(RgbFilter.createGrayscaleFilter())
