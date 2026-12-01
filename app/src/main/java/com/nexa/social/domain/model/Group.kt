@@ -111,6 +111,9 @@ data class GroupPost(
     val pinnedAt: Long? = null,
     val savedByMe: Boolean = false,
     val mediaUrls: List<String> = emptyList(),
+    /** Exact server timestamps preserve stable keyset paging across millisecond ties. */
+    val createdAtIso: String? = null,
+    val pinnedAtIso: String? = null,
 )
 
 data class GroupComment(
@@ -125,6 +128,15 @@ data class GroupComment(
     val editedAt: Long?,
     val isAuthor: Boolean = false,
     val pendingSync: Boolean = false,
+    val createdAtIso: String? = null,
+)
+
+/** Local, user-scoped drafts; these are never uploaded to the server. */
+data class GroupDraft(
+    val content: String = "",
+    val mediaUris: List<String> = emptyList(),
+    val replyToId: String? = null,
+    val replyToName: String? = null,
 )
 
 data class GroupInvite(
