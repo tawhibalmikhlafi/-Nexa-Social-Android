@@ -10,6 +10,7 @@ import com.nexa.social.domain.model.Community
 import com.nexa.social.domain.model.CommunityMember
 import com.nexa.social.domain.model.CommunityRole
 import com.nexa.social.domain.model.WorldJoinRequest
+import com.nexa.social.domain.model.WorldReport
 import com.nexa.social.domain.repository.CommunityRepository
 import com.nexa.social.domain.repository.UserRepository
 import java.time.LocalDateTime
@@ -41,17 +42,30 @@ class WorldManagementViewModel(
 
     private val _requests = MutableStateFlow<List<WorldJoinRequest>>(emptyList())
     val requests = _requests.asStateFlow()
+    private val _reports = MutableStateFlow<List<WorldReport>>(emptyList())
+    val reports = _reports.asStateFlow()
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
     private val _notice = MutableStateFlow<String?>(null)
     val notice = _notice.asStateFlow()
 
-    init { refresh() }
+    init {
+        refresh()
+        viewModelScope.launch {
+            worlds.worldChanges().collect { table ->
+                if (table in setOf(
+                    "nexa_world_requests", "nexa_world_members",
+                    "nexa_world_reports", "nexa_world_invitations"
+                )) refresh()
+            }
+        }
+    }
 
     fun refresh() {
         viewModelScope.launch {
             worlds.refreshCommunityMembers(worldId)
             _requests.value = worlds.worldMembershipRequests(worldId)
+            _reports.value = worlds.worldReports(worldId)
         }
     }
 
@@ -83,6 +97,14 @@ class WorldManagementViewModel(
     fun remove(userId: String, ban: Boolean) =
         perform(if (ban) "تم حظر العضو" else "تمت إزالة العضو") {
             worlds.removeWorldMember(worldId, userId, ban)
+        }
+
+    fun dismissReport(reportId: String) =
+        perform("تم إغلاق البلاغ") { worlds.dismissWorldReport(reportId) }
+
+    fun deleteReportedPost(reportId: String, postId: String) =
+        perform("تم حذف المنشور وإغلاق البلاغ") {
+            worlds.deleteCommunityPost(postId) && worlds.dismissWorldReport(reportId)
         }
 
     fun addEvent(title: String, location: String, dateTime: String) {
