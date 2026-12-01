@@ -171,6 +171,14 @@ class SupabaseWorldDataSource(
             response?.successful == true && response.body != "[]"
         }
 
+    suspend fun clearCover(worldId: String): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val payload = JsonObject().apply { add("cover_url", com.google.gson.JsonNull.INSTANCE) }
+        val response = http.execute(http.authenticatedRequest("$endpoint?id=eq.$worldId", access)
+            .header("Prefer", "return=representation").patch(http.jsonBody(payload)).build()).getOrNull()
+        response?.successful == true && response.body != "[]"
+    }
+
     suspend fun updateCover(worldId: String, url: String): Boolean = withContext(Dispatchers.IO) {
         val access = token() ?: return@withContext false
         val payload = JsonObject().apply { addProperty("cover_url", url) }
