@@ -81,6 +81,7 @@ import coil.compose.AsyncImage
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -161,6 +162,17 @@ fun ClipDetailScreen(
     var showReportDialog by remember { mutableStateOf(false) }
     var showBlockDialog by remember { mutableStateOf(false) }
     var chosenReason by remember { mutableStateOf(ReportReason.SPAM) }
+
+    // Only refresh while the comments sheet is visible; Supabase remains the source of truth.
+    LaunchedEffect(showComments, clip?.id) {
+        val currentClipId = clip?.id
+        if (showComments && currentClipId != null) {
+            while (true) {
+                delay(8_000L)
+                viewModel.loadComments(currentClipId)
+            }
+        }
+    }
     LaunchedEffect(clip?.id) {
         playing = autoplay && !dataSaver && !reduceMotion
         showComments = false
@@ -254,7 +266,9 @@ fun ClipDetailScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(clip.author.displayName, color = Color.White, style = MaterialTheme.typography.titleSmall)
-                            Text(TimeUtils.relativeFromNow(clip.createdAt), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                            Text(TimeUtils.relativeFromNow(clip.createdAt),
+                                color = Color.White.copy(alpha = 0.93f),
+                                style = MaterialTheme.typography.labelMedium)
                         }
                         if (clip.author.id != currentUserId) {
                             val followState = followStates[clip.author.id] ?: "follow"
@@ -410,7 +424,14 @@ fun ClipDetailScreen(
                 Column(Modifier.fillMaxWidth().heightIn(min = 340.dp, max = 680.dp).imePadding()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Spacer(Modifier.width(28.dp))
-                        Text("التعليقات · ${clip.commentCount}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                        Text(
+                            "التعليقات · ${if (commentsLoading && comments.isEmpty() || commentError && comments.isEmpty()) clip.commentCount else comments.size}",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
                         IconButton(onClick = {
                             scope.launch { sheetState.hide() }.invokeOnCompletion {
                                 showComments = false
@@ -436,10 +457,13 @@ fun ClipDetailScreen(
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(Icons.Filled.Comment, null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Icons.Filled.Comment, null, modifier = Modifier.size(36.dp),
+                                tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.height(12.dp))
                             Text("ابدأ المحادثة", style = MaterialTheme.typography.titleMedium)
-                            Text("كن أول من يعلّق على هذا الريلز", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                            Text("كن أول من يعلّق على هذا الريلز",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center)
                         }
                         else -> LazyColumn(
                             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -451,18 +475,23 @@ fun ClipDetailScreen(
                                     Spacer(Modifier.width(10.dp))
                                     Column(Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(comment.authorName, style = MaterialTheme.typography.labelLarge)
+                                            Text(comment.authorName, style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface)
                                             Spacer(Modifier.width(8.dp))
-                                            Text(TimeUtils.relativeFromNow(comment.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(TimeUtils.relativeFromNow(comment.createdAt),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
                                         }
                                         Spacer(Modifier.height(3.dp))
-                                        Text(comment.content, style = MaterialTheme.typography.bodyMedium)
+                                        Text(comment.content, style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface)
                                         if (comment.pendingSync) {
                                             Text("بانتظار إرسال التعليق", style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.primary)
                                         }
                                         if (comment.isAuthor) TextButton(onClick = { viewModel.deleteComment(comment.id) }) {
-                                            Text("حذف", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("حذف", color = MaterialTheme.colorScheme.error)
                                         }
                                     }
                                 }
@@ -477,7 +506,8 @@ fun ClipDetailScreen(
                             value = commentText,
                             onValueChange = { commentText = it.take(2000) },
                             modifier = Modifier.weight(1f),
-                            placeholder = { Text("أضف تعليقًا...") },
+                            placeholder = { Text("أضف تعليقًا...",
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)) },
                             maxLines = 4,
                             shape = MaterialTheme.shapes.extraLarge
                         )
@@ -500,7 +530,9 @@ fun ClipDetailScreen(
                             )
                         ) {
                             if (sendingComment) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.Filled.Send, "إرسال التعليق", tint = if (commentText.isNotBlank()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            else Icon(Icons.Filled.Send, "إرسال التعليق",
+                                tint = if (commentText.isNotBlank()) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }
