@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 
 data class WorldsUiState(
     val popular: List<Community> = emptyList(),
@@ -29,7 +30,14 @@ class WorldsViewModel(
     private val communityRepository: CommunityRepository
 ) : ViewModel() {
 
-    init { viewModelScope.launch { communityRepository.refresh() } }
+    init {
+        viewModelScope.launch {
+            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                communityRepository.refresh()
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
+    }
 
     private val _category = MutableStateFlow<CommunityCategory?>(null)
     val category: StateFlow<CommunityCategory?> = _category.asStateFlow()
