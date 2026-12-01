@@ -253,8 +253,12 @@ class GroupDetailViewModel(
 
     private suspend fun loadPosts(reset: Boolean) {
         val current = _state.value
-        val offset = if (reset) 0 else current.posts.size
-        when (val result = repo.getGroupPosts(groupId, offset, PAGE_SIZE)) {
+        val page = if (reset || current.posts.isEmpty()) {
+            repo.getGroupPosts(groupId, 0, PAGE_SIZE)
+        } else {
+            repo.getGroupPostsAfter(groupId, current.posts.last(), PAGE_SIZE)
+        }
+        when (val result = page) {
             is Resource.Success -> _state.update { state ->
                 val posts = if (reset) result.data else (state.posts + result.data).distinctBy { it.id }
                 state.copy(
