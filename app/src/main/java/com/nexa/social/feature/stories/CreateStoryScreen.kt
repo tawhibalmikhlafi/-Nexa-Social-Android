@@ -53,7 +53,7 @@ fun CreateStoryScreen(
         modifier = Modifier
             .fillMaxSize()
             .padding(NexaSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(NexaSpacing.md)
+        verticalArrangement = Arrangement.spacedBy(NexaSpacing.lg)
     ) {
         NexaTopBar(title = stringResource(R.string.story_create_title), onBack = onBack)
 
