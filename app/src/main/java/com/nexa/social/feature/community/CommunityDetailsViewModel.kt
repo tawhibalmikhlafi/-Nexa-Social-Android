@@ -15,11 +15,21 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 
 class CommunityDetailsViewModel(
     private val communityId: String,
     private val communityRepository: CommunityRepository
 ) : ViewModel() {
+
+    init {
+        viewModelScope.launch {
+            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                communityRepository.refresh()
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
+    }
 
     val community: StateFlow<Community?> = communityRepository.observeCommunity(communityId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
