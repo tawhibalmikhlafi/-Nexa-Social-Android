@@ -28,7 +28,7 @@ import java.net.URLEncoder
 import java.time.Instant
 import java.time.OffsetDateTime
 
-private const val POLL_MS = 6_000L
+private const val POLL_MS = 15_000L
 
 class SupabaseMessageDataSource(
     private val config: SupabaseConfig,
@@ -52,7 +52,10 @@ class SupabaseMessageDataSource(
     }
 
     fun observeConversations(uid: String): Flow<List<Conversation>> = flow {
-        while (currentCoroutineContext().isActive) {
+        val realtime = MessageRealtimeBridge(config, accessToken, ::refresh)
+        try {
+            while (currentCoroutineContext().isActive) {
+                realtime.tick()
             val rows = fetchRows(
                 "conversations?select=*," +
                     "participant_a:profiles!user_a(id,username,display_name,avatar_url,account_origin)," +
@@ -116,8 +119,12 @@ class SupabaseMessageDataSource(
             }
             emit(conversations)
             awaitNextPoll()
+            }
+        } finally {
+            realtime.close()
         }
     }
+
 
     /** The inbox is metadata-only; open conversations poll their own history. */
     fun cachedMessages(conversationId: String): List<Message> = messageCache[conversationId].orEmpty()
