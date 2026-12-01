@@ -1076,12 +1076,30 @@ class GroupRepositoryImpl(
 
     // ── Comments ───────────────────────────────────────────────────────────
     override suspend fun getPostComments(postId: String): Resource<List<GroupComment>> =
-        withContext(Dispatchers.IO) {
+        fetchGroupCommentsPage(postId, null, null)
+
+    override suspend fun getPostCommentsPage(
+        postId: String,
+        after: GroupComment?,
+        limit: Int,
+    ): Resource<List<GroupComment>> = fetchGroupCommentsPage(postId, after, limit.coerceIn(1, 100))
+
+    private suspend fun fetchGroupCommentsPage(
+        postId: String,
+        after: GroupComment?,
+        limit: Int?,
+    ): Resource<List<GroupComment>> = withContext(Dispatchers.IO) {
             val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
             val uid = currentUid.uid()
+            val afterFilter = after?.let {
+                val created = encode(java.time.Instant.ofEpochMilli(it.createdAt).toString())
+                val id = encode(it.id)
+                "&or=(created_at.gt.$created,and(created_at.eq.$created,id.gt.$id))"
+            }.orEmpty()
+            val pageLimit = limit?.let { "&limit=$it" }.orEmpty()
             val url = "$base/group_post_comments?post_id=eq.${encode(postId)}&is_deleted=eq.false" +
                 "&select=*,author:profiles!group_post_comments_author_id_fkey" +
-                "(id,display_name,username,avatar_url)&order=created_at.asc"
+                "(id,display_name,username,avatar_url)&order=created_at.asc,id.asc$afterFilter$pageLimit"
             val request = http.authenticatedRequest(url, token).get().build()
             when (val result = executeJsonArray(request)) {
                 is Resource.Success -> Resource.Success(result.data.map { element ->
@@ -1102,7 +1120,7 @@ class GroupRepositoryImpl(
                         editedAt = parseMillisOrNull(row.string("edited_at")),
                         isAuthor = uid != null && uid == authorId,
                     )
-                } + commentOutbox.value.filter { it.userId == uid && it.postId == postId }.map { queued ->
+                } + (if (after == null) commentOutbox.value.filter { it.userId == uid && it.postId == postId } else emptyList()).map { queued ->
                     GroupComment(
                         id = queued.id,
                         postId = queued.postId,
