@@ -142,6 +142,7 @@ fun NexaRoot() {
         val route = when (target.kind) {
             DeepLinkTarget.Kind.POST -> NexaDestinations.post(target.id)
             DeepLinkTarget.Kind.USER -> NexaDestinations.user(target.id)
+            DeepLinkTarget.Kind.CLIP -> NexaDestinations.clip(target.id)
         }
         navController.navigate(route) { launchSingleTop = true }
     }
