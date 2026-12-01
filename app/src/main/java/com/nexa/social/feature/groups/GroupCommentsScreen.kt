@@ -430,9 +430,9 @@ private fun Composer(
 }
 
 /** Flatten loaded replies, guard against cycles, and keep missing-parent replies visible. */
-private data class ThreadedGroupComment(val comment: GroupComment, val depth: Int)
+internal data class ThreadedGroupComment(val comment: GroupComment, val depth: Int)
 
-private fun threadComments(
+internal fun threadComments(
     comments: List<GroupComment>, newestFirst: Boolean = false,
 ): List<ThreadedGroupComment> {
     val ids = comments.mapTo(hashSetOf()) { it.id }
