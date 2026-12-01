@@ -654,12 +654,6 @@ private fun GroupHero(
             height = 116.dp,
         )
         Column(modifier = Modifier.padding(NexaSpacing.md)) {
-            if (post.pinnedAt != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.PushPin, null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text(" منشور مثبت", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
-                }
-            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 NexaAvatar(
                     displayName = group.name,
