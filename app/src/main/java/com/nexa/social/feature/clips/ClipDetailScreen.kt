@@ -1,5 +1,6 @@
 package com.nexa.social.feature.clips
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.VerticalPager
@@ -96,7 +97,7 @@ import com.nexa.social.ui.components.NexaAvatar
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ClipDetailScreen(
     clipId: String,
