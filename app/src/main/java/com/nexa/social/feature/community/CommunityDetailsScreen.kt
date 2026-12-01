@@ -98,7 +98,7 @@ fun CommunityDetailsScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = NexaSpacing.xxxl),
-            verticalArrangement = Arrangement.spacedBy(NexaSpacing.md)
+            verticalArrangement = Arrangement.spacedBy(NexaSpacing.lg)
         ) {
             item {
                 Column(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
