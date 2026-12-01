@@ -334,13 +334,21 @@ class GroupRepositoryImpl(
             }
         }
 
+    private val signedGroupMediaCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, String>>()
+
     private suspend fun resolveGroupMedia(reference: String?): String? {
         if (reference.isNullOrBlank()) return null
         if (reference.startsWith("http://") || reference.startsWith("https://")) return reference
         if (!reference.startsWith("group-media/")) return null
         val path = reference.removePrefix("group-media/")
+        val cached = signedGroupMediaCache[path]
+        if (cached != null && System.currentTimeMillis() - cached.first < 40L * 60L * 1000L)
+            return cached.second
         return when (val result = mediaStorage?.signedUrl(MediaBucket.GROUPS, path)) {
-            is Resource.Success -> result.data
+            is Resource.Success -> {
+                signedGroupMediaCache[path] = System.currentTimeMillis() to result.data
+                result.data
+            }
             else -> null
         }
     }
@@ -654,6 +662,10 @@ class GroupRepositoryImpl(
                         isAuthor = uid != null && uid == authorId,
                         pinnedAt = parseMillisOrNull(row.string("pinned_at")),
                         savedByMe = postId in saved,
+                        mediaUrls = (row.getAsJsonArray("media_urls")?.mapNotNull { element ->
+                            runCatching { element.asString }.getOrNull()
+                        }.orEmpty().ifEmpty { listOfNotNull(row.string("media_url")) })
+                            .mapNotNull { resolveGroupMedia(it) },
                     )
                 })
             }
@@ -717,13 +729,39 @@ class GroupRepositoryImpl(
         }
     }
 
-    private suspend fun sendGroupPost(uid: String, id: String, groupId: String, content: String, mediaUrl: String?, token: String): Boolean {
+    override suspend fun createPostWithMedia(
+        groupId: String, content: String, mediaRefs: List<String>
+    ): Resource<String> = withContext(Dispatchers.IO) {
+        if (mediaRefs.isEmpty()) return@withContext createPost(groupId, content, null)
+        val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+        val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NETWORK)
+        val id = java.util.UUID.randomUUID().toString()
+        if (sendGroupPost(uid, id, groupId, content, mediaRefs.first(), token, mediaRefs))
+            Resource.Success(id)
+        else Resource.Failure(FailureReason.NETWORK)
+    }
+
+    override suspend fun deleteUploadedGroupMedia(references: List<String>) {
+        references.filter { it.startsWith("group-media/") }.forEach { ref ->
+            mediaStorage?.deleteObject(MediaBucket.GROUPS, ref.removePrefix("group-media/"))
+        }
+    }
+
+    private suspend fun sendGroupPost(
+        uid: String, id: String, groupId: String, content: String,
+        mediaUrl: String?, token: String, allImages: List<String> = emptyList()
+    ): Boolean {
         val body = JsonObject().apply {
             addProperty("id", id)
             addProperty("group_id", groupId)
             addProperty("author_id", uid)
             addProperty("content", content.trim())
             if (!mediaUrl.isNullOrBlank()) addProperty("media_url", mediaUrl)
+            if (allImages.isNotEmpty()) {
+                add("media_urls", com.google.gson.JsonArray().apply {
+                    allImages.forEach { add(it) }
+                })
+            }
         }
         val request = http.authenticatedRequest("$base/group_posts", token)
             .addHeader("Prefer", "resolution=ignore-duplicates,return=minimal")
