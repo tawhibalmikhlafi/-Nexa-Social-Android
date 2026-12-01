@@ -122,15 +122,17 @@ fun PostCard(
                             PinnedBadge()
                         }
                     }
-                    Text(
-                        text = meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    AudienceBadge(post.audience)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AudienceBadge(post.audience)
+                        Spacer(Modifier.width(NexaSpacing.xs))
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onOpenPost,
@@ -158,7 +160,7 @@ fun PostCard(
             }
 
             if (post.text.isNotBlank()) {
-                Spacer(Modifier.height(NexaSpacing.md))
+                Spacer(Modifier.height(NexaSpacing.sm))
                 Text(
                     text = post.text,
                     style = MaterialTheme.typography.bodyLarge,
@@ -210,8 +212,8 @@ fun PostCard(
         }
 
         HorizontalDivider(
-            modifier = Modifier.padding(top = NexaSpacing.md),
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.20f)
+            modifier = Modifier.padding(top = NexaSpacing.sm),
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.32f)
         )
 
         Row(
@@ -246,7 +248,7 @@ fun PostCard(
                 icon = if (post.savedByMe) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                 label = stringResource(R.string.post_save),
                 tint = if (post.savedByMe) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
+                else MaterialTheme.colorScheme.onSurface,
                 contentDescription = stringResource(R.string.post_save),
                 onClick = onSave,
                 modifier = Modifier.weight(1f)
@@ -516,6 +518,7 @@ private fun ReactionLikeButton(
                 emoji = displayEmoji,
                 tint = MaterialTheme.colorScheme.primary,
                 contentDescription = stringResource(R.string.post_like),
+                label = stringResource(R.string.post_like),
                 onClick = onLike,
                 onLongClick = { showPicker = true },
                 modifier = Modifier.fillMaxWidth()
@@ -523,7 +526,7 @@ private fun ReactionLikeButton(
         } else {
             PostAction(
                 icon = Icons.Filled.FavoriteBorder,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.onSurface,
                 contentDescription = stringResource(R.string.post_like),
                 onClick = onLike,
                 onLongClick = { showPicker = true },
@@ -592,7 +595,7 @@ private fun PostAction(
     contentDescription: String,
     onClick: () -> Unit,
     label: String? = null,
-    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -603,8 +606,9 @@ private fun PostAction(
     }
     Row(
         modifier = modifier
-            .height(42.dp)
+            .height(44.dp)
             .clip(RoundedCornerShape(NexaRadius.chip))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
             .then(interaction),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
