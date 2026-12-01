@@ -64,9 +64,6 @@ class MessageRepositoryImpl(
     private val conversationOutbox = MutableStateFlow(local.readConversationOutbox())
     private var lastRemoteUid: String? = null
     init {
-        hiddenMessageIds.value = actionOutbox.value
-            .filter { it.action == "delete_me" || it.action == "delete_all" }
-            .map { it.messageId }.toSet()
         val restored = outbox.value
         if (restored.isNotEmpty()) {
             pendingMessages.value = restored.groupBy { it.conversationId }.mapValues { (_, items) ->
@@ -95,6 +92,9 @@ class MessageRepositoryImpl(
                 if (lastRemoteUid != remoteUid) {
                     lastRemoteUid = remoteUid
                     olderMessagePages.value = emptyMap()
+                    hiddenMessageIds.value = actionOutbox.value
+                        .filter { it.userId == remoteUid && it.action in setOf("delete_me", "delete_all") }
+                        .map { it.messageId }.toSet()
                     pendingMessages.value = outbox.value
                         .filter { it.senderId == remoteUid }
                         .groupBy { it.conversationId }
@@ -130,7 +130,9 @@ class MessageRepositoryImpl(
                                 message.text.ifBlank { message.attachmentName.orEmpty() }
                             } ?: conversation.lastMessagePreview,
                             lastTimestamp = maxOf(conversation.lastTimestamp, last?.timestamp ?: 0L),
-                            unreadCount = merged.count { !it.isRead && !it.isMine },
+                            // The inbox holds pending outgoing messages only. Preserve the
+                            // authoritative unread count calculated by Postgres for all history.
+                            unreadCount = conversation.unreadCount,
                             pinnedLocally = conversation.id in pinned,
                             mutedLocally = conversation.id in muted,
                             archivedLocally = conversation.id in archived
