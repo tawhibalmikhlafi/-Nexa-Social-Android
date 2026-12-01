@@ -616,13 +616,42 @@ class GroupRepositoryImpl(
         groupId: String,
         offset: Int,
         limit: Int,
+    ): Resource<List<GroupPost>> = fetchGroupPostsPage(groupId, limit, offset = offset)
+
+    override suspend fun getGroupPostsAfter(
+        groupId: String,
+        cursor: GroupPost,
+        limit: Int,
+    ): Resource<List<GroupPost>> = fetchGroupPostsPage(groupId, limit, cursor = cursor)
+
+    private suspend fun fetchGroupPostsPage(
+        groupId: String,
+        limit: Int,
+        offset: Int = 0,
+        cursor: GroupPost? = null,
     ): Resource<List<GroupPost>> = withContext(Dispatchers.IO) {
         val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
         val uid = currentUid.uid()
+        // Preserve pinned-first ordering while advancing by the final item's sort tuple.
+        // Unlike offset paging, inserts before the cursor cannot shift the next page.
+        val pageFilter = if (cursor == null) {
+            "&offset=$offset"
+        } else {
+            val created = encode(java.time.Instant.ofEpochMilli(cursor.createdAt).toString())
+            val id = encode(cursor.id)
+            val samePinAfter = "or(created_at.lt.$created,and(created_at.eq.$created,id.lt.$id))"
+            val pinned = cursor.pinnedAt
+            if (pinned == null) {
+                "&pinned_at=is.null&or=(created_at.lt.$created,and(created_at.eq.$created,id.lt.$id))"
+            } else {
+                val pin = encode(java.time.Instant.ofEpochMilli(pinned).toString())
+                "&or=(pinned_at.is.null,pinned_at.lt.$pin,and(pinned_at.eq.$pin,$samePinAfter))"
+            }
+        }
         val url = "$base/group_posts?group_id=eq.${encode(groupId)}&is_deleted=eq.false" +
             "&select=*,author:profiles!group_posts_author_id_fkey" +
             "(id,display_name,username,avatar_url)" +
-            "&order=pinned_at.desc.nullslast,created_at.desc,id.desc&offset=$offset&limit=$limit"
+            "&order=pinned_at.desc.nullslast,created_at.desc,id.desc&pageFilter&limit=$limit"
         val request = http.authenticatedRequest(url, token).get().build()
         when (val result = executeJsonArray(request)) {
             is Resource.Success -> {
