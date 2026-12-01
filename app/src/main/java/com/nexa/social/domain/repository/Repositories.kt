@@ -269,6 +269,7 @@ interface CommunityRepository {
     suspend fun worldReports(communityId: String): List<WorldReport> = emptyList()
     suspend fun dismissWorldReport(reportId: String): Boolean = false
     suspend fun createWorldEvent(communityId: String, title: String, location: String, startsAt: Long): Boolean = false
+    suspend fun setWorldEventAttendance(communityId: String, eventId: String, attending: Boolean): Boolean = false
     fun worldChanges(): Flow<String> = kotlinx.coroutines.flow.emptyFlow()
     suspend fun createCommunity(
         name: String,
