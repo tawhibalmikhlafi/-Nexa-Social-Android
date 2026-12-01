@@ -145,6 +145,9 @@ class CommunityRepositoryImpl(
         if (remoteWorlds != null) {
             if (!remoteWorlds.deletePost(postId)) return false
             _posts.value = _posts.value.filterNot { it.id == postId }
+            if (existing.author.id == remoteWorlds.currentUserId() && existing.imageUri?.contains("/storage/v1/object/public/world-media/") == true) {
+                runCatching { mediaStorage?.deleteByPublicUrl(existing.imageUri) }
+            }
             return true
         }
         return false
