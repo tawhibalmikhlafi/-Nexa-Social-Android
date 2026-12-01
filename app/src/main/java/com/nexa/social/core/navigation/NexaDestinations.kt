@@ -80,6 +80,8 @@ object NexaDestinations {
 
     const val COMMUNITY_ARG = "communityId"
     const val COMMUNITY = "community/{$COMMUNITY_ARG}"
+    const val WORLD_MANAGEMENT = "community/{$COMMUNITY_ARG}/management"
+    fun worldManagement(id: String) = "community/$id/management"
     fun community(id: String) = "community/$id"
 
     const val CONVERSATION_ARG = "conversationId"
