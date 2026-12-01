@@ -918,7 +918,24 @@ private fun GroupComposer(
     onPublish: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var expanded by remember { mutableStateOf(false) }
+    val showEditor = expanded || text.isNotBlank() || imageUris.isNotEmpty()
     NexaCard(modifier = modifier, padding = 12) {
+        if (!showEditor) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { expanded = true }, modifier = Modifier.weight(1f)) {
+                    Text("شارك فكرة مع أعضاء المجموعة...",
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = {
+                    expanded = true
+                    onPickImages()
+                }) {
+                    Icon(Icons.Filled.Image, contentDescription = "إضافة صورة",
+                        tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        } else {
         OutlinedTextField(
             value = text,
             onValueChange = { onTextChange(it.take(4000)) },
@@ -976,6 +993,7 @@ private fun GroupComposer(
             ) {
                 Text(stringResource(R.string.groups_publish))
             }
+        }
         }
     }
 }
