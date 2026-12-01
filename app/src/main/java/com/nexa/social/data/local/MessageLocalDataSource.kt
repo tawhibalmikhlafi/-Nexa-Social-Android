@@ -42,10 +42,12 @@ class MessageLocalDataSource(private val store: JsonFileStore) {
     fun writeConversationOutbox(items: List<PendingConversation>) = store.writeList(CONVERSATION_OUTBOX_FILE, items)
 
     /** Only metadata is cached; data from different signed-in accounts is never mixed. */
+    @Synchronized
     fun readRemoteInbox(userId: String): List<Conversation> =
         store.readList<StoredRemoteInbox>(REMOTE_INBOX_CACHE_FILE)
             .firstOrNull { it.userId == userId }?.conversations.orEmpty()
 
+    @Synchronized
     fun writeRemoteInbox(userId: String, conversations: List<Conversation>) {
         val previous = store.readList<StoredRemoteInbox>(REMOTE_INBOX_CACHE_FILE)
             .filterNot { it.userId == userId }
@@ -57,11 +59,13 @@ class MessageLocalDataSource(private val store: JsonFileStore) {
     }
 
     /** Recent message bodies are kept only in app-private account-scoped storage. */
+    @Synchronized
     fun readRemoteMessages(userId: String, conversationId: String): List<Message> =
         store.readList<StoredRemoteMessagePage>(REMOTE_MESSAGE_CACHE_FILE)
             .firstOrNull { it.userId == userId && it.conversationId == conversationId }
             ?.messages.orEmpty()
 
+    @Synchronized
     fun writeRemoteMessages(userId: String, conversationId: String, messages: List<Message>) {
         val previous = store.readList<StoredRemoteMessagePage>(REMOTE_MESSAGE_CACHE_FILE)
             .filterNot { it.userId == userId && it.conversationId == conversationId }
@@ -71,6 +75,7 @@ class MessageLocalDataSource(private val store: JsonFileStore) {
         )
     }
 
+    @Synchronized
     fun removeCachedRemoteMessage(userId: String, conversationId: String, messageId: String) {
         val cache = store.readList<StoredRemoteMessagePage>(REMOTE_MESSAGE_CACHE_FILE)
         store.writeList(
@@ -83,6 +88,7 @@ class MessageLocalDataSource(private val store: JsonFileStore) {
         )
     }
 
+    @Synchronized
     fun clearCachedRemoteConversation(userId: String, conversationId: String) {
         val cache = store.readList<StoredRemoteMessagePage>(REMOTE_MESSAGE_CACHE_FILE)
         store.writeList(
