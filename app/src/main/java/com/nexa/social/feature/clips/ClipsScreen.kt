@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -82,6 +83,9 @@ fun ClipsScreen(
     viewModel: ClipsViewModel = viewModel(factory = ClipsViewModel.Factory)
 ) {
     val clips by viewModel.clips.collectAsStateWithLifecycle()
+    val followingIds by viewModel.followingIds.collectAsStateWithLifecycle()
+    var showFollowing by remember { mutableStateOf(false) }
+    val visibleClips = if (showFollowing) clips.filter { it.author.id in followingIds } else clips
     val isRemote by viewModel.isRemote.collectAsStateWithLifecycle()
     val snackbarHost = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
@@ -135,6 +139,21 @@ fun ClipsScreen(
                 }
             }
         )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.md),
+            horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+        ) {
+            FilterChip(
+                selected = !showFollowing,
+                onClick = { showFollowing = false; scope.launch { gridState.scrollToItem(0) } },
+                label = { Text("لك") }
+            )
+            FilterChip(
+                selected = showFollowing,
+                onClick = { showFollowing = true; scope.launch { gridState.scrollToItem(0) } },
+                label = { Text("المتابَعون") }
+            )
+        }
         if (!isRemote) {
             LocalDataBanner(
                 text = stringResource(R.string.clips_local_notice),
@@ -142,11 +161,11 @@ fun ClipsScreen(
             )
         }
 
-        if (clips.isEmpty()) {
+        if (visibleClips.isEmpty()) {
             NexaEmptyState(
                 icon = Icons.Filled.Videocam,
-                title = stringResource(R.string.clips_empty_title),
-                body = stringResource(R.string.clips_empty_body)
+                title = if (showFollowing) "لا توجد ريلزات من الحسابات التي تتابعها" else stringResource(R.string.clips_empty_title),
+                body = if (showFollowing) "تابع أصحاب الريلزات أو اختر «لك» لاكتشاف مقاطع جديدة" else stringResource(R.string.clips_empty_body)
             )
         } else {
             LazyVerticalGrid(
@@ -156,7 +175,7 @@ fun ClipsScreen(
                 verticalArrangement = Arrangement.spacedBy(NexaSpacing.md),
                 horizontalArrangement = Arrangement.spacedBy(NexaSpacing.md)
             ) {
-                items(clips, key = { it.id }) { clip ->
+                items(visibleClips, key = { it.id }) { clip ->
                     Card(
                         onClick = { onOpenClip(clip.id) },
                         modifier = Modifier.fillMaxWidth().aspectRatio(0.68f),
