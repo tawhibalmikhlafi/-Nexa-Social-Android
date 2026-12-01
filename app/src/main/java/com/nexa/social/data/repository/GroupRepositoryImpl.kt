@@ -86,7 +86,7 @@ class GroupRepositoryImpl(
                     val row = element.asJsonObject
                     val group = row.getAsJsonObject("group") ?: return@mapNotNull null
                     parseGroup(group, row.string("role"), row.string("status"))
-                }
+                }.map { resolveGroupMedia(it) }
                 val hasPending = membershipOutbox.value.any { it.userId == uid } ||
                     adminOutbox.value.any { it.userId == uid } ||
                     reactionOutbox.value.any { it.userId == uid } ||
@@ -120,8 +120,8 @@ class GroupRepositoryImpl(
                     id = row.string("id").orEmpty(),
                     name = row.string("name").orEmpty(),
                     description = row.string("description").orEmpty(),
-                    avatarUrl = row.string("avatar_url"),
-                    coverUrl = row.string("cover_url"),
+                    avatarUrl = resolveGroupMedia(row.string("avatar_url")),
+                    coverUrl = resolveGroupMedia(row.string("cover_url")),
                     privacy = GroupPrivacy.fromWire(row.string("privacy")),
                     memberCount = row.intOrZero("member_count"),
                     category = row.string("category"),
@@ -175,7 +175,7 @@ class GroupRepositoryImpl(
                 }
             }
         }
-        Resource.Success(parseGroup(group, role, status))
+        Resource.Success(resolveGroupMedia(parseGroup(group, role, status)))
     }
 
     override suspend fun getGroupStats(groupId: String): Resource<GroupStats> = withContext(Dispatchers.IO) {
@@ -311,18 +311,44 @@ class GroupRepositoryImpl(
         localUri: String,
         cover: Boolean,
     ): Resource<String> = withContext(Dispatchers.IO) {
-        val storage = mediaStorage
-            ?: return@withContext Resource.Failure(FailureReason.NOT_CONFIGURED)
-        val uid = currentUid.uid()
-            ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+        val storage = mediaStorage ?: return@withContext Resource.Failure(FailureReason.NOT_CONFIGURED)
+        val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
         val kind = if (cover) "cover" else "avatar"
-        val path = "$uid/groups/$groupId/$kind-${System.currentTimeMillis()}.jpg"
-        storage.uploadImage(
-            localUri = localUri,
-            bucket = MediaBucket.GROUPS,
-            path = path,
-        )
+        val path = "$uid/groups/$groupId/$kind-${java.util.UUID.randomUUID()}.jpg"
+        when (val result = storage.uploadImage(localUri, MediaBucket.GROUPS, path)) {
+            is Resource.Success -> Resource.Success("group-media/$path")
+            is Resource.Failure -> result
+            Resource.Loading -> Resource.Loading
+        }
     }
+
+    override suspend fun uploadGroupPostImage(groupId: String, localUri: String): Resource<String> =
+        withContext(Dispatchers.IO) {
+            val storage = mediaStorage ?: return@withContext Resource.Failure(FailureReason.NOT_CONFIGURED)
+            val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            val path = "$uid/groups/$groupId/posts/${java.util.UUID.randomUUID()}.jpg"
+            when (val result = storage.uploadImage(localUri, MediaBucket.GROUPS, path)) {
+                is Resource.Success -> Resource.Success("group-media/$path")
+                is Resource.Failure -> result
+                Resource.Loading -> Resource.Loading
+            }
+        }
+
+    private suspend fun resolveGroupMedia(reference: String?): String? {
+        if (reference.isNullOrBlank()) return null
+        if (reference.startsWith("http://") || reference.startsWith("https://")) return reference
+        if (!reference.startsWith("group-media/")) return null
+        val path = reference.removePrefix("group-media/")
+        return when (val result = mediaStorage?.signedUrl(MediaBucket.GROUPS, path)) {
+            is Resource.Success -> result.data
+            else -> null
+        }
+    }
+
+    private suspend fun resolveGroupMedia(group: Group): Group = group.copy(
+        avatarUrl = resolveGroupMedia(group.avatarUrl),
+        coverUrl = resolveGroupMedia(group.coverUrl)
+    )
 
 
     /** Admin mutations are stored as desired RPC calls and replayed in order after reconnect. */
@@ -616,7 +642,7 @@ class GroupRepositoryImpl(
                             ?: "",
                         authorAvatarUrl = author?.string("avatar_url"),
                         content = row.string("content").orEmpty(),
-                        mediaUrl = row.string("media_url"),
+                        mediaUrl = resolveGroupMedia(row.string("media_url")),
                         createdAt = parseMillis(row.string("created_at")),
                         editedAt = parseMillisOrNull(row.string("edited_at")),
                         reactionCount = row.intOrZero("reaction_count"),
