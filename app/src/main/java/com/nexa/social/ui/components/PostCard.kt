@@ -104,7 +104,7 @@ fun PostCard(
                 NexaAvatar(
                     displayName = authorName,
                     avatarUri = post.author.avatarUri,
-                    size = 43.dp
+                    size = 44.dp
                 )
                 Spacer(Modifier.width(NexaSpacing.md))
                 Column(modifier = Modifier.weight(1f)) {
@@ -134,7 +134,7 @@ fun PostCard(
                 }
                 IconButton(
                     onClick = onOpenPost,
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.MoreVert,
@@ -165,7 +165,7 @@ fun PostCard(
                     maxLines = if (expanded) Int.MAX_VALUE else 6,
                     overflow = TextOverflow.Ellipsis,
                     onTextLayout = { layout ->
-                        if (!expanded && layout.hasVisualOverflow) textOverflowing = true
+                        if (!expanded) textOverflowing = layout.hasVisualOverflow
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -200,7 +200,7 @@ fun PostCard(
             PostImageGrid(
                 images = images,
                 onOpenPost = onOpenPost,
-                modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+                modifier = Modifier.padding(horizontal = NexaSpacing.md)
             )
         }
 
@@ -255,7 +255,7 @@ fun PostCard(
         if (commentPreview.isNotEmpty() || post.commentCount > 0) {
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.xs),
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                color = MaterialTheme.colorScheme.outlineVariant
             )
             Column(
                 modifier = Modifier
