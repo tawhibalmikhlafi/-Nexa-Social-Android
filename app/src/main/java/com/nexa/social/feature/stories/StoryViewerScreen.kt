@@ -516,7 +516,7 @@ fun StoryViewerScreen(
             ) {
                 Surface(
                     onClick = { showViewersSheet = true },
-                    shape = RoundedCornerShape(24.dp),
+                    shape = MaterialTheme.shapes.large,
                     color = Color(0xFF1E1432).copy(alpha = 0.9f),
                     shadowElevation = 6.dp
                 ) {
@@ -581,7 +581,7 @@ fun StoryViewerScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(28.dp))
+                        .clip(MaterialTheme.shapes.extraLarge)
                         .background(
                             Color(0xFF21162F).copy(alpha = 0.96f)
                         )
@@ -606,7 +606,7 @@ fun StoryViewerScreen(
                             )
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(24.dp),
+                        shape = MaterialTheme.shapes.large,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
