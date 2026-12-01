@@ -151,10 +151,14 @@ class SupabaseMessageDataSource(
         before: Message? = null,
         limit: Int = 50
     ): List<Message>? {
-        val cursor = before?.serverCreatedAt?.let { createdAt ->
-            val encodedDate = encode(createdAt)
-            "&or=(created_at.lt.$encodedDate,and(created_at.eq.$encodedDate,id.lt.${encode(before.id)}))"
-        } ?: before?.let { "&created_at=lt.${encode(Instant.ofEpochMilli(it.timestamp).toString())}" }.orEmpty()
+        val cursor = when {
+            before == null -> ""
+            before.serverCreatedAt != null -> {
+                val encodedDate = encode(before.serverCreatedAt)
+                "&or=(created_at.lt.$encodedDate,and(created_at.eq.$encodedDate,id.lt.${encode(before.id)}))"
+            }
+            else -> "&created_at=lt.${encode(Instant.ofEpochMilli(before.timestamp).toString())}"
+        }
         val suffix = "&conversation_id=eq.${encode(conversationId)}$cursor&order=created_at.desc,id.desc&limit=$limit"
         val rows = fetchRows("messages?select=*,reactions:message_reactions(emoji,user_id),stars:message_stars(user_id)$suffix")
             ?: fetchRows("messages?select=*$suffix") ?: return null
