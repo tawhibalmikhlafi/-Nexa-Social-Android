@@ -70,6 +70,13 @@ interface GroupRepository {
         limit: Int = 20,
     ): Resource<List<GroupPost>>
 
+    /** Fetch the next page after the last visible item using the feed's stable sort keys. */
+    suspend fun getGroupPostsAfter(
+        groupId: String,
+        cursor: GroupPost,
+        limit: Int = 20,
+    ): Resource<List<GroupPost>> = getGroupPosts(groupId, 0, limit)
+
     suspend fun createPost(groupId: String, content: String, mediaUrl: String?): Resource<String>
     suspend fun createPostWithMedia(groupId: String, content: String, mediaRefs: List<String>): Resource<String> =
         createPost(groupId, content, mediaRefs.firstOrNull())
