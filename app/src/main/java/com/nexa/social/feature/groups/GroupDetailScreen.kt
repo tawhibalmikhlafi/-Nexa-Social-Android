@@ -55,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -105,12 +106,12 @@ fun GroupDetailScreen(
     viewModel: GroupDetailViewModel = viewModel(factory = GroupDetailViewModel.factory(groupId)),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var postText by remember { mutableStateOf("") }
+    var postText by rememberSaveable(groupId) { mutableStateOf("") }
     var postImageUris by remember { mutableStateOf<List<String>>(emptyList()) }
     val pickPostImages = rememberMultipleImagePicker(5) { picked ->
         postImageUris = (postImageUris + picked.map { it.toString() }).distinct().take(5)
     }
-    var selectedTab by remember(groupId) { mutableStateOf("posts") }
+    var selectedTab by rememberSaveable(groupId) { mutableStateOf("posts") }
     var showJoinDialog by remember { mutableStateOf(false) }
     var joinMessage by remember { mutableStateOf("") }
     var postToDelete by remember { mutableStateOf<GroupPost?>(null) }
