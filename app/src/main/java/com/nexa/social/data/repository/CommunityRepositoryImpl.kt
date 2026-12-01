@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
 
 class CommunityRepositoryImpl(
@@ -44,13 +45,13 @@ class CommunityRepositoryImpl(
     }
 
     override fun observeCommunities(): Flow<List<Community>> =
-        combineFlows { allCommunities() }
+        combineFlows { allCommunities() }.onStart { refresh() }
 
     override fun observeJoinedCommunities(): Flow<List<Community>> =
-        combineFlows { allCommunities().filter { it.isJoinedLocally } }
+        combineFlows { allCommunities().filter { it.isJoinedLocally } }.onStart { refresh() }
 
     override fun observeCommunity(id: String): Flow<Community?> =
-        combineFlows { allCommunities().firstOrNull { it.id == id } }
+        combineFlows { allCommunities().firstOrNull { it.id == id } }.onStart { refresh() }
 
     private fun <T> combineFlows(transform: () -> T): Flow<T> =
         _serverWorlds.asStateFlow().map { transform() }
@@ -98,11 +99,11 @@ class CommunityRepositoryImpl(
         imageUris: List<String>
     ): CommunityPost {
         if (remoteWorlds != null) {
-            if (imageUris.isNotEmpty() || text.isBlank() || !remoteWorlds.createPost(communityId, text)) {
-                throw IllegalStateException("World post could not be saved to server")
-            }
+            if (imageUris.isNotEmpty() || text.isBlank()) throw IllegalStateException("Only text posts are currently supported")
+            val postId = remoteWorlds.createPost(communityId, text)
+                ?: throw IllegalStateException("World post could not be saved to server")
             refreshPosts(communityId)
-            return _posts.value.firstOrNull { it.communityId == communityId && it.text == text.trim() }
+            return _posts.value.firstOrNull { it.id == postId }
                 ?: throw IllegalStateException("World post was not returned by server")
         }
         throw IllegalStateException("World server is not configured")
