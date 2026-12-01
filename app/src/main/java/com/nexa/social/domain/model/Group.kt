@@ -187,3 +187,12 @@ data class GroupPostReport(
     val createdAt: Long,
     val status: String,
 )
+
+/** Audit entry written by server-side group moderation actions. */
+data class GroupModerationEntry(
+    val id: String,
+    val action: String,
+    val actorId: String,
+    val targetUserId: String?,
+    val createdAt: Long,
+)
