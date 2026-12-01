@@ -250,8 +250,10 @@ fun GroupDetailScreen(
                                 onTextChange = { postText = it },
                                 isSaving = state.isSaving,
                                 onPublish = {
-                                    viewModel.createPost(postText, null)
-                                    postText = ""
+                                    val submitted = postText
+                                    viewModel.createPost(submitted, null) {
+                                        if (postText == submitted) postText = ""
+                                    }
                                 },
                                 modifier = Modifier.padding(horizontal = NexaSpacing.lg),
                             )
