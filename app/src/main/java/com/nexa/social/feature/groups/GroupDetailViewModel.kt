@@ -102,8 +102,9 @@ class GroupDetailViewModel(
     fun createPost(content: String, imageUris: List<String>, onAccepted: () -> Unit = {}) {
         val normalized = content.trim()
         if ((normalized.isBlank() && imageUris.isEmpty()) || _state.value.isSaving) return
+        // Set the pending flag before dispatching: consecutive taps must not duplicate a post.
+        _state.update { it.copy(isSaving = true, error = null) }
         viewModelScope.launch {
-            _state.update { it.copy(isSaving = true, error = null) }
             val uploaded = mutableListOf<String>()
             for (uri in imageUris.take(5)) {
                 when (val result = repo.uploadGroupPostImage(groupId, uri)) {
