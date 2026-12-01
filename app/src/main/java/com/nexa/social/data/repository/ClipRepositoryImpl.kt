@@ -553,7 +553,11 @@ class ClipRepositoryImpl(
                 "delete_comment" -> store.deleteComment(action.clipId)
                 "delete_clip" -> {
                     val path = store.deleteClip(action.clipId)
-                    if (path != null) { mediaStorage?.deleteObject(MediaBucket.CLIPS, path); true } else false
+                    if (path != null) {
+                        mediaStorage?.deleteObject(MediaBucket.CLIPS, path.videoPath)
+                        path.coverPath?.let { mediaStorage?.deleteObject(MediaBucket.CLIP_COVERS, it) }
+                        true
+                    } else false
                 }
                 else -> true
             }
