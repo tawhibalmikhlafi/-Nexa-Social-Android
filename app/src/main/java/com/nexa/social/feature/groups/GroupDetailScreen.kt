@@ -86,7 +86,7 @@ import com.nexa.social.ui.components.NexaCover
 import com.nexa.social.ui.components.NexaPrimaryButton
 import com.nexa.social.ui.components.NexaSecondaryButton
 import com.nexa.social.ui.components.NexaTopBar
-import com.nexa.social.ui.components.rememberImagePicker
+import com.nexa.social.ui.components.rememberMultipleImagePicker
 import com.nexa.social.ui.components.SectionHeader
 import com.nexa.social.ui.theme.NexaRadius
 import com.nexa.social.ui.theme.NexaSpacing
@@ -104,8 +104,10 @@ fun GroupDetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var postText by remember { mutableStateOf("") }
-    var postImageUri by remember { mutableStateOf<String?>(null) }
-    val pickPostImage = rememberImagePicker { uri -> postImageUri = uri?.toString() }
+    var postImageUris by remember { mutableStateOf<List<String>>(emptyList()) }
+    val pickPostImages = rememberMultipleImagePicker(5) { picked ->
+        postImageUris = (postImageUris + picked.map { it.toString() }).distinct().take(5)
+    }
     var selectedTab by remember(groupId) { mutableStateOf("posts") }
     var showJoinDialog by remember { mutableStateOf(false) }
     var joinMessage by remember { mutableStateOf("") }
@@ -310,7 +312,7 @@ fun GroupDetailScreen(
                             }
                         }
                         "media" -> {
-                            val mediaPosts = state.posts.filter { !it.mediaUrl.isNullOrBlank() }
+                            val mediaPosts = state.posts.filter { it.mediaUrls.isNotEmpty() || !it.mediaUrl.isNullOrBlank() }
                             if (mediaPosts.isEmpty()) {
                                 item { EmptyPosts() }
                             } else {
@@ -346,16 +348,16 @@ fun GroupDetailScreen(
                                     GroupComposer(
                                         text = postText,
                                         onTextChange = { postText = it },
-                                        imageUri = postImageUri,
-                                        onPickImage = pickPostImage,
-                                        onRemoveImage = { postImageUri = null },
+                                        imageUris = postImageUris,
+                                        onPickImages = pickPostImages,
+                                        onRemoveImage = { image -> postImageUris = postImageUris - image },
                                         isSaving = state.isSaving,
                                         onPublish = {
                                             val submitted = postText
-                                            val image = postImageUri
-                                            viewModel.createPost(submitted, image) {
+                                            val images = postImageUris
+                                            viewModel.createPost(submitted, images) {
                                                 if (postText == submitted) postText = ""
-                                                if (postImageUri == image) postImageUri = null
+                                                if (postImageUris == images) postImageUris = emptyList()
                                             }
                                         },
                                         modifier = Modifier.padding(horizontal = NexaSpacing.lg)
@@ -851,9 +853,9 @@ private fun roleLabel(role: GroupRole): String = when (role) {
 private fun GroupComposer(
     text: String,
     onTextChange: (String) -> Unit,
-    imageUri: String?,
-    onPickImage: () -> Unit,
-    onRemoveImage: () -> Unit,
+    imageUris: List<String>,
+    onPickImages: () -> Unit,
+    onRemoveImage: (String) -> Unit,
     isSaving: Boolean,
     onPublish: () -> Unit,
     modifier: Modifier = Modifier,
@@ -869,23 +871,27 @@ private fun GroupComposer(
             shape = RoundedCornerShape(NexaRadius.chip),
             enabled = !isSaving
         )
-        if (imageUri != null) {
+        if (imageUris.isNotEmpty()) {
             Spacer(Modifier.height(NexaSpacing.sm))
-            Box {
-                AsyncImage(
-                    model = imageUri,
-                    contentDescription = "معاينة الصورة قبل النشر",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().height(180.dp)
-                        .clip(RoundedCornerShape(NexaRadius.chip))
-                )
-                IconButton(
-                    onClick = onRemoveImage,
-                    enabled = !isSaving,
-                    modifier = Modifier.align(Alignment.TopEnd)
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.90f), CircleShape)
-                ) {
-                    Icon(Icons.Filled.Close, contentDescription = "إزالة الصورة")
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(imageUris, key = { it }) { uri ->
+                    Box {
+                        AsyncImage(
+                            model = uri,
+                            contentDescription = "معاينة الصورة قبل النشر",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.width(150.dp).height(150.dp)
+                                .clip(RoundedCornerShape(NexaRadius.chip))
+                        )
+                        IconButton(
+                            onClick = { onRemoveImage(uri) },
+                            enabled = !isSaving,
+                            modifier = Modifier.align(Alignment.TopEnd)
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.90f), CircleShape)
+                        ) { Icon(Icons.Filled.Close, contentDescription = "إزالة الصورة") }
+                    }
                 }
             }
         }
@@ -895,18 +901,18 @@ private fun GroupComposer(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
         ) {
-            IconButton(onClick = onPickImage, enabled = !isSaving) {
+            IconButton(onClick = onPickImages, enabled = !isSaving && imageUris.size < 5) {
                 Icon(Icons.Filled.Image, contentDescription = "إضافة صورة",
                     tint = MaterialTheme.colorScheme.primary)
             }
             Text(
-                text = if (isSaving) "جارٍ تجهيز المنشور..." else "صورة أو نص أو كلاهما",
+                text = if (isSaving) "جارٍ تجهيز المنشور..." else "صور: ${imageUris.size}/5",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
             )
             androidx.compose.material3.Button(
-                enabled = (text.isNotBlank() || imageUri != null) && !isSaving,
+                enabled = (text.isNotBlank() || imageUris.isNotEmpty()) && !isSaving,
                 onClick = onPublish,
                 shape = RoundedCornerShape(NexaRadius.chip)
             ) {
@@ -1028,17 +1034,30 @@ private fun GroupPostCard(
             }
         }
 
-        if (!post.mediaUrl.isNullOrBlank()) {
+        val images = post.mediaUrls.ifEmpty { listOfNotNull(post.mediaUrl) }
+        if (images.size == 1) {
             AsyncImage(
-                model = post.mediaUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = NexaSpacing.lg)
-                    .height(230.dp)
-                    .clip(RoundedCornerShape(20.dp)),
+                model = images.first(),
+                contentDescription = "صورة المنشور",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.md)
+                    .height(250.dp).clip(RoundedCornerShape(20.dp))
             )
+        } else if (images.isNotEmpty()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = NexaSpacing.md),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(images, key = { it }) { uri ->
+                    AsyncImage(
+                        model = uri,
+                        contentDescription = "صورة من صور المنشور",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.width(235.dp).height(240.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(NexaSpacing.md))
