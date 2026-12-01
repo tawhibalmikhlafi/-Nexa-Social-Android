@@ -43,6 +43,7 @@ fun WorldManagementScreen(
     val members by viewModel.members.collectAsStateWithLifecycle()
     val myId by viewModel.myId.collectAsStateWithLifecycle()
     val requests by viewModel.requests.collectAsStateWithLifecycle()
+    val reports by viewModel.reports.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     var username by rememberSaveable { mutableStateOf("") }
@@ -50,6 +51,7 @@ fun WorldManagementScreen(
     var eventPlace by rememberSaveable { mutableStateOf("") }
     var eventDate by rememberSaveable { mutableStateOf("") }
     var banCandidate by remember { mutableStateOf<String?>(null) }
+    var deleteReportCandidate by remember { mutableStateOf<Pair<String,String>?>(null) }
     val owner = world?.createdByMe == true
     val moderator = members.any { it.userId == myId && it.role == CommunityRole.MODERATOR }
 
@@ -111,6 +113,33 @@ fun WorldManagementScreen(
             }
 
             item {
+                Text("البلاغات (${reports.size})", style = MaterialTheme.typography.titleMedium)
+            }
+            if (reports.isEmpty()) {
+                item {
+                    Text("لا توجد بلاغات معلقة", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            items(reports, key = { "report-${it.id}" }) { report ->
+                NexaCard {
+                    Text(report.reason, style = MaterialTheme.typography.bodyMedium)
+                    Text("بلاغ على منشور في العالم", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { viewModel.dismissReport(report.id) }, enabled = !busy) {
+                            Text("تجاهل")
+                        }
+                        report.postId?.let { postId ->
+                            TextButton(onClick = { deleteReportCandidate = report.id to postId },
+                                enabled = !busy) {
+                                Text("حذف المنشور", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
                 Text("الأعضاء (${members.size})", style = MaterialTheme.typography.titleMedium)
             }
             items(members, key = { "member-${it.userId}" }) { member ->
@@ -156,6 +185,23 @@ fun WorldManagementScreen(
                 }
             }
         }
+    }
+
+    deleteReportCandidate?.let { (reportId, postId) ->
+        AlertDialog(
+            onDismissRequest = { deleteReportCandidate = null },
+            title = { Text("حذف المنشور المُبلّغ عنه؟") },
+            text = { Text("سيتم حذف المنشور من العالم وإغلاق البلاغ") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteReportedPost(reportId,postId)
+                    deleteReportCandidate = null
+                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteReportCandidate = null }) { Text("إلغاء") }
+            }
+        )
     }
 
     banCandidate?.let { userId ->
