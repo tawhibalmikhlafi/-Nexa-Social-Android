@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -141,6 +142,20 @@ fun GroupCommentsScreen(
                             },
                             onDelete = { viewModel.delete(comment.id) },
                         )
+                    }
+                    if (state.hasMore) {
+                        item(key = "load_more_group_comments") {
+                            TextButton(
+                                onClick = viewModel::loadMore,
+                                enabled = !state.isLoadingMore,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                if (state.isLoadingMore) CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                ) else Text("عرض المزيد من التعليقات")
+                            }
+                        }
                     }
                 }
             }
