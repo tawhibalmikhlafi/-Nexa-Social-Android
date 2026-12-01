@@ -20,11 +20,18 @@ import com.nexa.social.domain.model.ThemeMode
 
 val LocalNexaThemeConfig = staticCompositionLocalOf { ThemeConfig() }
 
+// Choose the higher-contrast foreground for every user-selected accent.
+private fun contrastForeground(color: Color): Color {
+    val luminance = color.luminance()
+    return if ((luminance + 0.05f) / 0.05f >= 1.05f / (luminance + 0.05f))
+        Color.Black else Color.White
+}
+
 private fun darkScheme(accent: Color, secondary: Color, bg: BackgroundTokens) = darkColorScheme(
     primary = accent,
-    onPrimary = Color.White,
+    onPrimary = contrastForeground(accent),
     secondary = secondary,
-    onSecondary = Color(0xFF04121A),
+    onSecondary = contrastForeground(secondary),
     tertiary = NexaPalette.PurpleLight,
     onTertiary = Color(0xFF1A0B33),
     background = bg.base,
@@ -36,14 +43,14 @@ private fun darkScheme(accent: Color, secondary: Color, bg: BackgroundTokens) = 
     outline = NexaPalette.InkOutline,
     outlineVariant = Color(0xFF1E2540),
     error = Color(0xFFFF6B7A),
-    onError = Color.White
+    onError = contrastForeground(Color(0xFFFF6B7A))
 )
 
 private fun lightScheme(accent: Color, secondary: Color, bg: BackgroundTokens) = lightColorScheme(
     primary = accent,
-    onPrimary = Color.White,
+    onPrimary = contrastForeground(accent),
     secondary = secondary,
-    onSecondary = Color.White,
+    onSecondary = contrastForeground(secondary),
     tertiary = NexaPalette.Purple,
     onTertiary = Color.White,
     background = bg.base,
@@ -70,8 +77,8 @@ fun NexaTheme(
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     val bg = backgroundTokens(config.background, dark)
-    val accent = config.accentColor()
-    val secondary = config.secondaryColor()
+    val accent = config.accentColor().copy(alpha = 1f)
+    val secondary = config.secondaryColor().copy(alpha = 1f)
     val colorScheme = if (dark) darkScheme(accent, secondary, bg) else lightScheme(accent, secondary, bg)
 
     val view = LocalView.current
@@ -80,7 +87,9 @@ fun NexaTheme(
         SideEffect {
             val window = (context as? Activity)?.window ?: return@SideEffect
             WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars =
-                !dark && bg.base.luminance() > 0.5f
+                bg.base.luminance() > 0.179f
+            WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars =
+                bg.base.luminance() > 0.179f
         }
     }
 
