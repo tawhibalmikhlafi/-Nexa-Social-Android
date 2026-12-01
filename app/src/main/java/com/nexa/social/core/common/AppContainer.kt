@@ -453,6 +453,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
             userRepository,
             preferenceStorage.session,
             achievementRepository,
+            mediaStorage = mediaStorage,
             remoteWorlds = supabaseHttp?.let { http ->
                 SupabaseWorldDataSource(
                     http = http,
