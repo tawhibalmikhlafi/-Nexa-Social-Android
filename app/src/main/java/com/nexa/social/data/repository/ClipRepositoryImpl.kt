@@ -66,13 +66,16 @@ class ClipRepositoryImpl(
         if (session is SessionState.RemoteAccount && remote != null) {
             combine(remote.observeClips(), pendingActions, pendingUploads) { fresh, actions, uploads ->
                 applyPending(fresh, actions, uploads, session.userId)
-            }.onStart { emit(_clips.value) }
+            }.onStart { emit(applyPending(emptyList(), pendingActions.value, pendingUploads.value, session.userId)) }
                 .onEach { merged ->
                     _clips.value = merged
                     persist()
                 }
         } else {
-            _clips.asStateFlow()
+            val localId = (session as? SessionState.LocalAccount)?.userId
+            _clips.asStateFlow().map { stored ->
+                stored.filter { it.isLocal && it.author.id == localId }
+            }
         }
     }.map { list -> list.sortedByDescending { it.createdAt } }
 
