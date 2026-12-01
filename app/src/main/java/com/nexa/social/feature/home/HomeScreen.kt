@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -628,7 +627,7 @@ private fun CreatePostCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    androidx.compose.material.icons.automirrored.filled.Send,
+                    Icons.Filled.Edit,
                     contentDescription = stringResource(R.string.post_publish),
                     tint = Color.White,
                     modifier = Modifier.size(19.dp)
