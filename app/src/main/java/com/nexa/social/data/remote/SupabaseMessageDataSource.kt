@@ -229,7 +229,7 @@ class SupabaseMessageDataSource(
             senderId = senderId,
             text = text.trim(),
             timestamp = now,
-            isRead = true,
+            isRead = false,
             isMine = true,
             isLocal = false,
             attachmentPath = attachmentPath,
@@ -434,7 +434,8 @@ class SupabaseMessageDataSource(
             text = text,
             timestamp = createdAt,
             serverCreatedAt = row.string("created_at"),
-            isRead = readAt != null || isMine,
+            // Outgoing messages are read only after the recipient's read_at is set.
+            isRead = readAt != null,
             isMine = isMine,
             isLocal = false,
             attachmentPath = row.string("attachment_path"),
