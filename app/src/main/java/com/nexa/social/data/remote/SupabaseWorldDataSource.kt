@@ -8,6 +8,10 @@ import com.nexa.social.core.supabase.string
 import com.nexa.social.domain.model.Community
 import com.nexa.social.domain.model.CommunityCategory
 import com.nexa.social.domain.model.WorldPrivacy
+import com.nexa.social.domain.model.CommunityPost
+import com.nexa.social.domain.model.UserSummary
+import com.nexa.social.domain.model.AccountOrigin
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -96,6 +100,82 @@ class SupabaseWorldDataSource(
         val response = http.execute(http.authenticatedRequest("$endpoint?id=eq.$worldId", access)
             .header("Prefer", "return=representation").delete().build()).getOrNull()
         response?.successful == true && response.body != "[]"
+    }
+
+
+    suspend fun posts(worldId: String): List<CommunityPost>? = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext null
+        val userId = uid() ?: return@withContext null
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_posts?select=id,world_id,author_id,body,created_at&world_id=eq.$worldId&order=created_at.desc&limit=200",
+            access
+        ).get().build()).getOrNull() ?: return@withContext null
+        if (!response.successful) return@withContext null
+        val rows = runCatching { JsonParser.parseString(response.body).asJsonArray }.getOrNull()
+            ?: return@withContext null
+        val reactionResponse = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_post_reactions?select=post_id,user_id,reaction", access
+        ).get().build()).getOrNull()
+        val reactions = if (reactionResponse?.successful == true) runCatching {
+            JsonParser.parseString(reactionResponse.body).asJsonArray.map { it.asJsonObject }
+        }.getOrDefault(emptyList()) else emptyList()
+        rows.mapNotNull { element ->
+            runCatching {
+                val row = element.asJsonObject
+                val id = row.string("id") ?: error("Missing post id")
+                val authorId = row.string("author_id") ?: error("Missing author id")
+                val mine = reactions.firstOrNull { it.string("post_id") == id && it.string("user_id") == userId }
+                CommunityPost(
+                    id = id, communityId = worldId,
+                    author = UserSummary(authorId, authorId.take(8), authorId.take(8), null, AccountOrigin.REMOTE_ACCOUNT),
+                    text = row.string("body").orEmpty(), imageUri = null,
+                    createdAt = runCatching { Instant.parse(row.string("created_at")).toEpochMilli() }.getOrDefault(0L),
+                    likeCount = reactions.count { it.string("post_id") == id },
+                    commentCount = 0, likedByMe = mine != null,
+                    myReaction = mine?.string("reaction"), isLocal = false
+                )
+            }.getOrNull()
+        }
+    }
+
+    suspend fun createPost(worldId: String, text: String): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val userId = uid() ?: return@withContext false
+        val payload = JsonObject().apply {
+            addProperty("world_id", worldId)
+            addProperty("author_id", userId)
+            addProperty("body", text.trim())
+        }
+        http.execute(http.authenticatedRequest("${http.config.restUrl}/nexa_world_posts", access)
+            .post(http.jsonBody(payload)).build()).getOrNull()?.successful == true
+    }
+
+    suspend fun deletePost(postId: String): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_posts?id=eq.$postId", access
+        ).header("Prefer", "return=representation").delete().build()).getOrNull()
+        response?.successful == true && response.body != "[]"
+    }
+
+    suspend fun react(postId: String, reaction: String?): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val userId = uid() ?: return@withContext false
+        val url = "${http.config.restUrl}/nexa_world_post_reactions"
+        val response = if (reaction == null) {
+            http.execute(http.authenticatedRequest("$url?post_id=eq.$postId&user_id=eq.$userId", access)
+                .delete().build()).getOrNull()
+        } else {
+            val payload = JsonObject().apply {
+                addProperty("post_id", postId)
+                addProperty("user_id", userId)
+                addProperty("reaction", reaction)
+            }
+            http.execute(http.authenticatedRequest("$url?on_conflict=post_id,user_id", access)
+                .header("Prefer", "resolution=merge-duplicates")
+                .post(http.jsonBody(payload)).build()).getOrNull()
+        }
+        response?.successful == true
     }
 
     private fun mapWorld(row: JsonObject, userId: String): Community {
