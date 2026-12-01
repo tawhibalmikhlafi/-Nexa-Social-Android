@@ -39,7 +39,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nexa.social.R
 import com.nexa.social.core.common.TimeUtils
 import com.nexa.social.ui.components.CommunityPostCard
-import com.nexa.social.ui.components.LocalDataBanner
 import com.nexa.social.ui.components.NexaAvatar
 import com.nexa.social.ui.components.NexaCard
 import com.nexa.social.ui.components.NexaCover
@@ -65,6 +64,7 @@ fun CommunityDetailsScreen(
 ) {
     val community by viewModel.community.collectAsStateWithLifecycle()
     val posts by viewModel.posts.collectAsStateWithLifecycle()
+    val postError by viewModel.postError.collectAsStateWithLifecycle()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     val current = community
@@ -134,7 +134,6 @@ fun CommunityDetailsScreen(
                         )
                     }
                     Spacer(Modifier.height(NexaSpacing.sm))
-                    LocalDataBanner(text = stringResource(R.string.community_join_local_notice))
                 }
             }
 
@@ -168,10 +167,17 @@ fun CommunityDetailsScreen(
                     if (current.isJoinedLocally) {
                         item {
                             CommunityComposer(
-                                onPublish = { text, imageUri ->
-                                    viewModel.createPost(text, listOfNotNull(imageUri)) { }
+                                onPublish = { text, onSuccess ->
+                                    viewModel.createPost(text, emptyList(), onSuccess)
                                 }
                             )
+                            if (postError) {
+                                Text(
+                                    text = stringResource(R.string.world_post_save_failed),
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+                                )
+                            }
                         }
                     }
                     if (posts.isEmpty()) {
@@ -276,10 +282,8 @@ fun CommunityDetailsScreen(
 }
 
 @Composable
-private fun CommunityComposer(onPublish: (String, String?) -> Unit) {
+private fun CommunityComposer(onPublish: (String, () -> Unit) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
-    var imageUri by rememberSaveable { mutableStateOf<String?>(null) }
-    val pickImage = rememberImagePicker { uri -> imageUri = uri?.toString() }
 
     NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
         NexaAvatar(displayName = "N", avatarUri = null, size = 34.dp)
@@ -291,23 +295,13 @@ private fun CommunityComposer(onPublish: (String, String?) -> Unit) {
             singleLine = false,
             imeAction = androidx.compose.ui.text.input.ImeAction.Default
         )
-        if (imageUri != null) {
-            Spacer(Modifier.height(NexaSpacing.sm))
-            NexaCover(seed = imageUri!!.hashCode().toLong(), coverUri = imageUri, height = 140.dp)
-        }
         Spacer(Modifier.height(NexaSpacing.sm))
         Row(horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
-            NexaSecondaryButton(
-                text = stringResource(R.string.create_add_image),
-                onClick = pickImage,
-                modifier = Modifier.weight(1f)
-            )
             NexaPrimaryButton(
                 text = stringResource(R.string.create_publish),
-                enabled = text.isNotBlank() || imageUri != null,
+                enabled = text.isNotBlank(),
                 onClick = {
-                    onPublish(text, imageUri)
-                    text = ""
+                    onPublish(text) { text = "" }
                     imageUri = null
                 },
                 modifier = Modifier.weight(1f)
