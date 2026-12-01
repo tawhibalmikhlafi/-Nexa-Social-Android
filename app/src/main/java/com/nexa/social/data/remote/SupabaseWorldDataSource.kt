@@ -304,10 +304,11 @@ class SupabaseWorldDataSource(
             addProperty("world_id", worldId)
             addProperty("user_id", userId)
             addProperty("status", "PENDING")
+            add("reviewed_at", com.google.gson.JsonNull.INSTANCE)
         }
         val response = http.execute(http.authenticatedRequest(
             "${http.config.restUrl}/nexa_world_requests?on_conflict=world_id,user_id", access
-        ).header("Prefer", "resolution=ignore-duplicates").post(http.jsonBody(body)).build()).getOrNull()
+        ).header("Prefer", "resolution=merge-duplicates").post(http.jsonBody(body)).build()).getOrNull()
         response?.successful == true
     }
 
@@ -334,10 +335,11 @@ class SupabaseWorldDataSource(
             addProperty("world_id", worldId)
             addProperty("recipient_id", recipientId)
             addProperty("invited_by", userId)
+            addProperty("status", "PENDING")
         }
         http.execute(http.authenticatedRequest(
             "${http.config.restUrl}/nexa_world_invitations?on_conflict=world_id,recipient_id", access
-        ).header("Prefer", "resolution=ignore-duplicates").post(http.jsonBody(body)).build())
+        ).header("Prefer", "resolution=merge-duplicates").post(http.jsonBody(body)).build())
             .getOrNull()?.successful == true
     }
 
