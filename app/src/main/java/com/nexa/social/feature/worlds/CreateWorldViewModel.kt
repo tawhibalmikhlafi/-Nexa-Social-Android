@@ -39,18 +39,27 @@ class CreateWorldViewModel(
         category: CommunityCategory,
         privacy: WorldPrivacy,
         rules: List<String>,
-        onResult: (FailureReason?, String?) -> Unit
+        coverUri: String?,
+        onResult: (FailureReason?, String?, Boolean) -> Unit
     ) {
         viewModelScope.launch {
             if (communityId == null) {
                 when (val result = communityRepository.createCommunity(name, description, category, privacy, rules)) {
-                    is Resource.Success -> onResult(null, result.data.id)
-                    is Resource.Failure -> onResult(result.reason, null)
+                    is Resource.Success -> {
+                        val coverFailed = coverUri != null &&
+                            !communityRepository.updateWorldCover(result.data.id, coverUri)
+                        onResult(null, result.data.id, coverFailed)
+                    }
+                    is Resource.Failure -> onResult(result.reason, null, false)
                     Resource.Loading -> Unit
                 }
             } else {
                 val updated = communityRepository.updateCommunity(communityId, name, description, category, privacy, rules)
-                if (updated != null) onResult(null, updated.id) else onResult(FailureReason.GENERIC, null)
+                if (updated != null) {
+                    val coverFailed = coverUri != null &&
+                        !communityRepository.updateWorldCover(updated.id, coverUri)
+                    onResult(null, updated.id, coverFailed)
+                } else onResult(FailureReason.GENERIC, null, false)
             }
         }
     }
