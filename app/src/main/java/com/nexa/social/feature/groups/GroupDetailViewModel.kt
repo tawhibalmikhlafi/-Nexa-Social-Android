@@ -79,7 +79,7 @@ class GroupDetailViewModel(
 
     fun loadMore() {
         val current = _state.value
-        if (current.isLoadingMore || !current.hasMore || current.isLoading) return
+        if (current.isLoadingMore || !current.hasMore || current.isLoading || current.posts.none { !it.pendingSync }) return
         _state.update { it.copy(isLoadingMore = true) }
         viewModelScope.launch { loadPosts(reset = false) }
     }
@@ -276,14 +276,14 @@ class GroupDetailViewModel(
         val page = if (reset || current.posts.isEmpty()) {
             repo.getGroupPosts(groupId, 0, PAGE_SIZE)
         } else {
-            repo.getGroupPostsAfter(groupId, current.posts.last(), PAGE_SIZE)
+            repo.getGroupPostsAfter(groupId, current.posts.last { !it.pendingSync }, PAGE_SIZE)
         }
         when (val result = page) {
             is Resource.Success -> _state.update { state ->
                 val posts = if (reset) result.data else (state.posts + result.data).distinctBy { it.id }
                 state.copy(
                     posts = posts,
-                    hasMore = result.data.size == PAGE_SIZE,
+                    hasMore = result.data.count { !it.pendingSync } == PAGE_SIZE,
                     isLoadingMore = false,
                 )
             }
@@ -298,7 +298,7 @@ class GroupDetailViewModel(
         val limit = _state.value.posts.size.coerceAtLeast(PAGE_SIZE)
         when (val result = repo.getGroupPosts(groupId, 0, limit)) {
             is Resource.Success -> _state.update {
-                it.copy(posts = result.data, hasMore = result.data.size == limit)
+                it.copy(posts = result.data, hasMore = result.data.count { post -> !post.pendingSync } == limit)
             }
             is Resource.Failure -> _state.update { it.copy(error = "posts_failed") }
             Resource.Loading -> Unit
