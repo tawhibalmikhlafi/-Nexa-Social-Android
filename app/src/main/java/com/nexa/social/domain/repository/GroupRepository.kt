@@ -6,6 +6,7 @@ import com.nexa.social.domain.model.GroupDraft
 import com.nexa.social.domain.model.GroupComment
 import com.nexa.social.domain.model.GroupInvite
 import com.nexa.social.domain.model.GroupMember
+import com.nexa.social.domain.model.GroupModerationEvent
 import com.nexa.social.domain.model.GroupPost
 import com.nexa.social.domain.model.GroupPostReport
 import com.nexa.social.domain.model.GroupSearchResult
@@ -60,6 +61,8 @@ interface GroupRepository {
     suspend fun getJoinRequests(groupId: String): Resource<List<JoinRequest>>
     suspend fun approveJoinRequest(requestId: String, approve: Boolean): Resource<Unit>
 
+    suspend fun getModerationLog(groupId: String): Resource<List<GroupModerationEvent>> =
+        Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
     suspend fun getMembers(groupId: String): Resource<List<GroupMember>>
     suspend fun setMemberRole(groupId: String, userId: String, role: String): Resource<Unit>
     suspend fun removeMember(groupId: String, userId: String, ban: Boolean): Resource<Unit>
