@@ -226,7 +226,11 @@ class MessageRepositoryImpl(
     override suspend fun loadOlderMessages(conversationId: String): Int {
         val session = prefs.session.first() as? SessionState.RemoteAccount ?: return 0
         val store = remote ?: return 0
-        val loaded = olderMessagePages.value[conversationId].orEmpty() + store.cachedMessages(session.userId, conversationId)
+        val onDisk = withContext(Dispatchers.IO) {
+            local.readRemoteMessages(session.userId, conversationId)
+        }
+        val loaded = olderMessagePages.value[conversationId].orEmpty() +
+            store.cachedMessages(session.userId, conversationId) + onDisk
         val oldest = oldestSyncedMessage(loaded) ?: return 0
         val page = store.loadMessagesBefore(session.userId, conversationId, oldest) ?: return -1
         olderMessagePages.update { current ->
@@ -376,6 +380,10 @@ class MessageRepositoryImpl(
             val deleted = runCatching {
                 remoteStore.deleteConversationForMe(conversationId, uid)
             }.getOrDefault(false)
+            if (deleted) {
+                withContext(Dispatchers.IO) { local.clearCachedRemoteConversation(uid, conversationId) }
+                remoteStore.refresh()
+            }
             return if (deleted) Resource.Success(Unit) else Resource.Failure(FailureReason.NETWORK)
         }
         val existed = _conversations.value.any { it.id == conversationId }
@@ -390,7 +398,12 @@ class MessageRepositoryImpl(
         val remoteStore = remote
         if (session is SessionState.RemoteAccount && remoteStore != null) {
             val ok = runCatching { remoteStore.deleteOwnConversationMessages(conversationId) }.getOrDefault(false)
-            if (ok) remoteStore.refresh()
+            if (ok) {
+                withContext(Dispatchers.IO) {
+                    local.clearCachedRemoteConversation(session.userId, conversationId)
+                }
+                remoteStore.refresh()
+            }
             return if (ok) Resource.Success(Unit) else Resource.Failure(FailureReason.NETWORK)
         }
         val conversation = _conversations.value.firstOrNull { it.id == conversationId }
@@ -451,6 +464,9 @@ class MessageRepositoryImpl(
             val uid = (session as SessionState.RemoteAccount).userId
             if (cancelQueuedMessage(uid, messageId)) return Resource.Success(Unit)
             hiddenMessageIds.update { it + messageId }
+            withContext(Dispatchers.IO) {
+                local.removeCachedRemoteMessage(uid, conversationId, messageId)
+            }
             val deleted = runCatching { remoteStore.deleteForMe(messageId, uid) }
                 .getOrDefault(false)
             if (!deleted) {
@@ -474,8 +490,12 @@ class MessageRepositoryImpl(
         val session = prefs.session.first()
         val remoteStore = remote
         if (isRemote(session) && remoteStore != null) {
-            if (cancelQueuedMessage((session as SessionState.RemoteAccount).userId, messageId)) return Resource.Success(Unit)
+            val uid = (session as SessionState.RemoteAccount).userId
+            if (cancelQueuedMessage(uid, messageId)) return Resource.Success(Unit)
             hiddenMessageIds.update { it + messageId }
+            withContext(Dispatchers.IO) {
+                local.removeCachedRemoteMessage(uid, conversationId, messageId)
+            }
             val deleted = runCatching { remoteStore.deleteForEveryone(messageId) }
                 .getOrDefault(false)
             if (!deleted) {
