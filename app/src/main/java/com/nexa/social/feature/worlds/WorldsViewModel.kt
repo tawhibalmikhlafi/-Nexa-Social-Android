@@ -21,7 +21,8 @@ data class WorldsUiState(
     val popular: List<Community> = emptyList(),
     val newWorlds: List<Community> = emptyList(),
     val suggested: List<Community> = emptyList(),
-    val isEmpty: Boolean = false
+    val isEmpty: Boolean = false,
+    val totalCount: Int = 0
 )
 
 class WorldsViewModel(
@@ -31,32 +32,44 @@ class WorldsViewModel(
     private val _category = MutableStateFlow<CommunityCategory?>(null)
     val category: StateFlow<CommunityCategory?> = _category.asStateFlow()
 
+    private val _joinedOnly = MutableStateFlow(false)
+    val joinedOnly: StateFlow<Boolean> = _joinedOnly.asStateFlow()
+
     private val _search = MutableStateFlow("")
     val search: StateFlow<String> = _search.asStateFlow()
 
     val uiState: StateFlow<WorldsUiState> =
-        combine(communityRepository.observeCommunities(), _category, _search) { communities, category, search ->
+        combine(communityRepository.observeCommunities(), _category, _search, _joinedOnly) { communities, category, search, joinedOnly ->
+            val query = search.trim()
             val filtered = communities.filter { community ->
                 val matchesCategory = category == null || community.category == category
-                val matchesSearch = search.isBlank() ||
-                    community.name.contains(search, ignoreCase = true) ||
-                    community.description.contains(search, ignoreCase = true)
-                matchesCategory && matchesSearch
+                val matchesJoined = !joinedOnly || community.isJoinedLocally
+                val isDiscoverable = community.privacy == com.nexa.social.domain.model.WorldPrivacy.PUBLIC_LISTED || community.createdByMe || community.isJoinedLocally
+                val matchesSearch = query.isBlank() ||
+                    community.name.contains(query, ignoreCase = true) ||
+                    community.description.contains(query, ignoreCase = true) ||
+                    community.rules.any { it.contains(query, ignoreCase = true) }
+                matchesCategory && matchesJoined && matchesSearch && isDiscoverable
             }
             val popular = filtered.sortedByDescending { it.sampleMemberCount }.take(4)
             val popularIds = popular.map { it.id }.toSet()
-            val newWorlds = filtered.filter { it.isNew && it.id !in popularIds }.take(4)
+            val newWorlds = filtered.filter { it.isNew && it.id !in popularIds }.sortedByDescending { it.createdAt }.take(4)
             val shownIds = popularIds + newWorlds.map { it.id }
             WorldsUiState(
                 popular = popular,
                 newWorlds = newWorlds,
-                suggested = filtered.filterNot { it.id in shownIds }.take(4),
-                isEmpty = filtered.isEmpty()
+                suggested = filtered.filterNot { it.id in shownIds }.sortedBy { it.name.lowercase() },
+                isEmpty = filtered.isEmpty(),
+                totalCount = filtered.size
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WorldsUiState())
 
     fun setCategory(value: CommunityCategory?) {
         _category.value = value
+    }
+
+    fun setJoinedOnly(value: Boolean) {
+        _joinedOnly.value = value
     }
 
     fun setSearch(value: String) {
