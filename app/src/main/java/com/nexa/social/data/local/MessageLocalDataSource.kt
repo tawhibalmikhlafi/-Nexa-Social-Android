@@ -70,6 +70,26 @@ class MessageLocalDataSource(private val store: JsonFileStore) {
             (previous + StoredRemoteMessagePage(userId, conversationId, messages.takeLast(50))).takeLast(30)
         )
     }
+
+    fun removeCachedRemoteMessage(userId: String, conversationId: String, messageId: String) {
+        val cache = store.readList<StoredRemoteMessagePage>(REMOTE_MESSAGE_CACHE_FILE)
+        store.writeList(
+            REMOTE_MESSAGE_CACHE_FILE,
+            cache.map { entry ->
+                if (entry.userId == userId && entry.conversationId == conversationId) {
+                    entry.copy(messages = entry.messages.filterNot { it.id == messageId })
+                } else entry
+            }
+        )
+    }
+
+    fun clearCachedRemoteConversation(userId: String, conversationId: String) {
+        val cache = store.readList<StoredRemoteMessagePage>(REMOTE_MESSAGE_CACHE_FILE)
+        store.writeList(
+            REMOTE_MESSAGE_CACHE_FILE,
+            cache.filterNot { it.userId == userId && it.conversationId == conversationId }
+        )
+    }
 }
 
 
