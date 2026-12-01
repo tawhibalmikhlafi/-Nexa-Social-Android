@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.FloatingActionButton
@@ -35,6 +36,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +67,8 @@ fun GroupsScreen(
     viewModel: GroupsViewModel = viewModel(factory = GroupsViewModel.Factory),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var selectedSection by remember { mutableStateOf("mine") }
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
     Scaffold(
         topBar = {
             NexaTopBar(
@@ -97,93 +103,115 @@ fun GroupsScreen(
                     .fillMaxWidth()
                     .padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.md),
             )
-            if (state.isLoading && state.searchQuery.isBlank()) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = NexaSpacing.lg)
-                        .clip(RoundedCornerShape(NexaRadius.pill))
-                )
+            if (state.searchQuery.isBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.md),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    listOf(
+                        "mine" to "مجموعاتي",
+                        "discover" to "اكتشف",
+                        "invites" to "الدعوات",
+                        "admin" to "أديرها"
+                    ).forEach { (key, title) ->
+                        FilterChip(
+                            selected = selectedSection == key,
+                            onClick = {
+                                selectedSection = key
+                                if (key == "discover" && state.discoverGroups.isEmpty()) viewModel.discover(selectedCategory)
+                            },
+                            label = {
+                                Text(if (key == "invites" && state.invites.isNotEmpty()) "$title (${state.invites.size})" else title,
+                                    maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                            }
+                        )
+                    }
+                }
+                if (selectedSection == "discover") {
+                    androidx.compose.foundation.lazy.LazyRow(
+                        contentPadding = PaddingValues(horizontal = NexaSpacing.lg),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(listOf("الكل", "تقنية", "تعليم", "ألعاب", "تصميم", "رياضة")) { label ->
+                            val value = label.takeUnless { it == "الكل" }
+                            FilterChip(
+                                selected = selectedCategory == value,
+                                onClick = {
+                                    selectedCategory = value
+                                    viewModel.discover(value)
+                                },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                }
             }
-            if (state.isSearching) {
+            if (state.isLoading || state.isSearching || (selectedSection == "discover" && state.isDiscovering)) {
                 LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth()
                         .padding(horizontal = NexaSpacing.lg)
                         .clip(RoundedCornerShape(NexaRadius.pill))
                 )
             }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(vertical = NexaSpacing.sm),
+                contentPadding = PaddingValues(vertical = NexaSpacing.sm, bottom = 96.dp)
             ) {
-                if (state.searchQuery.isBlank()) {
-                    if (state.error != null) {
-                        item {
-                            Text(
-                                text = stringResource(R.string.groups_error),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(
-                                    horizontal = NexaSpacing.md,
-                                    vertical = NexaSpacing.sm,
-                                ),
-                            )
+                val searching = state.searchQuery.isNotBlank()
+                when {
+                    searching -> {
+                        item { SectionTitle(stringResource(R.string.groups_search_results, state.searchResults.size)) }
+                        if (state.searchResults.isEmpty() && !state.isSearching) {
+                            item { EmptyState(stringResource(R.string.groups_search_empty)) }
+                        } else {
+                            items(state.searchResults, key = { it.id }) { result ->
+                                SearchResultRow(result, onClick = { onOpenGroup(result.id) })
+                            }
                         }
                     }
-                    if (state.invites.isNotEmpty()) {
-                        item {
-                            SectionTitle(
-                                stringResource(
-                                    R.string.groups_invites_title,
-                                    state.invites.size,
-                                )
-                            )
+                    selectedSection == "discover" -> {
+                        item { SectionTitle("مجموعات مقترحة لك") }
+                        if (state.discoverGroups.isEmpty() && !state.isDiscovering) {
+                            item { EmptyState("لا توجد مجموعات عامة لهذه الفئة حالياً") }
+                        } else {
+                            items(state.discoverGroups, key = { it.id }) { result ->
+                                SearchResultRow(result, onClick = { onOpenGroup(result.id) })
+                            }
                         }
-                        items(state.invites, key = { "invite_${it.id}" }) { invite ->
+                    }
+                    selectedSection == "invites" -> {
+                        item { SectionTitle(stringResource(R.string.groups_invites_title, state.invites.size)) }
+                        if (state.invites.isEmpty()) item { EmptyState("لا توجد دعوات معلّقة") }
+                        items(state.invites, key = { it.id }) { invite ->
                             InviteRow(
                                 invite = invite,
                                 onAccept = { viewModel.respondToInvite(invite.id, true) },
-                                onDecline = { viewModel.respondToInvite(invite.id, false) },
+                                onDecline = { viewModel.respondToInvite(invite.id, false) }
                             )
                         }
-                        item {
-                            HorizontalDivider(Modifier.padding(vertical = NexaSpacing.sm))
-                        }
                     }
-                    item {
-                        SectionTitle(
-                            stringResource(R.string.groups_mine_title, state.myGroups.size)
-                        )
-                    }
-                    if (state.myGroups.isEmpty()) {
-                        item {
-                            EmptyState(stringResource(R.string.groups_empty))
+                    else -> {
+                        val filtered = if (selectedSection == "admin")
+                            state.myGroups.filter { it.canManage }
+                        else state.myGroups
+                        if (state.error != null) {
+                            item {
+                                Text(stringResource(R.string.groups_error),
+                                    modifier = Modifier.padding(horizontal = NexaSpacing.lg),
+                                    color = MaterialTheme.colorScheme.error)
+                            }
                         }
-                    } else {
-                        items(state.myGroups, key = { it.id }) { group ->
+                        item {
+                            SectionTitle(if (selectedSection == "admin")
+                                "المجموعات التي تديرها (${filtered.size})"
+                            else stringResource(R.string.groups_mine_title, filtered.size))
+                        }
+                        if (filtered.isEmpty()) {
+                            item { EmptyState(if (selectedSection == "admin")
+                                "لا توجد مجموعات تديرها" else stringResource(R.string.groups_empty)) }
+                        }
+                        items(filtered, key = { it.id }) { group ->
                             GroupRow(group = group, onClick = { onOpenGroup(group.id) })
-                        }
-                    }
-                } else {
-                    item {
-                        SectionTitle(
-                            stringResource(
-                                R.string.groups_search_results,
-                                state.searchResults.size,
-                            )
-                        )
-                    }
-                    if (state.searchResults.isEmpty() && !state.isSearching) {
-                        item {
-                            EmptyState(stringResource(R.string.groups_search_empty))
-                        }
-                    } else {
-                        items(state.searchResults, key = { it.id }) { result ->
-                            SearchResultRow(
-                                result = result,
-                                onClick = { onOpenGroup(result.id) },
-                            )
                         }
                     }
                 }
