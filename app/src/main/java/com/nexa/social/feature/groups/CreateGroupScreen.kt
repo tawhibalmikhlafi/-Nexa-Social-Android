@@ -209,7 +209,8 @@ fun CreateGroupScreen(
                 } else {
                     Text(stringResource(R.string.groups_create_action))
                 }
-            }                TextButton(onClick = { step = 0 }, enabled = !state.isSaving) {
+            }
+                TextButton(onClick = { step = 0 }, enabled = !state.isSaving) {
                     Text("العودة إلى معلومات المجموعة")
                 }
             }
