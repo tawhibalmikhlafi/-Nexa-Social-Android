@@ -39,6 +39,12 @@ class WorldsViewModel(
         }
     }
 
+    init {
+        viewModelScope.launch {
+            communityRepository.worldChanges().collect { communityRepository.refresh() }
+        }
+    }
+
     private val _category = MutableStateFlow<CommunityCategory?>(null)
     val category: StateFlow<CommunityCategory?> = _category.asStateFlow()
 
