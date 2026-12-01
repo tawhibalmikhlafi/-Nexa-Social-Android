@@ -287,25 +287,20 @@ class SupabaseMessageDataSource(
         return response?.successful == true
     }
 
-    suspend fun deleteConversationForMe(conversationId: String, uid: String): Boolean {
-        val rows = fetchRows(
-            "messages?select=id&conversation_id=eq.${encode(conversationId)}&order=created_at.asc&limit=1000"
-        ) ?: return false
+    suspend fun deleteConversationForMe(conversationId: String, uid: String): Boolean =
+        runConversationActionRpc("nexa_delete_conversation_for_me", conversationId)
+
+    /** Deletes only the signed-in user's messages for both participants. */
+    suspend fun deleteOwnConversationMessages(conversationId: String): Boolean =
+        runConversationActionRpc("nexa_delete_own_conversation_messages", conversationId)
+
+    private suspend fun runConversationActionRpc(functionName: String, conversationId: String): Boolean {
         val token = accessToken() ?: return false
-        for (row in rows) {
-            val messageId = row.string("id") ?: continue
-            val payload = JsonObject().apply {
-                addProperty("message_id", messageId)
-                addProperty("user_id", uid)
-            }
-            val response = execute(
-                http.authenticatedRequest("$restUrl/message_deletions?on_conflict=message_id,user_id", token)
-                    .header("Prefer", "resolution=ignore-duplicates,return=minimal")
-                    .post(http.jsonBody(payload)).build()
-            )
-            if (response?.successful != true) return false
-        }
-        return true
+        val body = JsonObject().apply { addProperty("p_conversation_id", conversationId) }
+        return execute(
+            http.authenticatedRequest("$restUrl/rpc/$functionName", token)
+                .post(http.jsonBody(body)).build()
+        )?.successful == true
     }
 
     suspend fun deleteForMe(messageId: String, uid: String): Boolean {
