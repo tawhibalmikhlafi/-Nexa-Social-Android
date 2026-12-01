@@ -20,10 +20,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Videocam
@@ -37,6 +39,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +85,14 @@ fun ClipsScreen(
     val context = LocalContext.current
     var showAdd by remember { mutableStateOf(false) }
     val addedMessage = stringResource(R.string.clip_added)
+    val gridState = rememberLazyGridState()
+    val nearFeedEnd by remember { derivedStateOf {
+        val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+        clips.isNotEmpty() && last >= clips.lastIndex - 5
+    } }
+    LaunchedEffect(nearFeedEnd, clips.size) {
+        if (nearFeedEnd) viewModel.loadMore()
+    }
 
     var pendingVideo by remember { mutableStateOf<String?>(null) }
     var caption by remember { mutableStateOf("") }
@@ -129,6 +141,7 @@ fun ClipsScreen(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
+                state = gridState,
                 modifier = Modifier.fillMaxSize().padding(horizontal = NexaSpacing.md),
                 verticalArrangement = Arrangement.spacedBy(NexaSpacing.md),
                 horizontalArrangement = Arrangement.spacedBy(NexaSpacing.md)
@@ -190,7 +203,7 @@ fun ClipsScreen(
                                     )
                                     Text(" " + clip.likeCount, color = Color.White, style = MaterialTheme.typography.labelSmall)
                                     Spacer(Modifier.width(12.dp))
-                                    Icon(Icons.Filled.BookmarkBorder, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Filled.Visibility, contentDescription = "مشاهدات", tint = Color.White, modifier = Modifier.size(15.dp))
                                     Text(" " + clip.viewCount, color = Color.White, style = MaterialTheme.typography.labelSmall)
                                 }
                                 clip.uploadState?.let { state ->
