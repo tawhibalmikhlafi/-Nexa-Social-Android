@@ -41,7 +41,7 @@ class SupabaseWorldDataSource(
         val userId = uid() ?: return@withContext null
         val searchFilter = search?.trim()?.take(80)?.takeIf { it.length >= 2 }?.let { input ->
             // Keep PostgREST filter metacharacters out of user input.
-            val safe = input.replace(Regex("[*%,().\\\\]"), " ")
+            val safe = input.filter { it.isLetterOrDigit() || it.isWhitespace() || it == '-' }
                 .trim().takeIf { it.isNotBlank() }
             safe?.let {
                 val q = java.net.URLEncoder.encode(it, "UTF-8")
