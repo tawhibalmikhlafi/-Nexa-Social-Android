@@ -36,11 +36,20 @@ class SupabaseWorldDataSource(
 
     suspend fun currentUserId(): String? = uid()
 
-    suspend fun list(offset: Int = 0, limit: Int = 40): List<Community>? = withContext(Dispatchers.IO) {
+    suspend fun list(offset: Int = 0, limit: Int = 40, search: String? = null): List<Community>? = withContext(Dispatchers.IO) {
         val access = token() ?: return@withContext null
         val userId = uid() ?: return@withContext null
+        val searchFilter = search?.trim()?.take(80)?.takeIf { it.length >= 2 }?.let { input ->
+            // Keep PostgREST filter metacharacters out of user input.
+            val safe = input.replace(Regex("[*%,().\\\\]"), " ")
+                .trim().takeIf { it.isNotBlank() }
+            safe?.let {
+                val q = java.net.URLEncoder.encode(it, "UTF-8")
+                "&or=(name.ilike.*$q*,description.ilike.*$q*)"
+            }
+        }.orEmpty()
         val response = http.execute(http.authenticatedRequest(
-            "$endpoint?select=id,owner_id,name,description,category,privacy,rules,cover_url,created_at&order=created_at.desc&limit=${limit.coerceIn(1,100)}&offset=${offset.coerceAtLeast(0)}",
+            "$endpoint?select=id,owner_id,name,description,category,privacy,rules,cover_url,created_at&order=created_at.desc&limit=${limit.coerceIn(1,100)}&offset=${offset.coerceAtLeast(0)}$searchFilter",
             access
         ).get().build()).getOrNull() ?: return@withContext null
         if (!response.successful) return@withContext null
