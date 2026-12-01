@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nexa.social.core.common.Resource
 import com.nexa.social.core.ui.nexaApplication
+import com.nexa.social.domain.model.GroupDraft
 import com.nexa.social.domain.model.GroupComment
 import com.nexa.social.domain.repository.GroupRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,11 @@ data class GroupCommentsUiState(
     val isLoading: Boolean = true,
     val comments: List<GroupComment> = emptyList(),
     val isSaving: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val hasMore: Boolean = true,
+    val draftContent: String = "",
+    val draftReplyId: String? = null,
+    val draftReplyName: String? = null,
     val canManage: Boolean = false,
     val error: String? = null,
 )
@@ -32,9 +38,35 @@ class GroupCommentsViewModel(
     private val _state = MutableStateFlow(GroupCommentsUiState())
     val state: StateFlow<GroupCommentsUiState> = _state.asStateFlow()
 
+    private var draftTouched = false
+    private var lastDraftWrite: kotlinx.coroutines.Job? = null
+    private val pageSize = 40
+
     init {
+        viewModelScope.launch {
+            val saved = repo.getGroupDraft("comment", postId)
+            if (!draftTouched) {
+                _state.update {
+                    it.copy(draftContent = saved?.content.orEmpty(),
+                        draftReplyId = saved?.replyToId, draftReplyName = saved?.replyToName)
+                }
+            }
+        }
         load()
         loadPermissions()
+    }
+
+    fun updateDraft(content: String, replyId: String?, replyName: String?) {
+        draftTouched = true
+        _state.update {
+            it.copy(draftContent = content, draftReplyId = replyId, draftReplyName = replyName)
+        }
+        val prior = lastDraftWrite
+        lastDraftWrite = viewModelScope.launch {
+            prior?.join()
+            repo.saveGroupDraft("comment", postId, GroupDraft(content = content,
+                replyToId = replyId, replyToName = replyName))
+        }
     }
 
     private fun loadPermissions() = viewModelScope.launch {
@@ -46,14 +78,31 @@ class GroupCommentsViewModel(
         }
     }
 
-    fun load() = viewModelScope.launch {
-        _state.update { it.copy(isLoading = true, error = null) }
-        when (val result = repo.getPostComments(postId)) {
-            is Resource.Success -> _state.update {
-                it.copy(comments = result.data, isLoading = false)
+    fun load() = viewModelScope.launch { fetchComments(reset = true) }
+
+    fun loadMore() {
+        if (_state.value.isLoading || _state.value.isLoadingMore || !_state.value.hasMore) return
+        _state.update { it.copy(isLoadingMore = true) }
+        viewModelScope.launch { fetchComments(reset = false) }
+    }
+
+    private suspend fun fetchComments(reset: Boolean) {
+        if (reset) _state.update { it.copy(isLoading = true, error = null) }
+        val cursor = if (reset) null else _state.value.comments.lastOrNull { !it.pendingSync }
+        when (val result = repo.getPostCommentsPage(postId, cursor, pageSize)) {
+            is Resource.Success -> _state.update { previous ->
+                val comments = if (reset) result.data else (previous.comments + result.data).distinctBy { it.id }
+                previous.copy(
+                    comments = comments,
+                    hasMore = result.data.count { !it.pendingSync } == pageSize,
+                    isLoading = false,
+                    isLoadingMore = false,
+                    error = null,
+                )
             }
             is Resource.Failure -> _state.update {
-                it.copy(isLoading = false, error = "load_failed")
+                it.copy(isLoading = false, isLoadingMore = false,
+                    error = if (reset) "load_failed" else "load_more_failed")
             }
             Resource.Loading -> Unit
         }
