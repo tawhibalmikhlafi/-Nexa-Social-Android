@@ -33,7 +33,7 @@ class CreateWorldViewModel(
         if (communityId != null) {
             viewModelScope.launch {
                 try {
-                    communityRepository.fetchWorld(communityId)
+                    runCatching { communityRepository.fetchWorld(communityId) }
                 } finally {
                     _isLoading.value = false
                 }
