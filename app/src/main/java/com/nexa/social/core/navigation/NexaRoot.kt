@@ -3,6 +3,7 @@ package com.nexa.social.core.navigation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -155,7 +156,7 @@ fun NexaRoot() {
                             .fillMaxWidth()
                             .background(
                                 MaterialTheme.colorScheme.surface,
-                                RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+                                RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
                             )
                             .border(
                                 width = 1.dp,
@@ -187,7 +188,7 @@ fun NexaRoot() {
                                                 Icon(
                                                     imageVector = item.icon,
                                                     contentDescription = stringResource(item.labelRes),
-                                                    modifier = Modifier.size(24.dp)
+                                                    modifier = Modifier.size(26.dp)
                                                 )
                                             }
                                         } else {
@@ -198,11 +199,11 @@ fun NexaRoot() {
                                             )
                                         }
                                     },
-                                    label = { Text(stringResource(item.labelRes), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                                    alwaysShowLabel = false,
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        selectedIconColor = Color.White,
                                         selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        indicatorColor = MaterialTheme.colorScheme.primary,
                                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
