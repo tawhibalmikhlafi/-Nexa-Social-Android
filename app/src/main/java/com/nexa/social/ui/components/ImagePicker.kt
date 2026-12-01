@@ -22,3 +22,19 @@ fun rememberImagePicker(onPicked: (Uri?) -> Unit): () -> Unit {
         )
     }
 }
+
+/** Opens the Android photo picker for up to five images without storage permissions. */
+@Composable
+fun rememberMultipleImagePicker(
+    maxImages: Int = 5,
+    onPicked: (List<Uri>) -> Unit
+): () -> Unit {
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxImages)
+    ) { uris -> onPicked(uris) }
+    return {
+        launcher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+}
