@@ -159,7 +159,7 @@ fun CreatePostScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(MaterialTheme.shapes.large)
                     .background(NexaSurface)
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -196,7 +196,7 @@ fun CreatePostScreen(
                         containerColor = NexaPurple,
                         disabledContainerColor = colorScheme.surfaceVariant
                     ),
-                    shape = RoundedCornerShape(28.dp),
+                    shape = MaterialTheme.shapes.extraLarge,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     Icon(
@@ -217,7 +217,7 @@ fun CreatePostScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(MaterialTheme.shapes.large)
                     .background(NexaSurface)
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -291,7 +291,7 @@ fun CreatePostScreen(
                                 NexaSurfaceVariant
                             )
                         ),
-                        RoundedCornerShape(22.dp)
+                        MaterialTheme.shapes.large
                     )
                     .padding(16.dp)
             ) {
@@ -366,7 +366,7 @@ fun CreatePostScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { pickImage() },
-                shape = RoundedCornerShape(20.dp),
+                shape = MaterialTheme.shapes.large,
                 color = NexaSurface
             ) {
                 Row(
@@ -410,7 +410,7 @@ fun CreatePostScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(MaterialTheme.shapes.medium)
                         .background(NexaSurface)
                         .padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -487,7 +487,7 @@ fun CreatePostScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { showAdvancedSheet = true },
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.medium,
                 color = NexaSurface
             ) {
                 Row(
@@ -528,7 +528,7 @@ fun CreatePostScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(NexaSurface, RoundedCornerShape(16.dp))
+                    .background(NexaSurface, MaterialTheme.shapes.medium)
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
