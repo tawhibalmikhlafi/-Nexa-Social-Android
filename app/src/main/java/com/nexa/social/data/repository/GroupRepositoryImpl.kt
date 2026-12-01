@@ -965,6 +965,20 @@ class GroupRepositoryImpl(
                         editedAt = parseMillisOrNull(row.string("edited_at")),
                         isAuthor = uid != null && uid == authorId,
                     )
+                } + commentOutbox.value.filter { it.userId == uid && it.postId == postId }.map { queued ->
+                    GroupComment(
+                        id = queued.id,
+                        postId = queued.postId,
+                        authorId = queued.userId,
+                        authorName = "أنت",
+                        authorAvatarUrl = null,
+                        content = queued.content,
+                        parentId = queued.parentId,
+                        createdAt = queued.createdAt,
+                        editedAt = null,
+                        isAuthor = true,
+                        pendingSync = true
+                    )
                 })
                 is Resource.Failure -> Resource.Failure(result.reason)
                 Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
@@ -1029,6 +1043,10 @@ class GroupRepositoryImpl(
 
     override suspend fun deleteComment(commentId: String): Resource<Unit> = withContext(Dispatchers.IO) {
         val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+        if (commentOutbox.value.any { it.id == commentId && it.userId == uid }) {
+            removeGroupComment(commentId)
+            return@withContext Resource.Success(Unit)
+        }
         val token = accessToken.token()
         if (token != null) {
             when (val result = sendGroupDelete("comment", commentId, token)) {
@@ -1066,7 +1084,7 @@ class GroupRepositoryImpl(
                     id = row.string("id").orEmpty(),
                     groupId = group.string("id").orEmpty(),
                     groupName = group.string("name").orEmpty(),
-                    groupAvatarUrl = group.string("avatar_url"),
+                    groupAvatarUrl = resolveGroupMedia(group.string("avatar_url")),
                     inviterId = inviter?.string("id").orEmpty(),
                     inviterName = inviter?.string("display_name")
                         ?: inviter?.string("username")
