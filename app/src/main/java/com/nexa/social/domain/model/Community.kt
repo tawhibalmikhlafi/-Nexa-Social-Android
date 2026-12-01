@@ -63,7 +63,7 @@ enum class CommunityCategory {
     OTHER
 }
 
-/** Visibility of a world. Private worlds are local-only until a server enforces membership. */
+/** Server-enforced discoverability: listed, link-only, and member-approved private worlds. */
 enum class WorldPrivacy {
     PUBLIC_LISTED,
     PUBLIC_UNLISTED,
