@@ -71,6 +71,9 @@ interface GroupRepository {
     ): Resource<List<GroupPost>>
 
     suspend fun createPost(groupId: String, content: String, mediaUrl: String?): Resource<String>
+    suspend fun createPostWithMedia(groupId: String, content: String, mediaRefs: List<String>): Resource<String> =
+        createPost(groupId, content, mediaRefs.firstOrNull())
+    suspend fun deleteUploadedGroupMedia(references: List<String>) {}
     suspend fun deletePost(postId: String): Resource<Unit>
     suspend fun editPost(postId: String, content: String): Resource<Unit> =
         Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
