@@ -74,7 +74,7 @@ class CommunityRepositoryImpl(
             _members.value = emptyMap()
         }
         if (userId == null) return
-        remoteWorlds.list()?.let { _serverWorlds.value = it }
+        remoteWorlds?.list()?.let { _serverWorlds.value = it }
     }
 
     override suspend fun refreshCommunityPosts(communityId: String) = refreshPosts(communityId)
