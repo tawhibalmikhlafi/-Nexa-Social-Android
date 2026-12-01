@@ -3,6 +3,7 @@ package com.nexa.social.ui.components
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -134,7 +135,7 @@ fun PostCard(
                         Text(
                             text = meta,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -221,7 +222,7 @@ fun PostCard(
 
         HorizontalDivider(
             modifier = Modifier.padding(top = NexaSpacing.sm, start = NexaSpacing.md, end = NexaSpacing.md),
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.70f)
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.90f)
         )
 
         Row(
@@ -341,7 +342,7 @@ private fun PostStats(post: Post) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(NexaRadius.pill))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
                     .padding(horizontal = NexaSpacing.sm, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -355,7 +356,7 @@ private fun PostStats(post: Post) {
                 Text(
                     text = post.likeCount.toString(),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         }
@@ -363,16 +364,16 @@ private fun PostStats(post: Post) {
         if (post.commentCount > 0) {
             Text(
                 text = stringResource(R.string.post_comments_count, post.commentCount),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
         if (post.shareCount > 0) {
             Spacer(Modifier.width(NexaSpacing.md))
             Text(
                 text = stringResource(R.string.post_shares_count, post.shareCount),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }
@@ -618,9 +619,10 @@ private fun PostAction(
     }
     Row(
         modifier = modifier
-            .height(42.dp)
+            .height(46.dp)
             .clip(RoundedCornerShape(NexaRadius.chip))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.50f))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(NexaRadius.chip))
             .then(interaction),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
@@ -635,7 +637,7 @@ private fun PostAction(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = tint,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
         if (label != null) {
