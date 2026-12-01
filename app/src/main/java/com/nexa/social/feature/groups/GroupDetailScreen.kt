@@ -1003,6 +1003,11 @@ private fun GroupPostCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (post.pendingSync) Text(
+                        "بانتظار إرسال المنشور",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     Text(
                         text = meta,
                         style = MaterialTheme.typography.bodySmall,
@@ -1017,6 +1022,13 @@ private fun GroupPostCard(
                             tint = MaterialTheme.colorScheme.onSurface)
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (post.pendingSync) {
+                            DropdownMenuItem(
+                                text = { Text("إلغاء المنشور المعلّق") },
+                                leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                                onClick = { menuOpen = false; onDelete() },
+                            )
+                        } else {
                         DropdownMenuItem(
                             text = { Text(if (post.savedByMe) "إزالة من المحفوظات" else "حفظ المنشور") },
                             leadingIcon = { Icon(if (post.savedByMe) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, null) },
@@ -1054,6 +1066,7 @@ private fun GroupPostCard(
                                 leadingIcon = { Icon(Icons.Filled.Delete, null) },
                                 onClick = { menuOpen = false; onDelete() }
                             )
+                        }
                         }
                     }
                 }
@@ -1097,7 +1110,7 @@ private fun GroupPostCard(
         Spacer(Modifier.height(NexaSpacing.md))
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
 
-        Row(
+        if (!post.pendingSync) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.xs),
