@@ -11,6 +11,10 @@ import com.nexa.social.domain.model.BlockedUser
 import com.nexa.social.domain.model.Clip
 import com.nexa.social.domain.model.ClipComment
 import com.nexa.social.domain.model.Community
+import com.nexa.social.domain.model.WorldComment
+import com.nexa.social.domain.model.WorldJoinRequest
+import com.nexa.social.domain.model.WorldInvitation
+import com.nexa.social.domain.model.CommunityRole
 import com.nexa.social.domain.model.CommunityCategory
 import com.nexa.social.domain.model.CommunityMember
 import com.nexa.social.domain.model.CommunityPost
@@ -245,6 +249,22 @@ interface CommunityRepository {
     suspend fun refresh() {}
     suspend fun refreshCommunityPosts(communityId: String) {}
     suspend fun refreshCommunityMembers(communityId: String) {}
+    suspend fun loadMoreWorlds(): Int = 0
+    suspend fun loadOlderWorldPosts(communityId: String): Int = 0
+    suspend fun fetchWorld(communityId: String): Community? = null
+    suspend fun requestWorldMembership(communityId: String): Boolean = false
+    suspend fun worldMembershipRequests(communityId: String): List<WorldJoinRequest> = emptyList()
+    suspend fun reviewWorldRequest(requestId: String, approve: Boolean): Boolean = false
+    suspend fun inviteWorldMember(communityId: String, recipientId: String): Boolean = false
+    suspend fun worldInvitations(): List<WorldInvitation> = emptyList()
+    suspend fun respondWorldInvitation(invitationId: String, accept: Boolean): Boolean = false
+    suspend fun setWorldMemberRole(communityId: String, memberId: String, role: CommunityRole): Boolean = false
+    suspend fun removeWorldMember(communityId: String, memberId: String, ban: Boolean): Boolean = false
+    suspend fun worldPostComments(postId: String): List<WorldComment> = emptyList()
+    suspend fun addWorldPostComment(postId: String, parentId: String?, text: String): Boolean = false
+    suspend fun deleteWorldPostComment(commentId: String): Boolean = false
+    suspend fun reportWorldPost(communityId: String, postId: String, reason: String): Boolean = false
+    suspend fun createWorldEvent(communityId: String, title: String, location: String, startsAt: Long): Boolean = false
     fun worldChanges(): Flow<String> = kotlinx.coroutines.flow.emptyFlow()
     suspend fun createCommunity(
         name: String,
@@ -287,6 +307,7 @@ interface SpaceRepository {
     suspend fun addChallenge(spaceId: String, prompt: String): Boolean
     suspend fun toggleChallenge(spaceId: String, challengeId: String): Boolean
     suspend fun refresh() {}
+    suspend fun refreshWorldSpaces(communityId: String) {}
 }
 
 interface ClipRepository {
