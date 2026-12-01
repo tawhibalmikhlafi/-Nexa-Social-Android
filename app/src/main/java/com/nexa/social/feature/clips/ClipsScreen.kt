@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -43,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -103,11 +106,18 @@ fun ClipsScreen(
     var audioVolume by remember { mutableStateOf(1f) }
     var videoFilter by remember { mutableStateOf("original") }
     var exporting by remember { mutableStateOf(false) }
+    var creationStep by remember { mutableIntStateOf(0) }
+    var showAdvancedEditing by remember { mutableStateOf(false) }
 
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        pendingVideo = uri?.toString()
         val duration = uri?.let { ClipVideoEditor.durationMs(context, it.toString()).toFloat() } ?: 0f
+        pendingVideo = uri?.toString()?.takeIf { duration >= 1000f }
+        if (uri != null && duration < 1000f) {
+            scope.launch { snackbarHost?.showSnackbar("تعذر قراءة الفيديو أو أن مدته أقل من ثانية") }
+        }
         durationMs = duration.coerceAtLeast(1000f)
+        creationStep = if (pendingVideo != null) 1 else 0
+        showAdvancedEditing = false
         trimStartMs = 0f
         trimEndMs = durationMs
         coverPositionMs = 0f
@@ -227,79 +237,142 @@ fun ClipsScreen(
 
     if (showAdd) {
         NexaBottomSheet(onDismiss = {
-            showAdd = false
-            pendingVideo = null
-            caption = ""
+            if (!exporting) {
+                showAdd = false
+                pendingVideo = null
+                caption = ""
+                creationStep = 0
+            }
         }) {
-            SheetTitle(stringResource(R.string.clip_add_title))
-            AccountRequiredBanner(text = stringResource(R.string.clip_requires_account))
-            Text(
-                text = stringResource(R.string.clip_video_notice),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(NexaSpacing.sm))
-            TextButton(onClick = { videoPicker.launch("video/*") }) {
-                Text(stringResource(R.string.clip_pick_video))
-            }
-            if (pendingVideo != null) {
-                Text(
-                    text = stringResource(R.string.clip_video_selected),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text("قص البداية: ${(trimStartMs / 1000f).toInt()} ثانية")
-                Slider(value = trimStartMs.coerceIn(0f, (trimEndMs - 1000f).coerceAtLeast(0f)), onValueChange = { trimStartMs = it }, valueRange = 0f..(durationMs - 1000f).coerceAtLeast(0f))
-                Text("قص النهاية: ${(trimEndMs / 1000f).toInt()} ثانية")
-                Slider(value = trimEndMs.coerceIn((trimStartMs + 1000f).coerceAtMost(durationMs), durationMs), onValueChange = { trimEndMs = it }, valueRange = (trimStartMs + 1000f).coerceAtMost(durationMs)..durationMs)
-                Text("موضع صورة الغلاف: ${(coverPositionMs / 1000f).toInt()} ثانية")
-                Slider(value = coverPositionMs.coerceIn(0f, (trimEndMs - trimStartMs).coerceAtLeast(0f)), onValueChange = { coverPositionMs = it }, valueRange = 0f..(trimEndMs - trimStartMs).coerceAtLeast(0f))
-                Text("مستوى الصوت: ${(audioVolume * 100).toInt()}٪")
-                Slider(value = audioVolume, onValueChange = { audioVolume = it }, valueRange = 0f..1f)
-                Text("المؤثر")
-                Row(horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
-                    TextButton(onClick = { videoFilter = "original" }) { Text("أصلي") }
-                    TextButton(onClick = { videoFilter = "grayscale" }) { Text("أبيض وأسود") }
-                    TextButton(onClick = { videoFilter = "invert" }) { Text("معكوس") }
+            SheetTitle(
+                when (creationStep) {
+                    0 -> "اختيار فيديو الريلز"
+                    1 -> "تحرير الفيديو"
+                    else -> "معاينة ونشر الريلز"
                 }
-            }
-            Spacer(Modifier.height(NexaSpacing.sm))
-            NexaTextField(
-                value = caption,
-                onValueChange = { caption = it },
-                label = stringResource(R.string.clip_caption_hint)
             )
-            Spacer(Modifier.height(NexaSpacing.md))
-            TextButton(enabled = !exporting, onClick = {
-                val video = pendingVideo
-                if (video != null) {
-                    exporting = true
-                    scope.launch {
-                        val start = trimStartMs.toLong()
-                        val end = trimEndMs.toLong().coerceAtLeast(start + 1000L)
-                        val edited = ClipVideoEditor.export(context, video, start, end, audioVolume, videoFilter)
-                        if (edited == null) {
-                            exporting = false
-                            snackbarHost?.showSnackbar("تعذر تحرير الفيديو")
-                        } else {
-                            val cover = ClipVideoEditor.extractCover(context, edited, coverPositionMs.toLong().coerceAtLeast(0L))
-                            viewModel.addClip(edited, caption, cover) { reason ->
-                                exporting = false
-                                if (reason == null) {
-                                    snackbarHost?.let { host -> scope.launch { host.showSnackbar(addedMessage) } }
-                                    showAdd = false
-                                    pendingVideo = null
-                                    caption = ""
-                                } else {
-                                    val message = context.getString(failureMessageRes(reason))
-                                    snackbarHost?.let { host -> scope.launch { host.showSnackbar(message) } }
+            AccountRequiredBanner(text = stringResource(R.string.clip_requires_account))
+            Spacer(Modifier.height(NexaSpacing.sm))
+            when (creationStep) {
+                0 -> {
+                    Text("اختر الفيديو من جهازك، وبعدها يمكنك قصّه وضبط الغلاف والصوت قبل النشر.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(NexaSpacing.md))
+                    Button(onClick = { videoPicker.launch("video/*") }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.Videocam, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.clip_pick_video))
+                    }
+                }
+                1 -> {
+                    Text("الفيديو المحدد · ${(durationMs / 1000f).toInt()} ثانية",
+                        style = MaterialTheme.typography.titleSmall)
+                    TextButton(onClick = { videoPicker.launch("video/*") }) { Text("تغيير الفيديو") }
+                    Spacer(Modifier.height(NexaSpacing.xs))
+                    Text("البداية: ${(trimStartMs / 1000f).toInt()} ثانية")
+                    Slider(
+                        value = trimStartMs.coerceIn(0f, (trimEndMs - 1000f).coerceAtLeast(0f)),
+                        onValueChange = { trimStartMs = it },
+                        valueRange = 0f..(durationMs - 1000f).coerceAtLeast(0f)
+                    )
+                    Text("النهاية: ${(trimEndMs / 1000f).toInt()} ثانية")
+                    Slider(
+                        value = trimEndMs.coerceIn((trimStartMs + 1000f).coerceAtMost(durationMs), durationMs),
+                        onValueChange = { trimEndMs = it },
+                        valueRange = (trimStartMs + 1000f).coerceAtMost(durationMs)..durationMs
+                    )
+                    TextButton(onClick = { showAdvancedEditing = !showAdvancedEditing }) {
+                        Text(if (showAdvancedEditing) "إخفاء خيارات التحرير" else "الغلاف والصوت والمؤثرات")
+                    }
+                    if (showAdvancedEditing) {
+                        Text("موضع الغلاف: ${(coverPositionMs / 1000f).toInt()} ثانية")
+                        Slider(
+                            value = coverPositionMs.coerceIn(0f, (trimEndMs - trimStartMs).coerceAtLeast(0f)),
+                            onValueChange = { coverPositionMs = it },
+                            valueRange = 0f..(trimEndMs - trimStartMs).coerceAtLeast(0f)
+                        )
+                        Text("الصوت: ${(audioVolume * 100).toInt()}٪")
+                        Slider(value = audioVolume, onValueChange = { audioVolume = it }, valueRange = 0f..1f)
+                        Row(horizontalArrangement = Arrangement.spacedBy(NexaSpacing.xs)) {
+                            listOf("original" to "أصلي", "grayscale" to "رمادي", "invert" to "معكوس")
+                                .forEach { (value, label) ->
+                                    TextButton(onClick = { videoFilter = value }) {
+                                        Text(
+                                            if (videoFilter == value) "✓ $label" else label,
+                                            color = if (videoFilter == value) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                        }
+                    }
+                    Spacer(Modifier.height(NexaSpacing.md))
+                    Button(
+                        enabled = pendingVideo != null && trimEndMs - trimStartMs >= 1000f,
+                        onClick = { creationStep = 2 },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("التالي: المعاينة والنشر") }
+                }
+                else -> {
+                    Text("جاهز للنشر · فيديو مدته ${((trimEndMs - trimStartMs) / 1000f).toInt()} ثانية",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(NexaSpacing.sm))
+                    NexaTextField(
+                        value = caption,
+                        onValueChange = { caption = it.take(2200) },
+                        label = stringResource(R.string.clip_caption_hint)
+                    )
+                    Text("${caption.length}/2200", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(NexaSpacing.sm))
+                    TextButton(enabled = !exporting, onClick = { creationStep = 1 }) { Text("العودة إلى التحرير") }
+                    Button(
+                        enabled = !exporting && pendingVideo != null,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            val video = pendingVideo
+                            if (video != null) {
+                                exporting = true
+                                scope.launch {
+                                    val start = trimStartMs.toLong()
+                                    val endMs = trimEndMs.toLong().coerceAtLeast(start + 1000L)
+                                    val edited = ClipVideoEditor.export(context, video, start, endMs, audioVolume, videoFilter)
+                                    if (edited == null) {
+                                        exporting = false
+                                        snackbarHost?.showSnackbar("تعذر تحرير الفيديو")
+                                    } else {
+                                        val cover = ClipVideoEditor.extractCover(context, edited, coverPositionMs.toLong().coerceAtLeast(0L))
+                                        viewModel.addClip(edited, caption.trim(), cover) { reason ->
+                                            exporting = false
+                                            if (isRemote) {
+                                                runCatching { java.io.File(android.net.Uri.parse(edited).path.orEmpty()).delete() }
+                                                cover?.let { runCatching { java.io.File(android.net.Uri.parse(it).path.orEmpty()).delete() } }
+                                            }
+                                            if (reason == null) {
+                                                snackbarHost?.let { host -> scope.launch { host.showSnackbar(addedMessage) } }
+                                                showAdd = false
+                                                pendingVideo = null
+                                                caption = ""
+                                                creationStep = 0
+                                            } else {
+                                                val message = context.getString(failureMessageRes(reason))
+                                                snackbarHost?.let { host -> scope.launch { host.showSnackbar(message) } }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
+                    ) {
+                        if (exporting) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(if (exporting) "جارٍ تجهيز الفيديو ورفعه..." else "نشر الريلز")
                     }
                 }
-            }) {
-                Text(if (exporting) "جارٍ تحرير الفيديو..." else stringResource(R.string.action_save))
             }
         }
     }
