@@ -3,6 +3,7 @@ package com.nexa.social.data.repository
 import com.nexa.social.core.common.FailureReason
 import com.nexa.social.core.common.Ids
 import com.nexa.social.core.common.Resource
+import com.nexa.social.data.remote.SupabaseWorldDataSource
 import com.nexa.social.data.local.CommunityLocalDataSource
 import com.nexa.social.data.local.CommunityMembershipState
 import com.nexa.social.data.sample.SampleData
@@ -31,9 +32,11 @@ class CommunityRepositoryImpl(
     private val local: CommunityLocalDataSource,
     private val userRepository: UserRepository,
     private val sessionFlow: Flow<SessionState>,
-    private val achievements: AchievementRepository
+    private val achievements: AchievementRepository,
+    private val remoteWorlds: SupabaseWorldDataSource? = null
 ) : CommunityRepository {
 
+    private val _serverWorlds = MutableStateFlow<List<Community>>(emptyList())
     private val _membership = MutableStateFlow(local.readMembership())
     private val _posts = MutableStateFlow(local.readPosts())
     private val _localCommunities = MutableStateFlow(local.readLocalCommunities())
@@ -41,7 +44,7 @@ class CommunityRepositoryImpl(
     private fun allCommunities(): List<Community> {
         val joined = _membership.value.associate { it.communityId to it.isJoined }
         val deleted = local.readDeletedIds().toSet()
-        return (SampleData.communities + _localCommunities.value)
+        return (_serverWorlds.value + SampleData.communities + _localCommunities.value)
             .filterNot { it.id in deleted }
             .map { community ->
                 community.copy(isJoinedLocally = joined[community.id] ?: community.isJoinedLocally)
@@ -58,9 +61,13 @@ class CommunityRepositoryImpl(
         combineFlows { allCommunities().firstOrNull { it.id == id } }
 
     private fun <T> combineFlows(transform: () -> T): Flow<T> =
-        kotlinx.coroutines.flow.combine(_membership.asStateFlow(), _localCommunities.asStateFlow()) { _, _ ->
+        kotlinx.coroutines.flow.combine(_membership.asStateFlow(), _localCommunities.asStateFlow(), _serverWorlds.asStateFlow()) { _, _, _ ->
             transform()
         }
+
+    override suspend fun refresh() {
+        remoteWorlds?.list()?.let { _serverWorlds.value = it }
+    }
 
     override suspend fun toggleMembership(id: String) {
         val current = _membership.value.firstOrNull { it.communityId == id }
@@ -183,6 +190,12 @@ class CommunityRepositoryImpl(
             return Resource.Failure(FailureReason.REQUIRES_ACCOUNT)
         }
         val creator = userRepository.currentUser.first() ?: return Resource.Failure(FailureReason.GENERIC)
+        if (session is SessionState.RemoteAccount && remoteWorlds != null) {
+            val created = remoteWorlds.create(name, description, category, privacy, rules)
+                ?: return Resource.Failure(FailureReason.NETWORK)
+            _serverWorlds.value = listOf(created) + _serverWorlds.value
+            return Resource.Success(created)
+        }
         val now = System.currentTimeMillis()
         val community = Community(
             id = Ids.newId(),
