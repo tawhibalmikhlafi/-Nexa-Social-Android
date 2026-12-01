@@ -257,7 +257,7 @@ class SupabaseWorldDataSource(
             coverColorSeed = 0xFF7047FF,
             coverUri = row.string("cover_url"),
             category = category,
-            sampleMemberCount = 0,
+            sampleMemberCount = 1,
             isJoinedLocally = owner == userId,
             isNew = false,
             channels = emptyList(),
@@ -265,7 +265,8 @@ class SupabaseWorldDataSource(
             events = emptyList(),
             creatorId = owner,
             createdByMe = owner == userId,
-            privacy = privacy
+            privacy = privacy,
+            createdAt = runCatching { Instant.parse(row.string("created_at")).toEpochMilli() }.getOrDefault(0L)
         )
     }
 }
