@@ -37,17 +37,29 @@ class SupabaseClipDataSource(
 ) {
     private val signedUrlCache = ConcurrentHashMap<String, Pair<Long, String>>()
     private val refreshSignal = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val pageSize = 24
+    @Volatile private var requestedLimit = pageSize
+    @Volatile private var lastFetchedCount = 0
     private val restUrl get() = config.restUrl
 
     fun notifyChanged() { refreshSignal.tryEmit(Unit) }
+
+    /** Fetch subsequent feed batches only when the user approaches the last loaded row. */
+    fun requestNextPage() {
+        if (lastFetchedCount >= requestedLimit && requestedLimit < 500) {
+            requestedLimit += pageSize
+            notifyChanged()
+        }
+    }
 
     fun observeClips(): Flow<List<Clip>> = flow {
         while (currentCoroutineContext().isActive) {
             val uid = currentUid()
             val token = accessToken()
             if (token != null) {
-                val rows = fetchRows("clips?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)&order=created_at.desc&limit=100", token)
+                val rows = fetchRows("clips?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)&order=created_at.desc,id.desc&limit=$requestedLimit", token)
                 if (rows != null) {
+                    lastFetchedCount = rows.size
                     val likes = fetchRows("clip_likes?select=clip_id&user_id=eq.${encode(uid.orEmpty())}", token)
                         ?.mapNotNull { it.string("clip_id") }?.toSet().orEmpty()
                     val saves = fetchRows("clip_saves?select=clip_id&user_id=eq.${encode(uid.orEmpty())}", token)
@@ -69,7 +81,7 @@ class SupabaseClipDataSource(
                     })
                 }
             }
-            withTimeoutOrNull(8_000L) { refreshSignal.first() }
+            withTimeoutOrNull(30_000L) { refreshSignal.first() }
         }
     }
 
