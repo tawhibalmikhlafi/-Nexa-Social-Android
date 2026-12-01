@@ -60,7 +60,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -237,7 +236,7 @@ fun ClipDetailScreen(
                     }) { Icon(Icons.Filled.Comment, "التعليقات", tint = Color.White) }
                     Text(clip.commentCount.toString(), color = Color.White, style = MaterialTheme.typography.labelSmall)
                     IconButton(onClick = {
-                        val link = "https://nexa.social/clip/${clip.id}"
+                        val link = com.nexa.social.core.navigation.DeepLinkRouter.clipLink(clip.id)
                         val share = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, link)
@@ -393,11 +392,15 @@ fun ClipDetailScreen(
 }
 
 @Composable
-private fun ClipVideo(uri: String, autoplay: Boolean, playing: Boolean, onTogglePlayback: () -> Unit) {
+private fun ClipVideo(uri: String, playing: Boolean, muted: Boolean, onTogglePlayback: () -> Unit, onQualifiedView: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val shouldPlay by rememberUpdatedState(playing)
     var playbackError by remember(uri) { mutableStateOf(false) }
+    var buffering by remember(uri) { mutableStateOf(true) }
+    var qualified by remember(uri) { mutableStateOf(false) }
+    var watchedMs by remember(uri) { mutableStateOf(0L) }
+    val currentViewCallback by rememberUpdatedState(onQualifiedView)
     var positionMs by remember(uri) { mutableStateOf(0L) }
     var durationMs by remember(uri) { mutableStateOf(0L) }
     var seeking by remember(uri) { mutableStateOf(false) }
@@ -406,9 +409,12 @@ private fun ClipVideo(uri: String, autoplay: Boolean, playing: Boolean, onToggle
         ExoPlayer.Builder(context).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
             setMediaItem(MediaItem.fromUri(uri))
-            playWhenReady = autoplay
+            playWhenReady = false
             addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) { playbackError = true }
+                override fun onPlayerError(error: PlaybackException) { playbackError = true; buffering = false }
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    buffering = playbackState == Player.STATE_BUFFERING
+                }
             })
             prepare()
         }
@@ -416,11 +422,19 @@ private fun ClipVideo(uri: String, autoplay: Boolean, playing: Boolean, onToggle
     LaunchedEffect(playing, player) {
         if (playing) player.play() else player.pause()
     }
+    LaunchedEffect(muted, player) { player.volume = if (muted) 0f else 1f }
     LaunchedEffect(player) {
         while (true) {
             if (!seeking) {
                 positionMs = player.currentPosition.coerceAtLeast(0L)
                 durationMs = player.duration.takeIf { it > 0L && it != androidx.media3.common.C.TIME_UNSET } ?: 0L
+            }
+            if (player.isPlaying && !qualified) {
+                watchedMs += 250L
+                if (watchedMs >= 3_000L) {
+                    qualified = true
+                    currentViewCallback()
+                }
             }
             delay(250)
         }
@@ -463,6 +477,10 @@ private fun ClipVideo(uri: String, autoplay: Boolean, playing: Boolean, onToggle
                 Text(formatClipTime(durationMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
         }
+        if (buffering && !playbackError) CircularProgressIndicator(
+            modifier = Modifier.align(Alignment.Center).size(36.dp),
+            color = Color.White
+        )
         if (playbackError) Column(
             Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .75f)).padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
