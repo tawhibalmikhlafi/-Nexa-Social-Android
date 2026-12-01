@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -37,8 +38,15 @@ class ClipsViewModel(
     val followingIds: StateFlow<Set<String>> = userRepository.observeFollowingIds()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
-    val clips: StateFlow<List<Clip>> = clipRepository.observeClips()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val directClip = MutableStateFlow<Clip?>(null)
+    val clips: StateFlow<List<Clip>> = combine(clipRepository.observeClips(), directClip) { feed, linked ->
+        if (linked != null && feed.none { it.id == linked.id }) listOf(linked) + feed else feed
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun ensureClipLoaded(id: String) = viewModelScope.launch {
+        if (clips.value.any { it.id == id }) return@launch
+        directClip.value = clipRepository.fetchClipById(id)
+    }
 
     val currentUserId: StateFlow<String?> = preferenceStorage.session
         .map { session -> when (session) { is SessionState.RemoteAccount -> session.userId; is SessionState.LocalAccount -> session.userId; else -> null } }
