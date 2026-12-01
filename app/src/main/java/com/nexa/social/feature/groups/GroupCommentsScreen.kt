@@ -103,7 +103,7 @@ fun GroupCommentsScreen(
 
                 state.comments.isEmpty() -> EmptyComments(
                     error = state.error != null,
-                    onRetry = viewModel::load,
+                    onRetry = { viewModel.load() },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
