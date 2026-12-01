@@ -14,6 +14,9 @@ import com.nexa.social.domain.model.CommunityCategory
 import com.nexa.social.domain.model.CommunityMember
 import com.nexa.social.domain.model.CommunityPost
 import com.nexa.social.domain.model.CommunityRole
+import com.nexa.social.domain.model.WorldComment
+import com.nexa.social.domain.model.WorldJoinRequest
+import com.nexa.social.domain.model.WorldInvitation
 import com.nexa.social.domain.model.CounterKind
 import com.nexa.social.domain.model.GuestIdentity
 import com.nexa.social.domain.model.SessionState
@@ -47,6 +50,10 @@ class CommunityRepositoryImpl(
     private val _serverWorlds = MutableStateFlow<List<Community>>(emptyList())
     private var activeUserId: String? = null
     private val _posts = MutableStateFlow<List<CommunityPost>>(emptyList())
+    private var worldPageOffset = 0
+    private var hasMoreWorlds = true
+    private val postOffsets = mutableMapOf<String,Int>()
+    private val postEnd = mutableSetOf<String>()
     private val _members = MutableStateFlow<Map<String, List<CommunityMember>>>(emptyMap())
 
     private fun allCommunities(): List<Community> {
@@ -72,9 +79,49 @@ class CommunityRepositoryImpl(
             _serverWorlds.value = emptyList()
             _posts.value = emptyList()
             _members.value = emptyMap()
+            worldPageOffset = 0
+            hasMoreWorlds = true
+            postOffsets.clear()
+            postEnd.clear()
         }
         if (userId == null) return
-        remoteWorlds?.list()?.let { _serverWorlds.value = it }
+        remoteWorlds?.list(offset = 0, limit = 40)?.let { fresh ->
+            // Preserve previously paged worlds while replacing fresh metadata.
+            val ids = fresh.mapTo(HashSet()) { it.id }
+            val tail = _serverWorlds.value.filterNot { it.id in ids }
+            _serverWorlds.value = (fresh + tail).sortedByDescending { it.createdAt }
+            worldPageOffset = maxOf(worldPageOffset, fresh.size)
+            if (fresh.size < 40) hasMoreWorlds = false
+        }
+    }
+
+    override suspend fun loadMoreWorlds(): Int {
+        if (!hasMoreWorlds || activeUserId == null) return 0
+        val offset = worldPageOffset
+        val page = remoteWorlds?.list(offset = offset, limit = 40) ?: return -1
+        worldPageOffset += page.size
+        if (page.size < 40) hasMoreWorlds = false
+        val ids = _serverWorlds.value.mapTo(HashSet()) { it.id }
+        val incoming = page.filterNot { it.id in ids }
+        _serverWorlds.value = (_serverWorlds.value + incoming).sortedByDescending { it.createdAt }
+        return incoming.size
+    }
+
+    override suspend fun fetchWorld(communityId: String): Community? {
+        val found = remoteWorlds?.getWorld(communityId) ?: return null
+        _serverWorlds.value = listOf(found) + _serverWorlds.value.filterNot { it.id == found.id }
+        return found
+    }
+
+    override suspend fun loadOlderWorldPosts(communityId: String): Int {
+        if (communityId in postEnd || activeUserId == null) return 0
+        val offset = postOffsets[communityId] ?: 0
+        val older = remoteWorlds?.posts(communityId, offset, 40) ?: return -1
+        postOffsets[communityId] = offset + older.size
+        if (older.size < 40) postEnd += communityId
+        val ids = _posts.value.mapTo(HashSet()) { it.id }
+        _posts.value = _posts.value + older.filterNot { it.id in ids }
+        return older.size
     }
 
     override suspend fun refreshCommunityPosts(communityId: String) = refreshPosts(communityId)
@@ -82,8 +129,12 @@ class CommunityRepositoryImpl(
     private suspend fun refreshPosts(worldId: String) {
         refresh()
         if (activeUserId == null) return
-        remoteWorlds?.posts(worldId)?.let { incoming ->
-            _posts.value = _posts.value.filterNot { it.communityId == worldId } + incoming
+        remoteWorlds?.posts(worldId, limit = 40)?.let { incoming ->
+            val newIds = incoming.mapTo(HashSet()) { it.id }
+            _posts.value = _posts.value.filterNot { it.communityId == worldId || it.id in newIds } +
+                incoming + _posts.value.filter { it.communityId == worldId && it.id !in newIds }
+            postOffsets[worldId] = maxOf(postOffsets[worldId] ?: 0, incoming.size)
+            if (incoming.size < 40) postEnd += worldId
         }
     }
 
@@ -92,6 +143,10 @@ class CommunityRepositoryImpl(
         if (serverWorld != null) {
             if (serverWorld.createdByMe) return
             val joined = !serverWorld.isJoinedLocally
+            if (joined && serverWorld.privacy == WorldPrivacy.PRIVATE) {
+                remoteWorlds?.requestMembership(id)
+                return
+            }
             if (remoteWorlds?.setMembership(id, joined) == true) {
                 _serverWorlds.value = _serverWorlds.value.map {
                     if (it.id == id) it.copy(isJoinedLocally = joined) else it
@@ -111,6 +166,11 @@ class CommunityRepositoryImpl(
         if (activeUserId == null) return
         remoteWorlds?.members(communityId)?.let { members ->
             _members.value = _members.value + (communityId to members)
+        }
+        remoteWorlds?.events(communityId)?.let { events ->
+            _serverWorlds.value = _serverWorlds.value.map {
+                if (it.id == communityId) it.copy(events = events) else it
+            }
         }
     }
 
@@ -227,6 +287,61 @@ class CommunityRepositoryImpl(
             return true
         }
         return false
+    }
+
+
+    override suspend fun requestWorldMembership(communityId: String): Boolean =
+        remoteWorlds?.requestMembership(communityId) == true
+
+    override suspend fun worldMembershipRequests(communityId: String): List<WorldJoinRequest> =
+        remoteWorlds?.membershipRequests(communityId).orEmpty()
+
+    override suspend fun reviewWorldRequest(requestId: String, approve: Boolean): Boolean {
+        val success = remoteWorlds?.reviewMembership(requestId, approve) == true
+        if (success) refresh()
+        return success
+    }
+
+    override suspend fun inviteWorldMember(communityId: String, recipientId: String): Boolean =
+        remoteWorlds?.inviteUser(communityId, recipientId) == true
+
+    override suspend fun worldInvitations(): List<WorldInvitation> =
+        remoteWorlds?.invitations().orEmpty()
+
+    override suspend fun respondWorldInvitation(invitationId: String, accept: Boolean): Boolean {
+        val ok = remoteWorlds?.respondToInvitation(invitationId, accept) == true
+        if (ok) refresh()
+        return ok
+    }
+
+    override suspend fun setWorldMemberRole(communityId: String, memberId: String, role: CommunityRole): Boolean {
+        val ok = remoteWorlds?.setMemberRole(communityId, memberId, role) == true
+        if (ok) refreshCommunityMembers(communityId)
+        return ok
+    }
+
+    override suspend fun removeWorldMember(communityId: String, memberId: String, ban: Boolean): Boolean {
+        val ok = remoteWorlds?.removeMember(communityId, memberId, ban) == true
+        if (ok) refreshCommunityMembers(communityId)
+        return ok
+    }
+
+    override suspend fun worldPostComments(postId: String): List<WorldComment> =
+        remoteWorlds?.comments(postId).orEmpty()
+
+    override suspend fun addWorldPostComment(postId: String, parentId: String?, text: String): Boolean =
+        remoteWorlds?.addComment(postId, parentId, text) == true
+
+    override suspend fun deleteWorldPostComment(commentId: String): Boolean =
+        remoteWorlds?.deleteComment(commentId) == true
+
+    override suspend fun reportWorldPost(communityId: String, postId: String, reason: String): Boolean =
+        remoteWorlds?.reportPost(communityId, postId, reason) == true
+
+    override suspend fun createWorldEvent(communityId: String, title: String, location: String, startsAt: Long): Boolean {
+        val ok = remoteWorlds?.createEvent(communityId, title, location, startsAt) == true
+        if (ok) refreshCommunityMembers(communityId)
+        return ok
     }
 
     override suspend fun searchCommunities(query: String): List<Community> {
