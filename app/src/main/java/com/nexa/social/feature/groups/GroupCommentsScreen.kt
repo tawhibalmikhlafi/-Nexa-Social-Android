@@ -103,6 +103,7 @@ fun GroupCommentsScreen(
 
                 state.comments.isEmpty() -> EmptyComments(
                     error = state.error != null,
+                    onRetry = viewModel::load,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
@@ -153,7 +154,7 @@ fun GroupCommentsScreen(
                                 if (state.isLoadingMore) CircularProgressIndicator(
                                     modifier = Modifier.size(20.dp),
                                     strokeWidth = 2.dp,
-                                ) else Text("عرض المزيد من التعليقات")
+                                ) else Text(if (state.error == "load_more_failed") "إعادة تحميل التعليقات" else "عرض المزيد من التعليقات")
                             }
                         }
                     }
@@ -191,7 +192,7 @@ fun GroupCommentsScreen(
 }
 
 @Composable
-private fun EmptyComments(error: Boolean, modifier: Modifier = Modifier) {
+private fun EmptyComments(error: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier.padding(NexaSpacing.lg),
         contentAlignment = Alignment.Center,
@@ -224,6 +225,7 @@ private fun EmptyComments(error: Boolean, modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                 )
+                TextButton(onClick = onRetry) { Text("إعادة المحاولة") }
             }
         }
     }
