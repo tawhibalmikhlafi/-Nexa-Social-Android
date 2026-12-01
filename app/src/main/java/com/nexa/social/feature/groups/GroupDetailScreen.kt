@@ -106,7 +106,7 @@ fun GroupDetailScreen(
     viewModel: GroupDetailViewModel = viewModel(factory = GroupDetailViewModel.factory(groupId)),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var postText by rememberSaveable(groupId) { mutableStateOf("") }
+    var postText by rememberGroupDraftText("post", groupId)
     var postImageUris by remember { mutableStateOf<List<String>>(emptyList()) }
     val pickPostImages = rememberMultipleImagePicker(5) { picked ->
         postImageUris = (postImageUris + picked.map { it.toString() }).distinct().take(5)
