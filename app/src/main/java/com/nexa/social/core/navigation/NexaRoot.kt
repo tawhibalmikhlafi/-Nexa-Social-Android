@@ -208,11 +208,11 @@ fun NexaRoot() {
                                     },
                                     alwaysShowLabel = false,
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = Color.White,
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
                                         selectedTextColor = MaterialTheme.colorScheme.primary,
                                         indicatorColor = MaterialTheme.colorScheme.primary,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurface,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurface
                                     )
                                 )
                             }
