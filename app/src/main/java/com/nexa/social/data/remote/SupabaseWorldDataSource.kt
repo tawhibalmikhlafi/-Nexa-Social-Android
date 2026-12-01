@@ -156,7 +156,7 @@ class SupabaseWorldDataSource(
         val access = token() ?: return@withContext null
         val userId = uid() ?: return@withContext null
         val response = http.execute(http.authenticatedRequest(
-            "${http.config.restUrl}/nexa_world_posts?select=id,world_id,author_id,body,created_at&world_id=eq.$worldId&order=created_at.desc&limit=200",
+            "${http.config.restUrl}/nexa_world_posts?select=id,world_id,author_id,body,image_url,created_at&world_id=eq.$worldId&order=created_at.desc&limit=200",
             access
         ).get().build()).getOrNull() ?: return@withContext null
         if (!response.successful) return@withContext null
@@ -188,7 +188,7 @@ class SupabaseWorldDataSource(
                         UserSummary(authorId, profile.string("username") ?: authorId.take(8),
                             profile.string("display_name") ?: authorId.take(8), profile.string("avatar_url"), AccountOrigin.REMOTE_ACCOUNT)
                     } ?: UserSummary(authorId, authorId.take(8), authorId.take(8), null, AccountOrigin.REMOTE_ACCOUNT),
-                    text = row.string("body").orEmpty(), imageUri = null,
+                    text = row.string("body").orEmpty(), imageUri = row.string("image_url"),
                     createdAt = runCatching { Instant.parse(row.string("created_at")).toEpochMilli() }.getOrDefault(0L),
                     likeCount = reactions.count { it.string("post_id") == id },
                     commentCount = 0, likedByMe = mine != null,
@@ -198,13 +198,14 @@ class SupabaseWorldDataSource(
         }
     }
 
-    suspend fun createPost(worldId: String, text: String): String? = withContext(Dispatchers.IO) {
+    suspend fun createPost(worldId: String, text: String, imageUrl: String? = null): String? = withContext(Dispatchers.IO) {
         val access = token() ?: return@withContext null
         val userId = uid() ?: return@withContext null
         val payload = JsonObject().apply {
             addProperty("world_id", worldId)
             addProperty("author_id", userId)
             addProperty("body", text.trim())
+            if (imageUrl != null) addProperty("image_url", imageUrl)
         }
         val response = http.execute(http.authenticatedRequest("${http.config.restUrl}/nexa_world_posts", access)
             .header("Prefer", "return=representation")
