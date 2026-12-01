@@ -3,9 +3,6 @@ package com.nexa.social.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -29,33 +26,15 @@ fun NexaCard(
     padding: Int = 16,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val darkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
-    val cardBackground = if (darkSurface) {
-        Brush.linearGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f),
-                MaterialTheme.colorScheme.surface,
-                Color(0xFF24103D).copy(alpha = 0.42f)
-            )
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.surface,
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-            )
-        )
-    }
+    val shape = MaterialTheme.shapes.large
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(cardBackground, shape)
+            .background(MaterialTheme.colorScheme.surface, shape)
             .border(
                 width = 1.dp,
-                color = if (darkSurface) MaterialTheme.colorScheme.primary.copy(alpha = 0.48f)
-                else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                color = MaterialTheme.colorScheme.outlineVariant,
                 shape = shape
             )
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
@@ -78,7 +57,7 @@ fun SectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = title, style = MaterialTheme.typography.titleMedium)
+        Text(text = title, style = MaterialTheme.typography.titleLarge)
         if (actionLabel != null && onAction != null) {
             Text(
                 text = actionLabel,
@@ -87,7 +66,7 @@ fun SectionHeader(
                 modifier = Modifier
                     .clip(MaterialTheme.shapes.small)
                     .clickable { onAction() }
-                    .padding(horizontal = NexaSpacing.sm, vertical = NexaSpacing.xs)
+                    .padding(horizontal = NexaSpacing.md, vertical = 14.dp)
             )
         }
     }
