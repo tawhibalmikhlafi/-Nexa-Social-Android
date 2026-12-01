@@ -929,38 +929,60 @@ class MessageRepositoryImpl(
             } finally { actionOutboxLock.unlock() }
         }
     }
+    /**
+     * Always copy into private app storage before a send. In particular, never delete or
+     * mutate the caller's original file:// URI; offline retries own only our copied bytes.
+     */
     private suspend fun copyLocalAttachment(localUri: String): StoredMedia? {
         val context = appContext ?: return null
         val uri = Uri.parse(localUri)
-        if (uri.scheme == "file") {
-            val file = File(uri.path.orEmpty())
-            return StoredMedia(
-                path = localUri,
-                publicUrl = null,
-                mimeType = context.contentResolver.getType(uri).orEmpty(),
-                displayName = file.name,
-                sizeBytes = file.length()
-            )
-        }
-        return runCatching {
-            withContext(Dispatchers.IO) {
-                val directory = File(context.filesDir, "message_attachments")
-                if (!directory.exists() && !directory.mkdirs()) return@withContext null
-                val target = File(directory, Ids.newId())
+        return withContext(Dispatchers.IO) {
+            val directory = File(context.filesDir, "message_attachments")
+            if (!directory.exists() && !directory.mkdirs()) return@withContext null
+            val displayName = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null }
+                ?: "attachment"
+            val extension = displayName.substringAfterLast('.', "")
+                .lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }.orEmpty()
+            val suffix = if (extension.isBlank()) "" else ".$extension"
+            val target = File(directory, Ids.newId() + suffix)
+            try {
                 val input = context.contentResolver.openInputStream(uri)
                     ?: return@withContext null
                 input.use { source ->
                     target.outputStream().use { sink -> source.copyTo(sink) }
                 }
+                if (target.length() == 0L) {
+                    target.delete()
+                    return@withContext null
+                }
+                val contentType = context.contentResolver.getType(uri)?.takeIf { it.isNotBlank() }
+                    ?: when (extension) {
+                        "m4a", "mp4a" -> "audio/mp4"
+                        "mp3" -> "audio/mpeg"
+                        "aac" -> "audio/aac"
+                        "wav" -> "audio/wav"
+                        "ogg", "opus" -> "audio/ogg"
+                        "mp4", "m4v" -> "video/mp4"
+                        "mov" -> "video/quicktime"
+                        "jpg", "jpeg" -> "image/jpeg"
+                        "png" -> "image/png"
+                        "gif" -> "image/gif"
+                        "webp" -> "image/webp"
+                        "pdf" -> "application/pdf"
+                        else -> ""
+                    }
                 StoredMedia(
                     path = Uri.fromFile(target).toString(),
                     publicUrl = null,
-                    mimeType = context.contentResolver.getType(uri).orEmpty(),
-                    displayName = uri.lastPathSegment ?: target.name,
+                    mimeType = contentType,
+                    displayName = displayName,
                     sizeBytes = target.length()
                 )
+            } catch (e: Exception) {
+                target.delete()
+                null
             }
-        }.getOrNull()
+        }
     }
 
     private suspend fun deleteLocalAttachment(path: String) {
