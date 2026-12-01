@@ -288,7 +288,7 @@ fun ConversationScreen(
                 top = NexaSpacing.sm,
                 bottom = NexaSpacing.md
             ),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
                 val previous = messages.getOrNull(index - 1)
@@ -391,7 +391,7 @@ fun ConversationScreen(
                     IconButton(
                         onClick = pickAttachment,
                         enabled = canSend && editing == null && !isRecording,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(Icons.Filled.AttachFile, contentDescription = stringResource(R.string.message_attachment_add), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -401,7 +401,7 @@ fun ConversationScreen(
                             else audioPermission.launch(Manifest.permission.RECORD_AUDIO)
                         },
                         enabled = canSend && editing == null && !isRecording,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(Icons.Filled.Mic, contentDescription = "Record voice message", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -543,7 +543,7 @@ private fun MessageBubble(
     val bubbleColor = if (mine) {
         MaterialTheme.colorScheme.primary
     } else {
-        MaterialTheme.colorScheme.surface
+        MaterialTheme.colorScheme.surfaceVariant
     }
     val contentColor = if (mine) {
         MaterialTheme.colorScheme.onPrimary
