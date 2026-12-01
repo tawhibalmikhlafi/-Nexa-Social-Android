@@ -239,8 +239,9 @@ fun ConversationScreen(
         recordingSeconds = 0
         if (send && file != null && file.exists() && file.length() > 0L) {
             viewModel.send("", Uri.fromFile(file).toString()) { successful ->
-                // The repository owns the file on success, even when the send is queued offline.
-                if (!successful) {
+                // A private backup is now owned by the repository even for offline sends.
+                if (successful) file.delete()
+                else {
                     attachmentUri = Uri.fromFile(file).toString()
                     Toast.makeText(context, "تعذر إرسال التسجيل؛ حاول مجددًا", Toast.LENGTH_LONG).show()
                 }
@@ -475,6 +476,15 @@ fun ConversationScreen(
                                     if (succeeded) {
                                         if (input == textToSubmit) input = ""
                                         if (attachmentUri == attachmentToSubmit) attachmentUri = null
+                                        // A retried voice recording must not leave its source file behind.
+                                        val sentUri = attachmentToSubmit?.let(Uri::parse)
+                                        if (sentUri?.scheme == "file") {
+                                            runCatching {
+                                                val source = File(sentUri.path.orEmpty()).canonicalFile
+                                                val voiceDirectory = File(context.filesDir, "message_voice").canonicalFile
+                                                if (source.parentFile == voiceDirectory) source.delete()
+                                            }
+                                        }
                                     }
                                 }
                             }
