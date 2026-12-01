@@ -10,7 +10,7 @@ data class DeepLinkTarget(
     val kind: Kind,
     val id: String
 ) {
-    enum class Kind { POST, USER, CLIP }
+    enum class Kind { POST, USER, CLIP, GROUP, GROUP_POST }
 }
 
 /**
@@ -28,9 +28,16 @@ object DeepLinkRouter {
             "post" -> DeepLinkTarget.Kind.POST
             "user" -> DeepLinkTarget.Kind.USER
             "clip" -> DeepLinkTarget.Kind.CLIP
+            "group" -> DeepLinkTarget.Kind.GROUP
+            "group-post" -> DeepLinkTarget.Kind.GROUP_POST
             else -> return false
         }
-        val id = uri.pathSegments.firstOrNull { it.isNotBlank() } ?: return false
+        val segments = uri.pathSegments.filter { it.isNotBlank() }
+        if (segments.isEmpty()) return false
+        if (kind == DeepLinkTarget.Kind.GROUP_POST && segments.size < 2) return false
+        val id = if (kind == DeepLinkTarget.Kind.GROUP_POST)
+            segments.take(2).joinToString("/")
+        else segments.first()
         _target.value = DeepLinkTarget(kind, id)
         return true
     }
@@ -44,4 +51,9 @@ object DeepLinkRouter {
     fun userLink(userId: String): String = "nexasocial://user/$userId"
 
     fun clipLink(clipId: String): String = "nexasocial://clip/$clipId"
+
+    fun groupLink(groupId: String): String = "nexasocial://group/$groupId"
+
+    fun groupPostLink(groupId: String, postId: String): String =
+        "nexasocial://group-post/$groupId/$postId"
 }
