@@ -67,6 +67,7 @@ import com.nexa.social.data.remote.SupabaseSafetyDataSource
 import com.nexa.social.data.remote.SupabaseStorageDataSource
 import com.nexa.social.data.remote.SupabaseStoryDataSource
 import com.nexa.social.data.remote.SupabaseWorldDataSource
+import com.nexa.social.data.remote.SupabaseWorldRealtime
 import com.nexa.social.data.remote.SupabaseUserDataSource
 import com.nexa.social.data.remote.SupabaseProfileExperienceDataSource
 import com.nexa.social.data.remote.SupabaseOwnerAdminDataSource
@@ -454,6 +455,9 @@ class DefaultAppContainer(context: Context) : AppContainer {
             preferenceStorage.session,
             achievementRepository,
             mediaStorage = mediaStorage,
+            realtime = supabaseHttp?.let { http ->
+                SupabaseWorldRealtime(http.config) { supabaseTokens?.currentSession()?.accessToken }
+            },
             remoteWorlds = supabaseHttp?.let { http ->
                 SupabaseWorldDataSource(
                     http = http,
