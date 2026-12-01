@@ -157,10 +157,15 @@ fun GroupCommentsScreen(
                 onTextChange = { text = it },
                 enabled = text.isNotBlank() && !state.isSaving,
                 onSend = {
-                    viewModel.add(text, replyToId)
-                    text = ""
-                    replyToId = null
-                    replyToName = null
+                    val submitted = text
+                    val target = replyToId
+                    viewModel.add(submitted, target) {
+                        if (text == submitted) {
+                            text = ""
+                            replyToId = null
+                            replyToName = null
+                        }
+                    }
                 },
             )
         }
