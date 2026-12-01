@@ -95,7 +95,7 @@ fun PostCard(
     }
 
     NexaCard(modifier = modifier, padding = 0) {
-        Column(modifier = Modifier.padding(NexaSpacing.md)) {
+        Column(modifier = Modifier.padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.sm)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -107,9 +107,9 @@ fun PostCard(
                 NexaAvatar(
                     displayName = authorName,
                     avatarUri = post.author.avatarUri,
-                    size = 44.dp
+                    size = 42.dp
                 )
-                Spacer(Modifier.width(NexaSpacing.md))
+                Spacer(Modifier.width(NexaSpacing.sm))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -137,7 +137,7 @@ fun PostCard(
                 }
                 IconButton(
                     onClick = onOpenPost,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.size(38.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.MoreVert,
@@ -213,7 +213,7 @@ fun PostCard(
         }
 
         HorizontalDivider(
-            modifier = Modifier.padding(top = NexaSpacing.md),
+            modifier = Modifier.padding(top = NexaSpacing.sm, start = NexaSpacing.md, end = NexaSpacing.md),
             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.20f)
         )
 
@@ -233,21 +233,21 @@ fun PostCard(
             )
             PostAction(
                 icon = Icons.Filled.ChatBubbleOutline,
-                label = stringResource(R.string.post_comment),
+                label = null,
                 contentDescription = stringResource(R.string.post_comment),
                 onClick = onComment,
                 modifier = Modifier.weight(1f)
             )
             PostAction(
                 icon = Icons.AutoMirrored.Filled.Send,
-                label = stringResource(R.string.post_share),
+                label = null,
                 contentDescription = stringResource(R.string.post_share),
                 onClick = onShare,
                 modifier = Modifier.weight(1f)
             )
             PostAction(
                 icon = if (post.savedByMe) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                label = stringResource(R.string.post_save),
+                label = null,
                 tint = if (post.savedByMe) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurfaceVariant,
                 contentDescription = stringResource(R.string.post_save),
