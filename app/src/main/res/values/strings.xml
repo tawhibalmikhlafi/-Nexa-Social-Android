@@ -1191,4 +1191,5 @@
     <string name="worlds_results_count">%1$d worlds</string>
     <string name="worlds_new_badge">New</string>
     <string name="world_post_save_failed">Could not publish. Check your connection and try again.</string>
+    <string name="world_owner">World owner</string>
 </resources>
