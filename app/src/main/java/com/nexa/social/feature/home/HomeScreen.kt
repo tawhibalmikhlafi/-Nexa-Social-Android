@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.EmojiEmotions
@@ -251,14 +252,8 @@ private fun HomeHeader(
     ) {
         NexaWordmark(
             modifier = Modifier.weight(1f),
-            markSize = 36.dp,
+            markSize = 39.dp,
             showYear = false
-        )
-        CompactIconButton(
-            onClick = onCreatePost,
-            icon = Icons.Filled.Add,
-            contentDescription = stringResource(R.string.home_create_hint),
-            emphasized = true
         )
         CompactIconButton(
             onClick = onOpenLabs,
@@ -278,12 +273,12 @@ private fun HomeHeader(
 private fun NotificationButton(unread: Int, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(15.dp))
+            .size(42.dp)
+            .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f)),
         contentAlignment = Alignment.Center
     ) {
-        IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+        IconButton(onClick = onClick, modifier = Modifier.size(42.dp)) {
             if (unread > 0) {
                 BadgedBox(
                     badge = {
@@ -307,7 +302,7 @@ private fun NotificationIcon() {
         imageVector = Icons.Filled.Notifications,
         contentDescription = stringResource(R.string.notifications_title),
         tint = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.size(21.dp)
+        modifier = Modifier.size(20.dp)
     )
 }
 
@@ -320,8 +315,8 @@ private fun CompactIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(15.dp))
+            .size(42.dp)
+            .clip(RoundedCornerShape(14.dp))
             .background(
                 if (emphasized) androidx.compose.ui.graphics.Brush.linearGradient(
                     listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
@@ -334,7 +329,7 @@ private fun CompactIconButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+        IconButton(onClick = onClick, modifier = Modifier.size(42.dp)) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
