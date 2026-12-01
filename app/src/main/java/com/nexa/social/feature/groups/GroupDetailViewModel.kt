@@ -10,6 +10,7 @@ import com.nexa.social.core.ui.nexaApplication
 import com.nexa.social.domain.model.Group
 import com.nexa.social.domain.model.GroupMember
 import com.nexa.social.domain.model.GroupPost
+import com.nexa.social.domain.model.GroupModerationEntry
 import com.nexa.social.domain.model.GroupPostReport
 import com.nexa.social.domain.model.GroupStats
 import com.nexa.social.domain.model.ReactionKind
@@ -29,6 +30,8 @@ data class GroupDetailUiState(
     val members: List<GroupMember> = emptyList(),
     val stats: GroupStats? = null,
     val groupPostReports: List<GroupPostReport> = emptyList(),
+    val moderationLog: List<GroupModerationEntry> = emptyList(),
+    val isLoadingModerationLog: Boolean = false,
     val isLoadingReports: Boolean = false,
     val isSaving: Boolean = false,
     val isLoadingMore: Boolean = false,
@@ -247,6 +250,22 @@ class GroupDetailViewModel(
             is Resource.Success -> loadGroupPostReports()
             is Resource.Failure -> _state.update { it.copy(error = "report_review_failed") }
             Resource.Loading -> Unit
+        }
+    }
+
+    fun loadModerationLog() {
+        if (_state.value.isLoadingModerationLog || _state.value.group?.canManage != true) return
+        _state.update { it.copy(isLoadingModerationLog = true) }
+        viewModelScope.launch {
+            when (val result = repo.getGroupModerationLog(groupId)) {
+                is Resource.Success -> _state.update {
+                    it.copy(moderationLog = result.data, isLoadingModerationLog = false)
+                }
+                is Resource.Failure -> _state.update {
+                    it.copy(isLoadingModerationLog = false, error = "moderation_log_failed")
+                }
+                Resource.Loading -> _state.update { it.copy(isLoadingModerationLog = false) }
+            }
         }
     }
 
