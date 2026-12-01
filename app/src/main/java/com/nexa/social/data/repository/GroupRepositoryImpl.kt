@@ -817,15 +817,24 @@ class GroupRepositoryImpl(
         if (!mediaUrl.isNullOrBlank()) {
             val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NETWORK)
             val id = java.util.UUID.randomUUID().toString()
-            return@withContext if (sendGroupPost(uid, id, groupId, content, mediaUrl, token)) Resource.Success(id) else Resource.Failure(FailureReason.NETWORK)
+            return@withContext when (val result = sendGroupPost(uid, id, groupId, content, mediaUrl, token)) {
+                is Resource.Success -> Resource.Success(id)
+                is Resource.Failure -> result
+                Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
+            }
         }
         val id = java.util.UUID.randomUUID().toString()
         val token = accessToken.token()
-        if (token != null && sendGroupPost(uid, id, groupId, content, null, token)) {
-            Resource.Success(id)
-        } else {
-            queueGroupPost(PendingGroupPost(id, uid, groupId, content.trim(), System.currentTimeMillis()))
-            Resource.Success(id)
+        when (val result = token?.let { sendGroupPost(uid, id, groupId, content, null, it) }) {
+            is Resource.Success -> Resource.Success(id)
+            is Resource.Failure -> if (result.reason == FailureReason.NETWORK) {
+                queueGroupPost(PendingGroupPost(id, uid, groupId, content.trim(), System.currentTimeMillis()))
+                Resource.Success(id)
+            } else result
+            else -> {
+                queueGroupPost(PendingGroupPost(id, uid, groupId, content.trim(), System.currentTimeMillis()))
+                Resource.Success(id)
+            }
         }
     }
 
@@ -836,9 +845,11 @@ class GroupRepositoryImpl(
         val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
         val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NETWORK)
         val id = java.util.UUID.randomUUID().toString()
-        if (sendGroupPost(uid, id, groupId, content, mediaRefs.first(), token, mediaRefs))
-            Resource.Success(id)
-        else Resource.Failure(FailureReason.NETWORK)
+        when (val result = sendGroupPost(uid, id, groupId, content, mediaRefs.first(), token, mediaRefs)) {
+            is Resource.Success -> Resource.Success(id)
+            is Resource.Failure -> result
+            Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
+        }
     }
 
     override suspend fun deleteUploadedGroupMedia(references: List<String>) {
@@ -850,7 +861,7 @@ class GroupRepositoryImpl(
     private suspend fun sendGroupPost(
         uid: String, id: String, groupId: String, content: String,
         mediaUrl: String?, token: String, allImages: List<String> = emptyList()
-    ): Boolean {
+    ): Resource<Unit> {
         val body = JsonObject().apply {
             addProperty("id", id)
             addProperty("group_id", groupId)
@@ -866,7 +877,11 @@ class GroupRepositoryImpl(
         val request = http.authenticatedRequest("$base/group_posts", token)
             .addHeader("Prefer", "resolution=ignore-duplicates,return=minimal")
             .post(http.jsonBody(body)).build()
-        return execute(request) is Resource.Success
+        return when (val result = execute(request)) {
+            is Resource.Success -> Resource.Success(Unit)
+            is Resource.Failure -> result
+            Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
+        }
     }
 
     private suspend fun queueGroupPost(item: PendingGroupPost) {
@@ -890,7 +905,8 @@ class GroupRepositoryImpl(
 
     private suspend fun drainPostOutbox(uid: String, token: String) {
         for (item in postOutbox.value.filter { it.userId == uid }) {
-            if (!sendGroupPost(uid, item.id, item.groupId, item.content, null, token)) break
+            val result = sendGroupPost(uid, item.id, item.groupId, item.content, null, token)
+            if (result !is Resource.Success) break
             removeGroupPost(item.id)
         }
     }
@@ -1220,14 +1236,20 @@ class GroupRepositoryImpl(
         if (content.isBlank()) return@withContext Resource.Failure(FailureReason.REQUIRED)
         val id = java.util.UUID.randomUUID().toString()
         val token = accessToken.token()
-        if (token != null && sendGroupComment(uid, id, postId, content, parentId, token)) {
-            return@withContext Resource.Success(id)
+        when (val result = token?.let { sendGroupComment(uid, id, postId, content, parentId, it) }) {
+            is Resource.Success -> Resource.Success(id)
+            is Resource.Failure -> if (result.reason == FailureReason.NETWORK) {
+                queueGroupComment(PendingGroupComment(id, uid, postId, content.trim(), parentId, System.currentTimeMillis()))
+                Resource.Success(id)
+            } else result
+            else -> {
+                queueGroupComment(PendingGroupComment(id, uid, postId, content.trim(), parentId, System.currentTimeMillis()))
+                Resource.Success(id)
+            }
         }
-        queueGroupComment(PendingGroupComment(id, uid, postId, content.trim(), parentId, System.currentTimeMillis()))
-        Resource.Success(id)
     }
 
-    private suspend fun sendGroupComment(uid: String, id: String, postId: String, content: String, parentId: String?, token: String): Boolean {
+    private suspend fun sendGroupComment(uid: String, id: String, postId: String, content: String, parentId: String?, token: String): Resource<Unit> {
         val body = JsonObject().apply {
             addProperty("id", id)
             addProperty("post_id", postId)
@@ -1238,7 +1260,11 @@ class GroupRepositoryImpl(
         val request = http.authenticatedRequest("$base/group_post_comments", token)
             .addHeader("Prefer", "resolution=ignore-duplicates,return=minimal")
             .post(http.jsonBody(body)).build()
-        return execute(request) is Resource.Success
+        return when (val result = execute(request)) {
+            is Resource.Success -> Resource.Success(Unit)
+            is Resource.Failure -> result
+            Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
+        }
     }
 
     private suspend fun queueGroupComment(item: PendingGroupComment) {
@@ -1262,7 +1288,8 @@ class GroupRepositoryImpl(
 
     private suspend fun drainCommentOutbox(uid: String, token: String) {
         for (item in commentOutbox.value.filter { it.userId == uid }) {
-            if (!sendGroupComment(uid, item.id, item.postId, item.content, item.parentId, token)) break
+            val result = sendGroupComment(uid, item.id, item.postId, item.content, item.parentId, token)
+            if (result !is Resource.Success) break
             removeGroupComment(item.id)
         }
     }
