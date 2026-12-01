@@ -12,6 +12,10 @@ import com.nexa.social.core.storage.PreferenceStorage
 import com.nexa.social.domain.model.Clip
 import com.nexa.social.domain.model.ClipComment
 import com.nexa.social.domain.model.SessionState
+import com.nexa.social.domain.model.ReportReason
+import com.nexa.social.domain.model.ReportTargetType
+import com.nexa.social.domain.model.UserSummary
+import com.nexa.social.domain.repository.PrivacyRepository
 import com.nexa.social.domain.repository.ClipRepository
 import com.nexa.social.domain.repository.UserRepository
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,7 +30,8 @@ import kotlinx.coroutines.launch
 class ClipsViewModel(
     private val clipRepository: ClipRepository,
     private val preferenceStorage: PreferenceStorage,
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
+    private val privacyRepository: PrivacyRepository
 ) : ViewModel() {
 
     val followingIds: StateFlow<Set<String>> = userRepository.observeFollowingIds()
@@ -117,6 +122,17 @@ class ClipsViewModel(
 
     fun loadMore() = viewModelScope.launch { clipRepository.loadMore() }
 
+    fun reportClip(clipId: String, reason: ReportReason, onResult: (Boolean) -> Unit) =
+        viewModelScope.launch {
+            val result = privacyRepository.submitReport(ReportTargetType.CLIP, clipId, reason, "")
+            onResult(result is Resource.Success)
+        }
+
+    fun blockAuthor(author: UserSummary, onResult: (Boolean) -> Unit) =
+        viewModelScope.launch {
+            onResult(privacyRepository.block(author) is Resource.Success)
+        }
+
     fun recordView(clipId: String) = viewModelScope.launch { clipRepository.recordView(clipId) }
     fun toggleLike(clipId: String) = viewModelScope.launch { clipRepository.toggleLike(clipId) }
 
@@ -142,7 +158,7 @@ class ClipsViewModel(
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val container = nexaApplication().container
-                ClipsViewModel(container.clipRepository, container.preferenceStorage, container.userRepository)
+                ClipsViewModel(container.clipRepository, container.preferenceStorage, container.userRepository, container.privacyRepository)
             }
         }
     }
