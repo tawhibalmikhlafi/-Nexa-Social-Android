@@ -290,6 +290,7 @@ interface SpaceRepository {
 }
 
 interface ClipRepository {
+    suspend fun fetchClipById(id: String): Clip? = null
     suspend fun loadMore() {}
     fun observeClips(): Flow<List<Clip>>
     fun observeClip(id: String): Flow<Clip?>
