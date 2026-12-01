@@ -164,9 +164,10 @@ class SupabaseWorldDataSource(
         if (!response.successful) return@withContext null
         val rows = runCatching { JsonParser.parseString(response.body).asJsonArray }.getOrNull()
             ?: return@withContext null
-        val reactionResponse = http.execute(http.authenticatedRequest(
-            "${http.config.restUrl}/nexa_world_post_reactions?select=post_id,user_id,reaction", access
-        ).get().build()).getOrNull()
+        val postIds = rows.mapNotNull { runCatching { it.asJsonObject.string("id") }.getOrNull() }
+        val reactionResponse = if (postIds.isNotEmpty()) http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_post_reactions?select=post_id,user_id,reaction&post_id=in.(${postIds.joinToString(",")})", access
+        ).get().build()).getOrNull() else null
         val reactions = if (reactionResponse?.successful == true) runCatching {
             JsonParser.parseString(reactionResponse.body).asJsonArray.map { it.asJsonObject }
         }.getOrDefault(emptyList()) else emptyList()
