@@ -112,6 +112,10 @@ fun ClipDetailScreen(
     val clips by viewModel.clips.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHost = LocalSnackbarHostState.current
+    val playbackController = remember { ReelPlaybackController(context) }
+    DisposableEffect(playbackController) {
+        onDispose { playbackController.release() }
+    }
     val screenScope = rememberCoroutineScope()
     val autoplay by viewModel.videoAutoplay.collectAsStateWithLifecycle()
     val dataSaver by viewModel.dataSaver.collectAsStateWithLifecycle()
@@ -133,6 +137,13 @@ fun ClipDetailScreen(
         }
     }
     val clip = clips.getOrNull(pagerState.currentPage)
+    LaunchedEffect(pagerState.currentPage, clips, dataSaver, reduceMotion) {
+        playbackController.retain(
+            clip?.videoUri,
+            clips.getOrNull(pagerState.currentPage + 1)?.videoUri,
+            enablePreload = !dataSaver && !reduceMotion
+        )
+    }
     var playing by remember(clipId) { mutableStateOf(autoplay && !dataSaver && !reduceMotion) }
     var showComments by remember(clipId) { mutableStateOf(false) }
     var resumeAfterComments by remember(clipId) { mutableStateOf(false) }
@@ -190,6 +201,7 @@ fun ClipDetailScreen(
         if (!videoUri.isNullOrBlank()) {
             ClipVideo(
                 uri = videoUri,
+                playbackController = playbackController,
                 playing = playing && !showComments,
                 muted = muted,
                 onTogglePlayback = { playing = !playing },
@@ -484,7 +496,7 @@ fun ClipDetailScreen(
 }
 
 @Composable
-private fun ClipVideo(uri: String, playing: Boolean, muted: Boolean, onTogglePlayback: () -> Unit, onQualifiedView: () -> Unit) {
+private fun ClipVideo(uri: String, playbackController: ReelPlaybackController, playing: Boolean, muted: Boolean, onTogglePlayback: () -> Unit, onQualifiedView: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val shouldPlay by rememberUpdatedState(playing)
@@ -497,19 +509,10 @@ private fun ClipVideo(uri: String, playing: Boolean, muted: Boolean, onTogglePla
     var durationMs by remember(uri) { mutableStateOf(0L) }
     var seeking by remember(uri) { mutableStateOf(false) }
     var seekValue by remember(uri) { mutableStateOf(0f) }
-    val player = remember(uri) {
-        ExoPlayer.Builder(context).build().apply {
-            repeatMode = Player.REPEAT_MODE_ONE
-            setMediaItem(MediaItem.fromUri(uri))
-            playWhenReady = false
-            addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) { playbackError = true; buffering = false }
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    buffering = playbackState == Player.STATE_BUFFERING
-                }
-            })
-            prepare()
-        }
+    val player = remember(uri, playbackController) { playbackController.get(uri) }
+    LaunchedEffect(player) {
+        playbackError = player.playerError != null
+        buffering = player.playbackState == Player.STATE_BUFFERING
     }
     LaunchedEffect(playing, player) {
         if (playing) player.play() else player.pause()
@@ -532,6 +535,16 @@ private fun ClipVideo(uri: String, playing: Boolean, muted: Boolean, onTogglePla
         }
     }
     DisposableEffect(player, lifecycleOwner) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                playbackError = true
+                buffering = false
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                buffering = playbackState == Player.STATE_BUFFERING
+            }
+        }
+        player.addListener(listener)
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> player.pause()
@@ -542,7 +555,8 @@ private fun ClipVideo(uri: String, playing: Boolean, muted: Boolean, onTogglePla
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            player.release()
+            player.removeListener(listener)
+            runCatching { player.pause() }
         }
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
