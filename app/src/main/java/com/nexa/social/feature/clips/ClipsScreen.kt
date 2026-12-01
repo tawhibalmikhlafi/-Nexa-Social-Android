@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -32,6 +33,8 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -70,7 +73,6 @@ import com.nexa.social.R
 import com.nexa.social.core.common.TimeUtils
 import com.nexa.social.core.ui.LocalSnackbarHostState
 import com.nexa.social.core.ui.failureMessageRes
-import com.nexa.social.ui.components.AccountRequiredBanner
 import com.nexa.social.ui.components.LocalDataBanner
 import com.nexa.social.ui.components.NexaAvatar
 import com.nexa.social.ui.components.NexaBottomSheet
@@ -98,11 +100,11 @@ fun ClipsScreen(
         else -> clips
     }
     val isRemote by viewModel.isRemote.collectAsStateWithLifecycle()
+    val uploadProgress by viewModel.uploadProgress.collectAsStateWithLifecycle()
     val snackbarHost = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var showAdd by remember { mutableStateOf(false) }
-    val addedMessage = stringResource(R.string.clip_added)
     val gridState = rememberLazyGridState()
     val nearFeedEnd by remember { derivedStateOf {
         val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
@@ -121,6 +123,9 @@ fun ClipsScreen(
     var audioVolume by remember { mutableStateOf(1f) }
     var videoFilter by remember { mutableStateOf("original") }
     var exporting by remember { mutableStateOf(false) }
+    // "complete" is only set after the video and the Supabase clip row both succeed.
+    var uploadResult by remember { mutableStateOf("idle") }
+    var uploadError by remember { mutableStateOf<String?>(null) }
     var creationStep by remember { mutableIntStateOf(0) }
     var showAdvancedEditing by remember { mutableStateOf(false) }
 
@@ -145,7 +150,11 @@ fun ClipsScreen(
             title = stringResource(R.string.clips_title),
             onBack = onBack,
             actions = {
-                IconButton(onClick = { showAdd = true }) {
+                IconButton(onClick = {
+                    uploadResult = "idle"
+                    uploadError = null
+                    showAdd = true
+                }) {
                     Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.clip_add_title))
                 }
             }
@@ -287,18 +296,56 @@ fun ClipsScreen(
                 pendingVideo = null
                 caption = ""
                 creationStep = 0
+                uploadResult = "idle"
+                uploadError = null
             }
         }) {
             SheetTitle(
-                when (creationStep) {
-                    0 -> "اختيار فيديو الريلز"
-                    1 -> "تحرير الفيديو"
-                    else -> "معاينة ونشر الريلز"
+                when (uploadResult) {
+                    "complete" -> "تم التحميل"
+                    "queued" -> "بانتظار استكمال الرفع"
+                    "local" -> "تم حفظ المقطع"
+                    else -> when (creationStep) {
+                        0 -> "اختيار فيديو الريلز"
+                        1 -> "تحرير الفيديو"
+                        else -> "معاينة ونشر الريلز"
+                    }
                 }
             )
-            AccountRequiredBanner(text = stringResource(R.string.clip_requires_account))
             Spacer(Modifier.height(NexaSpacing.sm))
-            when (creationStep) {
+            if (uploadResult == "complete" || uploadResult == "queued" || uploadResult == "local") {
+                Text(
+                    when (uploadResult) {
+                        "complete" -> "تم التحميل ونشر الريلز بنجاح"
+                        "queued" -> "تم حفظ الريلز في قائمة الانتظار. سيُستكمل الرفع عند عودة الاتصال."
+                        else -> "تم حفظ الفيديو على جهازك"
+                    },
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Spacer(Modifier.height(NexaSpacing.sm))
+                if (uploadResult == "complete") {
+                    LinearProgressIndicator(
+                        progress = { 1f },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                    Text("100٪ — تم التحميل",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+                Button(onClick = {
+                    showAdd = false
+                    pendingVideo = null
+                    caption = ""
+                    creationStep = 0
+                    uploadResult = "idle"
+                    uploadError = null
+                }, modifier = Modifier.fillMaxWidth()) { Text("تم") }
+            } else when (creationStep) {
                 0 -> {
                     Text("اختر الفيديو من جهازك، وبعدها يمكنك قصّه وضبط الغلاف والصوت قبل النشر.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -372,8 +419,46 @@ fun ClipsScreen(
                         onValueChange = { caption = it.take(2200) },
                         label = stringResource(R.string.clip_caption_hint)
                     )
-                    Text("${caption.length}/2200", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${caption.length}/2200", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface)
+                    uploadError?.let { error ->
+                        Text(error, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error)
+                    }
+                    if (exporting) {
+                        Spacer(Modifier.height(NexaSpacing.sm))
+                        Text(
+                            when {
+                                uploadProgress >= 90 -> "جارٍ حفظ الريلز في قاعدة البيانات..."
+                                uploadProgress > 0 -> "جارٍ رفع الفيديو إلى الخادم..."
+                                else -> "جارٍ تجهيز الفيديو للرفع..."
+                            },
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        if (uploadProgress > 0) {
+                            LinearProgressIndicator(
+                                progress = { uploadProgress.coerceIn(0, 100) / 100f },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            Text(
+                                "${uploadProgress.coerceIn(0,100)}٪",
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(NexaSpacing.sm))
                     TextButton(enabled = !exporting, onClick = { creationStep = 1 }) { Text("العودة إلى التحرير") }
                     Button(
@@ -383,6 +468,8 @@ fun ClipsScreen(
                             val video = pendingVideo
                             if (video != null) {
                                 exporting = true
+                                uploadResult = "idle"
+                                uploadError = null
                                 scope.launch {
                                     val start = trimStartMs.toLong()
                                     val endMs = trimEndMs.toLong().coerceAtLeast(start + 1000L)
@@ -392,21 +479,21 @@ fun ClipsScreen(
                                         snackbarHost?.showSnackbar("تعذر تحرير الفيديو")
                                     } else {
                                         val cover = ClipVideoEditor.extractCover(context, edited, coverPositionMs.toLong().coerceAtLeast(0L))
-                                        viewModel.addClip(edited, caption.trim(), cover) { reason ->
+                                        viewModel.addClip(edited, caption.trim(), cover) { reason, isUploaded ->
                                             exporting = false
                                             if (isRemote) {
                                                 runCatching { java.io.File(android.net.Uri.parse(edited).path.orEmpty()).delete() }
                                                 cover?.let { runCatching { java.io.File(android.net.Uri.parse(it).path.orEmpty()).delete() } }
                                             }
                                             if (reason == null) {
-                                                snackbarHost?.let { host -> scope.launch { host.showSnackbar(addedMessage) } }
-                                                showAdd = false
-                                                pendingVideo = null
-                                                caption = ""
-                                                creationStep = 0
+                                                uploadResult = when {
+                                                    !isRemote -> "local"
+                                                    isUploaded -> "complete"
+                                                    else -> "queued"
+                                                }
                                             } else {
-                                                val message = context.getString(failureMessageRes(reason))
-                                                snackbarHost?.let { host -> scope.launch { host.showSnackbar(message) } }
+                                                uploadError = context.getString(failureMessageRes(reason))
+                                                snackbarHost?.let { host -> scope.launch { host.showSnackbar(uploadError.orEmpty()) } }
                                             }
                                         }
                                     }
@@ -418,7 +505,8 @@ fun ClipsScreen(
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text(if (exporting) "جارٍ تجهيز الفيديو ورفعه..." else "نشر الريلز")
+                        Text(if (exporting) "جارٍ تجهيز الفيديو ورفعه..." else "نشر الريلز",
+                            fontWeight = FontWeight.Bold)
                     }
                 }
             }
