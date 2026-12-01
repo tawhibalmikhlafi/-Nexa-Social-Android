@@ -66,6 +66,7 @@ import com.nexa.social.data.remote.SupabasePostDataSource
 import com.nexa.social.data.remote.SupabaseSafetyDataSource
 import com.nexa.social.data.remote.SupabaseStorageDataSource
 import com.nexa.social.data.remote.SupabaseStoryDataSource
+import com.nexa.social.data.remote.SupabaseWorldDataSource
 import com.nexa.social.data.remote.SupabaseUserDataSource
 import com.nexa.social.data.remote.SupabaseProfileExperienceDataSource
 import com.nexa.social.data.remote.SupabaseOwnerAdminDataSource
@@ -451,7 +452,14 @@ class DefaultAppContainer(context: Context) : AppContainer {
             communityLocal,
             userRepository,
             preferenceStorage.session,
-            achievementRepository
+            achievementRepository,
+            remoteWorlds = supabaseHttp?.let { http ->
+                SupabaseWorldDataSource(
+                    http = http,
+                    token = { supabaseTokens?.currentSession()?.accessToken },
+                    uid = { supabaseTokens?.currentSession()?.userId }
+                )
+            }
         )
     override val storyRepository: StoryRepository =
         StoryRepositoryImpl(
