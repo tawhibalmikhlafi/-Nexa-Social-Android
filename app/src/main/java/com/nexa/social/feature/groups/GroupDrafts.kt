@@ -6,7 +6,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
-import com.nexa.social.core.ui.nexaApplication
+import com.nexa.social.NexaApplication
 
 /**
  * Keep text drafts on private app storage, scoped to the signed-in account and item.
@@ -15,7 +15,7 @@ import com.nexa.social.core.ui.nexaApplication
 @Composable
 internal fun rememberGroupDraftText(kind: String, itemId: String): MutableState<String> {
     val context = LocalContext.current
-    val uid = nexaApplication().container.authSession?.currentUid()
+    val uid = (context.applicationContext as NexaApplication).container.authSession?.currentUid()
     val storage = context.getSharedPreferences("nexa_group_drafts", android.content.Context.MODE_PRIVATE)
     val draftKey = uid?.let { "v1:$it:$kind:$itemId" }
     val text = rememberSaveable(draftKey) {
