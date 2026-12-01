@@ -162,11 +162,21 @@ fun ClipsScreen(
         }
 
         if (visibleClips.isEmpty()) {
-            NexaEmptyState(
-                icon = Icons.Filled.Videocam,
-                title = if (showFollowing) "لا توجد ريلزات من الحسابات التي تتابعها" else stringResource(R.string.clips_empty_title),
-                body = if (showFollowing) "تابع أصحاب الريلزات أو اختر «لك» لاكتشاف مقاطع جديدة" else stringResource(R.string.clips_empty_body)
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                NexaEmptyState(
+                    icon = Icons.Filled.Videocam,
+                    title = if (showFollowing) "لا توجد ريلزات من الحسابات التي تتابعها" else stringResource(R.string.clips_empty_title),
+                    body = if (showFollowing) "تابع أصحاب الريلزات أو اختر «لك» لاكتشاف مقاطع جديدة" else stringResource(R.string.clips_empty_body)
+                )
+                if (showFollowing && clips.isNotEmpty()) {
+                    TextButton(onClick = { viewModel.loadMore() }) {
+                        Text("البحث في مزيد من الريلزات")
+                    }
+                }
+            }
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
