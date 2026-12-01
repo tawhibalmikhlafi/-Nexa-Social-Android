@@ -1053,7 +1053,13 @@ class MessageRepositoryImpl(
         runCatching {
             withContext(Dispatchers.IO) {
                 val uri = Uri.parse(path)
-                if (uri.scheme == "file") File(uri.path.orEmpty()).delete()
+                val context = appContext
+                if (uri.scheme == "file" && context != null) {
+                    val candidate = File(uri.path.orEmpty())
+                    if (isOwnedMessageAttachment(candidate, context.filesDir, context.cacheDir)) {
+                        candidate.delete()
+                    }
+                }
             }
         }
     }
