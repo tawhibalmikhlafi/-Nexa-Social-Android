@@ -245,6 +245,7 @@ interface CommunityRepository {
     suspend fun refresh() {}
     suspend fun refreshCommunityPosts(communityId: String) {}
     suspend fun refreshCommunityMembers(communityId: String) {}
+    fun worldChanges(): Flow<String> = kotlinx.coroutines.flow.emptyFlow()
     suspend fun createCommunity(
         name: String,
         description: String,
