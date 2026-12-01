@@ -39,8 +39,8 @@ class SupabaseClipDataSource(
 ) {
     private val signedUrlCache = ConcurrentHashMap<String, Pair<Long, String>>()
     private val refreshSignal = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    private val pageSize = 24
-    @Volatile private var requestedLimit = pageSize
+    private val pageSize = ClipFeedPaging.PAGE_SIZE
+    @Volatile private var requestedPages = 1
     @Volatile private var lastFetchedCount = 0
     private val restUrl get() = config.restUrl
 
@@ -48,8 +48,8 @@ class SupabaseClipDataSource(
 
     /** Fetch subsequent feed batches only when the user approaches the last loaded row. */
     fun requestNextPage() {
-        if (lastFetchedCount >= requestedLimit && requestedLimit < 500) {
-            requestedLimit += pageSize
+        if (lastFetchedCount >= requestedPages * pageSize && requestedPages < 20) {
+            requestedPages += 1
             notifyChanged()
         }
     }
@@ -59,7 +59,24 @@ class SupabaseClipDataSource(
             val uid = currentUid()
             val token = accessToken()
             if (token != null) {
-                val rows = fetchRows("clips?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)&order=created_at.desc,id.desc&limit=$requestedLimit", token)
+                val fetched = mutableListOf<JsonObject>()
+                var cursor: ClipFeedCursor? = null
+                var failed = false
+                for (index in 0 until requestedPages) {
+                    val page = fetchRows(ClipFeedPaging.query(cursor), token)
+                    if (page == null) {
+                        failed = true
+                        break
+                    }
+                    fetched.addAll(page)
+                    if (page.size < pageSize) break
+                    val last = page.last()
+                    val created = last.string("created_at")
+                    val id = last.string("id")
+                    if (created.isNullOrBlank() || id.isNullOrBlank()) break
+                    cursor = ClipFeedCursor(created, id)
+                }
+                val rows = if (failed) null else fetched
                 if (rows != null) {
                     lastFetchedCount = rows.size
                     val likes = fetchRows("clip_likes?select=clip_id&user_id=eq.${encode(uid.orEmpty())}", token)
