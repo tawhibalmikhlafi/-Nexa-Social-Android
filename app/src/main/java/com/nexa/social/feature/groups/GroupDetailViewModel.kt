@@ -210,10 +210,17 @@ class GroupDetailViewModel(
         }
     }
 
-    fun deletePost(postId: String) = viewModelScope.launch {
-        when (repo.deletePost(postId)) {
-            is Resource.Success -> refreshPosts()
-            else -> _state.update { it.copy(error = "delete_failed") }
+    fun deletePost(postId: String) {
+        if (!pendingPostActions.add("delete:$postId")) return
+        viewModelScope.launch {
+            try {
+                when (repo.deletePost(postId)) {
+                    is Resource.Success -> refreshPosts()
+                    else -> _state.update { it.copy(error = "delete_failed") }
+                }
+            } finally {
+                pendingPostActions.remove("delete:$postId")
+            }
         }
     }
 
