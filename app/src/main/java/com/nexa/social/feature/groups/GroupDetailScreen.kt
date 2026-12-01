@@ -105,10 +105,10 @@ fun GroupDetailScreen(
     viewModel: GroupDetailViewModel = viewModel(factory = GroupDetailViewModel.factory(groupId)),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var postText by remember { mutableStateOf("") }
-    var postImageUris by remember { mutableStateOf<List<String>>(emptyList()) }
+    val postText = state.postDraftText
+    val postImageUris = state.postDraftImages
     val pickPostImages = rememberMultipleImagePicker(5) { picked ->
-        postImageUris = (postImageUris + picked.map { it.toString() }).distinct().take(5)
+        viewModel.updatePostDraft(postText, postImageUris + picked.map { it.toString() })
     }
     var selectedTab by remember(groupId) { mutableStateOf("posts") }
     var showJoinDialog by remember { mutableStateOf(false) }
@@ -349,17 +349,18 @@ fun GroupDetailScreen(
                                 item {
                                     GroupComposer(
                                         text = postText,
-                                        onTextChange = { postText = it },
+                                        onTextChange = { viewModel.updatePostDraft(it, postImageUris) },
                                         imageUris = postImageUris,
                                         onPickImages = pickPostImages,
-                                        onRemoveImage = { image -> postImageUris = postImageUris - image },
+                                        onRemoveImage = { image -> viewModel.updatePostDraft(postText, postImageUris - image) },
                                         isSaving = state.isSaving,
                                         onPublish = {
                                             val submitted = postText
                                             val images = postImageUris
                                             viewModel.createPost(submitted, images) {
-                                                if (postText == submitted) postText = ""
-                                                if (postImageUris == images) postImageUris = emptyList()
+                                                if (state.postDraftText == submitted && state.postDraftImages == images) {
+                                                    viewModel.updatePostDraft("", emptyList())
+                                                }
                                             }
                                         },
                                         modifier = Modifier.padding(horizontal = NexaSpacing.lg)
