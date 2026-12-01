@@ -59,13 +59,15 @@ class GroupCommentsViewModel(
         }
     }
 
-    fun add(content: String, parentId: String?) {
-        if (content.isBlank()) return
+    fun add(content: String, parentId: String?, onAccepted: () -> Unit = {}) {
+        val normalized = content.trim()
+        if (normalized.isBlank() || _state.value.isSaving) return
         viewModelScope.launch {
-            _state.update { it.copy(isSaving = true) }
-            when (repo.addComment(postId, content, parentId)) {
+            _state.update { it.copy(isSaving = true, error = null) }
+            when (repo.addComment(postId, normalized, parentId)) {
                 is Resource.Success -> {
                     _state.update { it.copy(isSaving = false) }
+                    onAccepted()
                     load()
                 }
                 else -> _state.update { it.copy(isSaving = false, error = "comment_failed") }
