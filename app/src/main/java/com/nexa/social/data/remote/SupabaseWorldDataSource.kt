@@ -119,6 +119,14 @@ class SupabaseWorldDataSource(
         val reactions = if (reactionResponse?.successful == true) runCatching {
             JsonParser.parseString(reactionResponse.body).asJsonArray.map { it.asJsonObject }
         }.getOrDefault(emptyList()) else emptyList()
+        val authorIds = rows.mapNotNull { runCatching { it.asJsonObject.string("author_id") }.getOrNull() }.distinct()
+        val profileResponse = if (authorIds.isNotEmpty()) http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/profiles?select=id,username,display_name,avatar_url&id=in.(${authorIds.joinToString(",")})", access
+        ).get().build()).getOrNull() else null
+        val profiles = if (profileResponse?.successful == true) runCatching {
+            JsonParser.parseString(profileResponse.body).asJsonArray.map { it.asJsonObject }
+                .associateBy { it.string("id") }
+        }.getOrDefault(emptyMap()) else emptyMap()
         rows.mapNotNull { element ->
             runCatching {
                 val row = element.asJsonObject
@@ -127,7 +135,10 @@ class SupabaseWorldDataSource(
                 val mine = reactions.firstOrNull { it.string("post_id") == id && it.string("user_id") == userId }
                 CommunityPost(
                     id = id, communityId = worldId,
-                    author = UserSummary(authorId, authorId.take(8), authorId.take(8), null, AccountOrigin.REMOTE_ACCOUNT),
+                    author = profiles[authorId]?.let { profile ->
+                        UserSummary(authorId, profile.string("username") ?: authorId.take(8),
+                            profile.string("display_name") ?: authorId.take(8), profile.string("avatar_url"), AccountOrigin.REMOTE_ACCOUNT)
+                    } ?: UserSummary(authorId, authorId.take(8), authorId.take(8), null, AccountOrigin.REMOTE_ACCOUNT),
                     text = row.string("body").orEmpty(), imageUri = null,
                     createdAt = runCatching { Instant.parse(row.string("created_at")).toEpochMilli() }.getOrDefault(0L),
                     likeCount = reactions.count { it.string("post_id") == id },
