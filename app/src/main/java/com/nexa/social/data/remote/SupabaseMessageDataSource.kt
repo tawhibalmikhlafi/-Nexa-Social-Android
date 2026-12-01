@@ -161,6 +161,16 @@ class SupabaseMessageDataSource(
         return rows.mapNotNull { parseMessage(it, uid) }.reversed()
     }
 
+    /** Server-side content search, scoped automatically by the messages SELECT RLS policy. */
+    suspend fun findConversationIdsContaining(query: String): Set<String> {
+        val trimmed = query.trim().take(80)
+        if (trimmed.length < 2) return emptySet()
+        val escaped = trimmed.replace("%", "\\\\%").replace("_", "\\\\_")
+        val rows = fetchRows("messages?select=conversation_id&text=ilike.*${encode(escaped)}*&limit=250")
+            ?: return emptySet()
+        return rows.mapNotNull { it.string("conversation_id") }.toSet()
+    }
+
     fun observeStarredMessages(uid: String): Flow<List<Message>> = flow {
         while (currentCoroutineContext().isActive) {
             val rows = fetchRows(
