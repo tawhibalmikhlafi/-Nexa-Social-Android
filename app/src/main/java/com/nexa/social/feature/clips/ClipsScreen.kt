@@ -91,7 +91,12 @@ fun ClipsScreen(
     val clips by viewModel.clips.collectAsStateWithLifecycle()
     val followingIds by viewModel.followingIds.collectAsStateWithLifecycle()
     var showFollowing by remember { mutableStateOf(false) }
-    val visibleClips = if (showFollowing) clips.filter { it.author.id in followingIds } else clips
+    var showSaved by remember { mutableStateOf(false) }
+    val visibleClips = when {
+        showSaved -> clips.filter { it.savedByMe }
+        showFollowing -> clips.filter { it.author.id in followingIds }
+        else -> clips
+    }
     val isRemote by viewModel.isRemote.collectAsStateWithLifecycle()
     val snackbarHost = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
@@ -150,14 +155,19 @@ fun ClipsScreen(
             horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
         ) {
             FilterChip(
-                selected = !showFollowing,
-                onClick = { showFollowing = false; scope.launch { gridState.scrollToItem(0) } },
+                selected = !showFollowing && !showSaved,
+                onClick = { showFollowing = false; showSaved = false; scope.launch { gridState.scrollToItem(0) } },
                 label = { Text("لك") }
             )
             FilterChip(
                 selected = showFollowing,
-                onClick = { showFollowing = true; scope.launch { gridState.scrollToItem(0) } },
+                onClick = { showFollowing = true; showSaved = false; scope.launch { gridState.scrollToItem(0) } },
                 label = { Text("المتابَعون") }
+            )
+            FilterChip(
+                selected = showSaved,
+                onClick = { showSaved = true; showFollowing = false; scope.launch { gridState.scrollToItem(0) } },
+                label = { Text("المحفوظات") }
             )
         }
         if (!isRemote) {
@@ -174,8 +184,8 @@ fun ClipsScreen(
             ) {
                 NexaEmptyState(
                     icon = Icons.Filled.Videocam,
-                    title = if (showFollowing) "لا توجد ريلزات من الحسابات التي تتابعها" else stringResource(R.string.clips_empty_title),
-                    body = if (showFollowing) "تابع أصحاب الريلزات أو اختر «لك» لاكتشاف مقاطع جديدة" else stringResource(R.string.clips_empty_body)
+                    title = if (showSaved) "لا توجد ريلزات محفوظة" else if (showFollowing) "لا توجد ريلزات من الحسابات التي تتابعها" else stringResource(R.string.clips_empty_title),
+                    body = if (showSaved) "احفظ الريلزات التي تعجبك لتعود إليها هنا" else if (showFollowing) "تابع أصحاب الريلزات أو اختر «لك» لاكتشاف مقاطع جديدة" else stringResource(R.string.clips_empty_body)
                 )
                 if (showFollowing && clips.isNotEmpty()) {
                     TextButton(onClick = { viewModel.loadMore() }) {
