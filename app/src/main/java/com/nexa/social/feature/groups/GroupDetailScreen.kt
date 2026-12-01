@@ -22,6 +22,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Favorite
@@ -30,6 +36,8 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -53,6 +61,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -100,17 +110,23 @@ fun GroupDetailScreen(
     var showJoinDialog by remember { mutableStateOf(false) }
     var joinMessage by remember { mutableStateOf("") }
     var postToDelete by remember { mutableStateOf<GroupPost?>(null) }
+    var postToEdit by remember { mutableStateOf<GroupPost?>(null) }
+    var editedPostText by remember { mutableStateOf("") }
     var postToReport by remember { mutableStateOf<GroupPost?>(null) }
     var reportReason by remember { mutableStateOf("spam") }
     var reportNote by remember { mutableStateOf("") }
     var showGroupReports by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
+    val shareContext = LocalContext.current
 
     val errorMessage = when (state.error) {
         "load_failed" -> stringResource(R.string.groups_load_failed)
         "delete_failed" -> stringResource(R.string.groups_delete_failed)
         "post_failed" -> stringResource(R.string.groups_post_failed)
         "upload_failed" -> "تعذر رفع الصورة. بقيت المسودة لتتمكن من المحاولة مجددًا."
+        "edit_failed" -> "تعذر تعديل المنشور"
+        "save_failed" -> "تعذر حفظ المنشور"
+        "pin_failed" -> "تعذر تثبيت المنشور"
         "join_failed" -> stringResource(R.string.groups_join_failed)
         "leave_failed" -> stringResource(R.string.groups_leave_failed)
         "reaction_failed" -> stringResource(R.string.groups_reaction_failed)
@@ -307,6 +323,17 @@ fun GroupDetailScreen(
                                         onComments = { onOpenComments(groupId, post.id) },
                                         onDelete = { postToDelete = post },
                                         onReport = { postToReport = post },
+                                        onSave = { viewModel.toggleSaved(post.id) },
+                                        onPin = { viewModel.togglePinned(post.id) },
+                                        onEdit = { editedPostText = post.content; postToEdit = post },
+                                        onShare = {
+                                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_TEXT,
+                                                    com.nexa.social.core.navigation.DeepLinkRouter.groupPostLink(groupId, post.id))
+                                            }
+                                            runCatching { shareContext.startActivity(Intent.createChooser(intent, "مشاركة المنشور")) }
+                                        },
                                         onOpenProfile = onOpenProfile,
                                         modifier = Modifier.padding(horizontal = NexaSpacing.lg)
                                     )
@@ -371,6 +398,36 @@ fun GroupDetailScreen(
                 }
             }
         }
+    }
+
+    if (postToEdit != null) {
+        AlertDialog(
+            onDismissRequest = { postToEdit = null },
+            title = { Text("تعديل منشور المجموعة") },
+            text = {
+                OutlinedTextField(
+                    value = editedPostText,
+                    onValueChange = { editedPostText = it.take(4000) },
+                    minLines = 3, maxLines = 6,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = editedPostText.isNotBlank(),
+                    onClick = {
+                        postToEdit?.let { post ->
+                            viewModel.editPost(post.id, editedPostText) { ok ->
+                                if (ok) postToEdit = null
+                            }
+                        }
+                    }
+                ) { Text("حفظ التعديل") }
+            },
+            dismissButton = {
+                TextButton(onClick = { postToEdit = null }) { Text("إلغاء") }
+            }
+        )
     }
 
     if (postToReport != null) {
@@ -525,7 +582,13 @@ private fun GroupHero(
             modifier = Modifier.fillMaxWidth(),
             height = 116.dp,
         )
-        Column(modifier = Modifier.padding(NexaSpacing.lg)) {
+        Column(modifier = Modifier.padding(NexaSpacing.md)) {
+            if (post.pinnedAt != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.PushPin, null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(" منشور مثبت", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 NexaAvatar(
                     displayName = group.name,
@@ -851,9 +914,14 @@ private fun GroupPostCard(
     onComments: () -> Unit,
     onDelete: () -> Unit,
     onReport: () -> Unit,
+    onSave: () -> Unit,
+    onPin: () -> Unit,
+    onEdit: () -> Unit,
+    onShare: () -> Unit,
     onOpenProfile: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var menuOpen by remember(post.id) { mutableStateOf(false) }
     val meta = buildString {
         append(TimeUtils.relativeFromNow(post.createdAt))
         if (post.editedAt != null) {
@@ -892,24 +960,50 @@ private fun GroupPostCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (canReport) {
-                    IconButton(onClick = onReport) {
-                        Icon(
-                            imageVector = Icons.Filled.Flag,
-                            contentDescription = stringResource(R.string.groups_report_post),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "خيارات المنشور",
+                            tint = MaterialTheme.colorScheme.onSurface)
                     }
-                }
-                if (post.isAuthor || canManage) {
-                    IconButton(onClick = onDelete) {
-                        Icon(
-                            imageVector = Icons.Filled.Delete,
-                            contentDescription = stringResource(R.string.groups_delete_post),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(if (post.savedByMe) "إزالة من المحفوظات" else "حفظ المنشور") },
+                            leadingIcon = { Icon(if (post.savedByMe) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, null) },
+                            onClick = { menuOpen = false; onSave() }
                         )
+                        DropdownMenuItem(
+                            text = { Text("مشاركة الرابط") },
+                            leadingIcon = { Icon(Icons.Filled.Share, null) },
+                            onClick = { menuOpen = false; onShare() }
+                        )
+                        if (canManage) {
+                            DropdownMenuItem(
+                                text = { Text(if (post.pinnedAt != null) "إلغاء التثبيت" else "تثبيت المنشور") },
+                                leadingIcon = { Icon(Icons.Filled.PushPin, null) },
+                                onClick = { menuOpen = false; onPin() }
+                            )
+                        }
+                        if (post.isAuthor) {
+                            DropdownMenuItem(
+                                text = { Text("تعديل المنشور") },
+                                leadingIcon = { Icon(Icons.Filled.Edit, null) },
+                                onClick = { menuOpen = false; onEdit() }
+                            )
+                        }
+                        if (canReport) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.groups_report_post)) },
+                                leadingIcon = { Icon(Icons.Filled.Flag, null) },
+                                onClick = { menuOpen = false; onReport() }
+                            )
+                        }
+                        if (post.isAuthor || canManage) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.groups_delete_post)) },
+                                leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                                onClick = { menuOpen = false; onDelete() }
+                            )
+                        }
                     }
                 }
             }
