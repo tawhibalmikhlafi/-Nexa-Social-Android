@@ -108,6 +108,8 @@ data class GroupPost(
     val commentCount: Int,
     val myReaction: ReactionKind?,
     val isAuthor: Boolean = false,
+    val pinnedAt: Long? = null,
+    val savedByMe: Boolean = false,
 )
 
 data class GroupComment(
