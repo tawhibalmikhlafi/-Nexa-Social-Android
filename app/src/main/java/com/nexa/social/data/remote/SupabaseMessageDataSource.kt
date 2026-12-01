@@ -136,16 +136,19 @@ class SupabaseMessageDataSource(
 
 
     /** The inbox is metadata-only; open conversations poll their own history. */
-    fun cachedMessages(conversationId: String): List<Message> = messageCache[conversationId].orEmpty()
+    fun cachedMessages(userId: String, conversationId: String): List<Message> =
+        messageCache["$userId:$conversationId"].orEmpty()
 
     fun observeMessages(uid: String, conversationId: String): Flow<List<Message>> = flow {
+        val key = "$uid:$conversationId"
         while (currentCoroutineContext().isActive) {
             val page = loadMessagePage(uid, conversationId)
             if (page != null) {
-                messageCache[conversationId] = page
+                messageCache[key] = page
                 emit(page)
             } else {
-                emit(messageCache[conversationId].orEmpty())
+                // Do not overwrite a durable offline cache with an empty failed response.
+                messageCache[key]?.let { emit(it) }
             }
             awaitNextPoll()
         }
