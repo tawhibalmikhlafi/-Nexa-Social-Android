@@ -125,7 +125,7 @@ fun NexaTheme(
     val currentDensity = LocalDensity.current
     val accessibleDensity = Density(
         density = currentDensity.density,
-        fontScale = currentDensity.fontScale * fontScale.coerceIn(0.85f, 1.30f)
+        fontScale = currentDensity.fontScale * fontScale.takeIf { it.isFinite() }?.coerceIn(0.85f, 1.30f).let { it ?: 1f }
     )
 
     androidx.compose.runtime.CompositionLocalProvider(
