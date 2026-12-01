@@ -112,6 +112,7 @@ fun GroupDetailScreen(
         postImageUris = (postImageUris + picked.map { it.toString() }).distinct().take(5)
     }
     var selectedTab by rememberSaveable(groupId) { mutableStateOf("posts") }
+    var showModerationHistory by rememberSaveable(groupId) { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var joinMessage by remember { mutableStateOf("") }
     var postToDelete by remember { mutableStateOf<GroupPost?>(null) }
@@ -309,6 +310,42 @@ fun GroupDetailScreen(
                                         }) { Text("البلاغات") }
                                         TextButton(onClick = { onOpenSettings(groupId) }) {
                                             Text("الإعدادات")
+                                        }
+                                    }
+                                }
+                                item {
+                                    TextButton(
+                                        onClick = {
+                                            showModerationHistory = !showModerationHistory
+                                            if (showModerationHistory) viewModel.loadModerationLog()
+                                        },
+                                        modifier = Modifier.padding(horizontal = NexaSpacing.md),
+                                    ) { Text(if (showModerationHistory) "إخفاء سجل الإدارة" else "سجل القرارات الإدارية") }
+                                }
+                                if (showModerationHistory) {
+                                    if (state.isLoadingModerationLog) item {
+                                        CircularProgressIndicator(modifier = Modifier.padding(NexaSpacing.lg))
+                                    }
+                                    if (!state.isLoadingModerationLog && state.moderationLog.isEmpty()) item {
+                                        Text(
+                                            "لا توجد قرارات إدارية مسجلة أو تعذر تحميلها",
+                                            modifier = Modifier.padding(horizontal = NexaSpacing.lg),
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                    items(state.moderationLog, key = { "moderation_${it.id}" }) { entry ->
+                                        Column(modifier = Modifier.fillMaxWidth().padding(
+                                            horizontal = NexaSpacing.lg,
+                                            vertical = NexaSpacing.sm,
+                                        )) {
+                                            Text(entry.action, style = MaterialTheme.typography.bodyMedium)
+                                            Text(
+                                                "بواسطة ${entry.actorId.take(8)}" +
+                                                    (entry.targetUserId?.let { " • على ${it.take(8)}" } ?: "") +
+                                                    " • ${TimeUtils.relativeFromNow(entry.createdAt)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
                                     }
                                 }
