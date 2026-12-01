@@ -120,6 +120,8 @@ class SupabaseMessageDataSource(
     }
 
     /** The inbox is metadata-only; open conversations poll their own history. */
+    fun cachedMessages(conversationId: String): List<Message> = messageCache[conversationId].orEmpty()
+
     fun observeMessages(uid: String, conversationId: String): Flow<List<Message>> = flow {
         while (currentCoroutineContext().isActive) {
             val page = loadMessagePage(uid, conversationId)
