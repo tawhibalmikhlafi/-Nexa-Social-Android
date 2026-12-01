@@ -26,6 +26,7 @@ class CommunityDetailsViewModel(
         viewModelScope.launch {
             while (kotlinx.coroutines.currentCoroutineContext().isActive) {
                 communityRepository.refresh()
+                communityRepository.refreshCommunityPosts(communityId)
                 kotlinx.coroutines.delay(30_000)
             }
         }
