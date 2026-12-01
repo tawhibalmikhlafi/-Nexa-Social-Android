@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nexa.social.core.ui.nexaApplication
 import com.nexa.social.domain.model.Community
 import com.nexa.social.domain.model.CommunityCategory
+import com.nexa.social.domain.model.isDiscoverableForViewer
 import com.nexa.social.domain.model.WorldInvitation
 import com.nexa.social.domain.repository.CommunityRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -117,7 +118,7 @@ class WorldsViewModel(
             val filtered = candidates.filter { community ->
                 val matchesCategory = category == null || community.category == category
                 val matchesJoined = !joinedOnly || community.isJoinedLocally
-                val isDiscoverable = community.privacy == com.nexa.social.domain.model.WorldPrivacy.PUBLIC_LISTED || community.createdByMe || community.isJoinedLocally
+                val isDiscoverable = community.isDiscoverableForViewer()
                 val matchesSearch = query.isBlank() ||
                     community.name.contains(query, ignoreCase = true) ||
                     community.description.contains(query, ignoreCase = true) ||
