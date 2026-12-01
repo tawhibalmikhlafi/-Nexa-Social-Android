@@ -378,6 +378,17 @@ fun GroupDetailScreen(
                                     onComments = { onOpenComments(groupId, post.id) },
                                     onDelete = { postToDelete = post },
                                     onReport = { postToReport = post },
+                                    onSave = { viewModel.toggleSaved(post.id) },
+                                    onPin = { viewModel.togglePinned(post.id) },
+                                    onEdit = { editedPostText = post.content; postToEdit = post },
+                                    onShare = {
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT,
+                                                com.nexa.social.core.navigation.DeepLinkRouter.groupPostLink(groupId, post.id))
+                                        }
+                                        runCatching { shareContext.startActivity(Intent.createChooser(intent, "مشاركة المنشور")) }
+                                    },
                                     onOpenProfile = onOpenProfile,
                                     modifier = Modifier.padding(horizontal = NexaSpacing.lg)
                                 )
