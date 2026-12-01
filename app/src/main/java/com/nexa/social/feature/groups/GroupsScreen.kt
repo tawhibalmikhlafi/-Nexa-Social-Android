@@ -155,7 +155,7 @@ fun GroupsScreen(
             }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(vertical = NexaSpacing.sm, bottom = 96.dp)
+                contentPadding = PaddingValues(top = NexaSpacing.sm, bottom = 96.dp)
             ) {
                 val searching = state.searchQuery.isNotBlank()
                 when {
