@@ -255,7 +255,10 @@ fun GroupDetailScreen(
                             items(tabs) { (key, label) ->
                                 FilterChip(
                                     selected = selectedTab == key,
-                                    onClick = { selectedTab = key },
+                                    onClick = {
+                                        selectedTab = key
+                                        if (key == "admin") viewModel.loadModerationLog()
+                                    },
                                     label = { Text(label) }
                                 )
                             }
@@ -308,6 +311,57 @@ fun GroupDetailScreen(
                                         }) { Text("البلاغات") }
                                         TextButton(onClick = { onOpenSettings(groupId) }) {
                                             Text("الإعدادات")
+                                        }
+                                    }
+                                }
+                                item {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth()
+                                            .padding(horizontal = NexaSpacing.md),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("سجل قرارات الإدارة",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.weight(1f))
+                                        TextButton(onClick = viewModel::loadModerationLog,
+                                            enabled = !state.isLoadingModeration) { Text("تحديث") }
+                                    }
+                                }
+                                if (state.isLoadingModeration) {
+                                    item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()
+                                        .padding(horizontal = NexaSpacing.lg)) }
+                                } else if (state.moderationError) {
+                                    item { TextButton(onClick = viewModel::loadModerationLog) {
+                                        Text("تعذر تحميل السجل، إعادة المحاولة")
+                                    } }
+                                } else if (state.moderationEvents.isEmpty()) {
+                                    item { InlineNotice("لا توجد قرارات إدارية مسجلة",
+                                        modifier = Modifier.padding(horizontal = NexaSpacing.md)) }
+                                } else {
+                                    items(state.moderationEvents, key = { "audit_${it.id}" }) { event ->
+                                        val actionLabel = when (event.action) {
+                                            "promote" -> "ترقية عضو إلى مشرف"
+                                            "demote" -> "إزالة صلاحية الإشراف"
+                                            "ban" -> "حظر عضو"
+                                            "unban" -> "إلغاء حظر عضو"
+                                            "remove" -> "إزالة عضو"
+                                            "archive" -> "أرشفة المجموعة"
+                                            "unarchive" -> "استعادة المجموعة"
+                                            "update_details" -> "تعديل إعدادات المجموعة"
+                                            "approve" -> "الموافقة على طلب"
+                                            "reject" -> "رفض طلب"
+                                            else -> event.action
+                                        }
+                                        NexaCard(
+                                            modifier = Modifier.padding(horizontal = NexaSpacing.md),
+                                            padding = 12,
+                                        ) {
+                                            Text(actionLabel, style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold)
+                                            Text(TimeUtils.relativeFromNow(event.createdAt),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                 }
