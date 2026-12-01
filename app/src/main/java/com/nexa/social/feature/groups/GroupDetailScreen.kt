@@ -1,5 +1,7 @@
 package com.nexa.social.feature.groups
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -1082,24 +1084,30 @@ private fun GroupPostCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ReactionAction(
     post: GroupPost,
     onReact: (ReactionKind?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showReactions by remember(post.id) { mutableStateOf(false) }
     val active = post.myReaction != null
     val tint = if (active) {
         MaterialTheme.colorScheme.primary
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
+    Box(modifier = modifier) {
     Row(
-        modifier = modifier
+        modifier = Modifier.fillMaxWidth()
             .height(44.dp)
             .clip(RoundedCornerShape(NexaRadius.pill))
             .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-            .clickable { onReact(if (active) null else ReactionKind.LIKE) },
+            .combinedClickable(
+                onClick = { onReact(if (active) null else ReactionKind.LIKE) },
+                onLongClick = { showReactions = true }
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -1126,8 +1134,25 @@ private fun ReactionAction(
             maxLines = 1,
         )
     }
+    DropdownMenu(expanded = showReactions, onDismissRequest = { showReactions = false }) {
+        listOf(
+            ReactionKind.LIKE to "إعجاب",
+            ReactionKind.LOVE to "حب",
+            ReactionKind.HAHA to "ضحك",
+            ReactionKind.SAD to "حزن",
+            ReactionKind.ANGRY to "غضب"
+        ).forEach { (kind, label) ->
+            DropdownMenuItem(
+                text = { Text("${reactionEmoji(kind)}  $label") },
+                onClick = {
+                    showReactions = false
+                    onReact(if (post.myReaction == kind) null else kind)
+                }
+            )
+        }
+    }
+    }
 }
-
 @Composable
 private fun CommentAction(
     post: GroupPost,
