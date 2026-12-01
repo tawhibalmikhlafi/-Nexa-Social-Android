@@ -424,6 +424,7 @@ class MessageRepositoryImpl(
         val remoteStore = remote
         if (isRemote(session) && remoteStore != null) {
             val uid = (session as SessionState.RemoteAccount).userId
+            if (cancelQueuedMessage(uid, messageId)) return Resource.Success(Unit)
             val deleted = runCatching { remoteStore.deleteForMe(messageId, uid) }
                 .getOrDefault(false)
             if (!deleted) {
@@ -447,6 +448,7 @@ class MessageRepositoryImpl(
         val session = prefs.session.first()
         val remoteStore = remote
         if (isRemote(session) && remoteStore != null) {
+            if (cancelQueuedMessage((session as SessionState.RemoteAccount).userId, messageId)) return Resource.Success(Unit)
             val deleted = runCatching { remoteStore.deleteForEveryone(messageId) }
                 .getOrDefault(false)
             if (!deleted) {
@@ -762,6 +764,27 @@ class MessageRepositoryImpl(
         remote?.refresh()
     }
 
+    /** Cancel an unsent message under the same lock as the retry worker. */
+    private suspend fun cancelQueuedMessage(userId: String, messageId: String): Boolean {
+        var localAttachment: String? = null
+        outboxLock.lock()
+        try {
+            val queued = outbox.value.firstOrNull { it.id == messageId && it.senderId == userId }
+                ?: return false
+            localAttachment = queued.localAttachmentUri
+            val remaining = outbox.value.filterNot { it.id == messageId }
+            outbox.value = remaining
+            withContext(Dispatchers.IO) { local.writeOutbox(remaining) }
+        } finally {
+            outboxLock.unlock()
+        }
+        localAttachment?.let { deleteLocalAttachment(it) }
+        pendingMessages.update { current ->
+            current.mapValues { (_, list) -> list.filterNot { it.id == messageId } }
+        }
+        return true
+    }
+
     private suspend fun enqueue(item: PendingMessage) {
         outboxLock.lock()
         try {
@@ -783,40 +806,48 @@ class MessageRepositoryImpl(
             removeQueuedConversation(item.id)
         }
         drainMessageActions(store, session.userId)
-        for (item in outbox.value.filter { it.senderId == session.userId }) {
-            var queued = item
-            val localAttachmentUri = queued.localAttachmentUri
-            if (localAttachmentUri != null) {
-                val storage = mediaStorage ?: continue
-                val uploaded = storage.uploadAttachment(localAttachmentUri, "${session.userId}/${queued.id}")
-                if (uploaded !is Resource.Success) continue
-                queued = queued.copy(attachmentPath = uploaded.data.path, localAttachmentUri = null, attachmentMime = uploaded.data.mimeType, attachmentName = uploaded.data.displayName)
-                outboxLock.lock()
-                try {
-                    val next = outbox.value.map { if (it.id == queued.id) queued else it }
-                    outbox.value = next
-                    withContext(Dispatchers.IO) { local.writeOutbox(next) }
-                } finally { outboxLock.unlock() }
-                deleteLocalAttachment(localAttachmentUri)
-            }
-            val sent = runCatching {
-                store.sendMessage(
-                    conversationId = queued.conversationId, senderId = queued.senderId,
-                    text = queued.text, attachmentPath = queued.attachmentPath, attachmentMime = queued.attachmentMime,
-                    attachmentName = queued.attachmentName, replyToStoryId = queued.replyToStoryId, messageId = queued.id
-                )
-            }.getOrNull() ?: continue
+        // Serialize the entire send with cancellation. A cancelled item must never be sent later.
+        for (snapshot in outbox.value.filter { it.senderId == session.userId }) {
             outboxLock.lock()
             try {
-                val next = outbox.value.filterNot { it.id == queued.id }
-                outbox.value = next
-                withContext(Dispatchers.IO) { local.writeOutbox(next) }
-            } finally { outboxLock.unlock() }
-            pendingMessages.update { current ->
-                val list = current[queued.conversationId].orEmpty()
-                current + (queued.conversationId to (list.filterNot { it.id == queued.id } + sent).takeLast(50))
+                var queued = outbox.value.firstOrNull { it.id == snapshot.id && it.senderId == session.userId }
+                    ?: continue
+                val localAttachmentUri = queued.localAttachmentUri
+                if (localAttachmentUri != null) {
+                    val storage = mediaStorage ?: continue
+                    val uploaded = storage.uploadAttachment(localAttachmentUri, "${session.userId}/${queued.id}")
+                    if (uploaded !is Resource.Success) continue
+                    queued = queued.copy(
+                        attachmentPath = uploaded.data.path,
+                        localAttachmentUri = null,
+                        attachmentMime = uploaded.data.mimeType,
+                        attachmentName = uploaded.data.displayName
+                    )
+                    val staged = outbox.value.map { if (it.id == queued.id) queued else it }
+                    outbox.value = staged
+                    withContext(Dispatchers.IO) { local.writeOutbox(staged) }
+                    deleteLocalAttachment(localAttachmentUri)
+                }
+                val sent = runCatching {
+                    store.sendMessage(
+                        conversationId = queued.conversationId, senderId = queued.senderId,
+                        text = queued.text, attachmentPath = queued.attachmentPath, attachmentMime = queued.attachmentMime,
+                        attachmentName = queued.attachmentName, replyToStoryId = queued.replyToStoryId,
+                        messageId = queued.id
+                    )
+                }.getOrNull() ?: continue
+                val remaining = outbox.value.filterNot { it.id == queued.id }
+                outbox.value = remaining
+                withContext(Dispatchers.IO) { local.writeOutbox(remaining) }
+                pendingMessages.update { current ->
+                    val list = current[queued.conversationId].orEmpty()
+                    current + (queued.conversationId to (list.filterNot { it.id == queued.id } + sent).takeLast(50))
+                }
+            } finally {
+                outboxLock.unlock()
             }
         }
+
         if (conversationOutbox.value.any { it.userId == session.userId } ||
             actionOutbox.value.any { it.userId == session.userId } ||
             outbox.value.any { it.senderId == session.userId }) {
