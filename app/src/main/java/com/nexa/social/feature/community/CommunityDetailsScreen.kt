@@ -22,7 +22,7 @@ import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -139,7 +139,7 @@ fun CommunityDetailsScreen(
             }
 
             item {
-                TabRow(selectedTabIndex = selectedTab) {
+                ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 8.dp) {
                     Tab(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
