@@ -77,6 +77,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -177,6 +178,8 @@ fun ConversationScreen(
     val currentUserId by viewModel.currentUserId.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     val attachmentUrls by viewModel.attachmentUrls.collectAsStateWithLifecycle()
+    val loadingOlder by viewModel.loadingOlder.collectAsStateWithLifecycle()
+    val hasOlder by viewModel.hasOlder.collectAsStateWithLifecycle()
     var input by rememberSaveable { mutableStateOf("") }
     var attachmentUri by rememberSaveable { mutableStateOf<String?>(null) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
@@ -185,11 +188,20 @@ fun ConversationScreen(
     val listState = rememberLazyListState()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
-    var isRecording by rememberSaveable { mutableStateOf(false) }
-    var isRecordingPaused by rememberSaveable { mutableStateOf(false) }
-    var recordingSeconds by rememberSaveable { mutableStateOf(0) }
+    var isRecording by remember { mutableStateOf(false) }
+    var isRecordingPaused by remember { mutableStateOf(false) }
+    var recordingSeconds by remember { mutableStateOf(0) }
     val recorderState = remember { mutableStateOf<MediaRecorder?>(null) }
     val recordingFile = remember { mutableStateOf<File?>(null) }
+
+    // Do not retain an active microphone session across navigation or process recreation.
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { recorderState.value?.stop() }
+            runCatching { recorderState.value?.release() }
+            recordingFile.value?.delete()
+        }
+    }
 
     fun startVoiceRecording() {
         val file = File(context.cacheDir, "nexa-voice-\u0024{System.currentTimeMillis()}.m4a")
@@ -223,7 +235,9 @@ fun ConversationScreen(
         isRecordingPaused = false
         recordingSeconds = 0
         if (send && file != null && file.exists() && file.length() > 0L) {
-            viewModel.send("", Uri.fromFile(file).toString())
+            viewModel.send("", Uri.fromFile(file).toString()) { successful ->
+                if (successful) file.delete()
+            }
         } else file?.delete()
     }
 
@@ -246,8 +260,17 @@ fun ConversationScreen(
         }
     }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    var lastVisibleMessageId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(messages.lastOrNull()?.id) {
+        val newest = messages.lastOrNull()
+        if (newest != null && newest.id != lastVisibleMessageId) {
+            val lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val nearBottom = lastVisibleIndex >= listState.layoutInfo.totalItemsCount - 3
+            if (lastVisibleMessageId == null || nearBottom || newest.isMine) {
+                listState.animateScrollToItem(listState.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
+            }
+        }
+        lastVisibleMessageId = newest?.id
     }
 
     Column(
@@ -290,6 +313,19 @@ fun ConversationScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            if (isRemote && messages.isNotEmpty() && hasOlder) {
+                item(key = "load_older") {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        TextButton(onClick = viewModel::loadOlder, enabled = !loadingOlder) {
+                            if (loadingOlder) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text("تحميل الرسائل الأقدم")
+                            }
+                        }
+                    }
+                }
+            }
             itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
                 val previous = messages.getOrNull(index - 1)
                 val next = messages.getOrNull(index + 1)
@@ -425,14 +461,23 @@ fun ConversationScreen(
                     FilledIconButton(
                         onClick = {
                             val target = editing
+                            val textToSubmit = input
+                            val attachmentToSubmit = attachmentUri
                             if (target != null) {
-                                viewModel.edit(target.id, input)
-                                editing = null
+                                viewModel.edit(target.id, textToSubmit) { succeeded ->
+                                    if (succeeded) {
+                                        editing = null
+                                        if (input == textToSubmit) input = ""
+                                    }
+                                }
                             } else {
-                                viewModel.send(input, attachmentUri)
-                                attachmentUri = null
+                                viewModel.send(textToSubmit, attachmentToSubmit) { succeeded ->
+                                    if (succeeded) {
+                                        if (input == textToSubmit) input = ""
+                                        if (attachmentUri == attachmentToSubmit) attachmentUri = null
+                                    }
+                                }
                             }
-                            input = ""
                         },
                         enabled = canSend && (input.isNotBlank() || !attachmentUri.isNullOrBlank()) && !isRecording,
                         modifier = Modifier.size(48.dp)
@@ -664,7 +709,7 @@ private fun MessageBubble(
                                     VideoView(context).apply {
                                         setMediaController(MediaController(context).also { it.setAnchorView(this) })
                                         setVideoURI(Uri.parse(attachmentUrl))
-                                        setOnPreparedListener { player -> player.isLooping = false; start() }
+                                        setOnPreparedListener { player -> player.isLooping = false }
                                     }
                                 }
                             )
@@ -713,12 +758,7 @@ private fun MessageBubble(
                             }
                         }
                     }
-        NexaOptionRow(
-            icon = Icons.Filled.Star,
-            label = if (message.isStarred) "إلغاء التمييز بنجمة" else "تمييز بنجمة",
-            onClick = onToggleStar
-        )
-        if (message.text.isNotBlank()) {
+                    if (message.text.isNotBlank()) {
                         Spacer(Modifier.height(NexaSpacing.xs))
                     }
                 }
@@ -758,7 +798,11 @@ private fun MessageBubble(
                         style = MaterialTheme.typography.labelSmall,
                         color = mutedColor
                     )
-                    if (mine) {
+                    if (message.isLocal && mine) {
+                        Spacer(Modifier.width(4.dp))
+                        Text("بانتظار الإرسال", style = MaterialTheme.typography.labelSmall, color = mutedColor)
+                    }
+                    if (mine && !message.isLocal) {
                         Spacer(Modifier.width(3.dp))
                         Icon(
                             imageVector = if (message.isRead) {
@@ -943,7 +987,7 @@ private fun MessageActionSheet(
         }
         NexaOptionRow(
             icon = Icons.Filled.Star,
-            label = if (message.isStarred) "Unstar message" else "Star message",
+            label = if (message.isStarred) "إلغاء التمييز بنجمة" else "تمييز بنجمة",
             onClick = onToggleStar
         )
         if (message.canEdit) {
