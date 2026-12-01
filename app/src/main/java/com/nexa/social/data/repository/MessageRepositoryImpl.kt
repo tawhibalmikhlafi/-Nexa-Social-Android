@@ -55,6 +55,7 @@ class MessageRepositoryImpl(
 
     private val pendingMessages = MutableStateFlow<Map<String, List<Message>>>(emptyMap())
     private val olderMessagePages = MutableStateFlow<Map<String, List<Message>>>(emptyMap())
+    private val hiddenMessageIds = MutableStateFlow<Set<String>>(emptySet())
     private val outboxLock = kotlinx.coroutines.sync.Mutex()
     private val actionOutboxLock = kotlinx.coroutines.sync.Mutex()
     private val outbox = MutableStateFlow(local.readOutbox())
@@ -63,6 +64,9 @@ class MessageRepositoryImpl(
     private val conversationOutbox = MutableStateFlow(local.readConversationOutbox())
     private var lastRemoteUid: String? = null
     init {
+        hiddenMessageIds.value = actionOutbox.value
+            .filter { it.action == "delete_me" || it.action == "delete_all" }
+            .map { it.messageId }.toSet()
         val restored = outbox.value
         if (restored.isNotEmpty()) {
             pendingMessages.value = restored.groupBy { it.conversationId }.mapValues { (_, items) ->
@@ -174,11 +178,13 @@ class MessageRepositoryImpl(
                 combine(
                     observeConversations(),
                     remote.observeMessages(session.userId, id).onStart { emit(emptyList()) },
-                    olderMessagePages
-                ) { inbox, recent, history ->
+                    olderMessagePages,
+                    hiddenMessageIds
+                ) { inbox, recent, history, hidden ->
                     inbox.firstOrNull { it.id == id }?.let { conversation ->
                         // Keep unsent messages visible; deduplicate across history, recent page and outbox.
                         val merged = mergeConversationMessagePages(history[id].orEmpty(), recent, conversation.messages)
+                            .filterNot { it.id in hidden }
                         conversation.copy(messages = merged)
                     }
                 }
@@ -425,6 +431,7 @@ class MessageRepositoryImpl(
         if (isRemote(session) && remoteStore != null) {
             val uid = (session as SessionState.RemoteAccount).userId
             if (cancelQueuedMessage(uid, messageId)) return Resource.Success(Unit)
+            hiddenMessageIds.update { it + messageId }
             val deleted = runCatching { remoteStore.deleteForMe(messageId, uid) }
                 .getOrDefault(false)
             if (!deleted) {
@@ -449,6 +456,7 @@ class MessageRepositoryImpl(
         val remoteStore = remote
         if (isRemote(session) && remoteStore != null) {
             if (cancelQueuedMessage((session as SessionState.RemoteAccount).userId, messageId)) return Resource.Success(Unit)
+            hiddenMessageIds.update { it + messageId }
             val deleted = runCatching { remoteStore.deleteForEveryone(messageId) }
                 .getOrDefault(false)
             if (!deleted) {
