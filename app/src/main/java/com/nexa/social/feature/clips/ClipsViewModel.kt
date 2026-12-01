@@ -43,9 +43,14 @@ class ClipsViewModel(
         if (linked != null && feed.none { it.id == linked.id }) listOf(linked) + feed else feed
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun ensureClipLoaded(id: String) = viewModelScope.launch {
-        if (clips.value.any { it.id == id }) return@launch
-        directClip.value = clipRepository.fetchClipById(id)
+    fun ensureClipLoaded(id: String, onResult: (Boolean) -> Unit = {}) = viewModelScope.launch {
+        if (clips.value.any { it.id == id }) {
+            onResult(true)
+            return@launch
+        }
+        val fetched = clipRepository.fetchClipById(id)
+        if (fetched != null) directClip.value = fetched
+        onResult(fetched != null)
     }
 
     val currentUserId: StateFlow<String?> = preferenceStorage.session
