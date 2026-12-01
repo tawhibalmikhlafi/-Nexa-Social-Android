@@ -114,6 +114,7 @@ data class GroupPost(
     /** Exact server timestamps preserve stable keyset paging across millisecond ties. */
     val createdAtIso: String? = null,
     val pinnedAtIso: String? = null,
+    val pendingSync: Boolean = false,
 )
 
 data class GroupComment(
