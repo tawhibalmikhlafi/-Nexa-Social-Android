@@ -112,6 +112,8 @@ class ClipsViewModel(
         if (clipRepository.deleteComment(commentId)) _comments.update { list -> list.filterNot { it.id == commentId } }
     }
 
+    fun loadMore() = viewModelScope.launch { clipRepository.loadMore() }
+
     fun recordView(clipId: String) = viewModelScope.launch { clipRepository.recordView(clipId) }
     fun toggleLike(clipId: String) = viewModelScope.launch { clipRepository.toggleLike(clipId) }
 
