@@ -17,6 +17,7 @@ import com.nexa.social.domain.model.AccountOrigin
 import com.nexa.social.domain.model.WorldComment
 import com.nexa.social.domain.model.WorldJoinRequest
 import com.nexa.social.domain.model.WorldInvitation
+import com.nexa.social.domain.model.WorldReport
 import com.nexa.social.domain.model.CommunityEvent
 import com.nexa.social.domain.model.Space
 import com.nexa.social.domain.model.SpaceCategory
@@ -521,6 +522,28 @@ class SupabaseWorldDataSource(
         http.execute(http.authenticatedRequest(
             "${http.config.restUrl}/nexa_world_reports", access
         ).post(http.jsonBody(body)).build()).getOrNull()?.successful == true
+    }
+
+    suspend fun reports(worldId: String): List<WorldReport>? = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext null
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_reports?select=id,world_id,post_id,reporter_id,reason,created_at&world_id=eq.$worldId&order=created_at.desc&limit=100",access
+        ).get().build()).getOrNull() ?: return@withContext null
+        if (!response.successful) return@withContext null
+        rows(response.body).mapNotNull { row ->
+            val id = row.string("id") ?: return@mapNotNull null
+            WorldReport(id,worldId,row.string("post_id"),row.string("reporter_id").orEmpty(),
+                row.string("reason").orEmpty(),
+                runCatching { Instant.parse(row.string("created_at")).toEpochMilli() }.getOrDefault(0L))
+        }
+    }
+
+    suspend fun dismissReport(reportId: String): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_reports?id=eq.$reportId",access
+        ).header("Prefer","return=representation").delete().build()).getOrNull()
+        response?.successful == true && response.body != "[]"
     }
 
     suspend fun events(worldId: String): List<CommunityEvent>? = withContext(Dispatchers.IO) {
