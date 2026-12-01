@@ -372,11 +372,17 @@ class CommunityRepositoryImpl(
     }
 
     override suspend fun searchCommunities(query: String): List<Community> {
-        val q = query.trim().lowercase()
+        val q = query.trim().take(80)
         if (q.isBlank()) return emptyList()
-        return allCommunities().filter {
-            it.name.lowercase().contains(q) || it.description.lowercase().contains(q)
+        val remoteResults = remoteWorlds?.list(offset = 0, limit = 60, search = q)
+        val localMatches = allCommunities().filter {
+            it.name.contains(q, ignoreCase = true) ||
+                it.description.contains(q, ignoreCase = true) ||
+                it.rules.any { rule -> rule.contains(q, ignoreCase = true) }
         }
+        return ((remoteResults ?: emptyList()) + localMatches)
+            .distinctBy { it.id }
+            .filter { it.privacy == WorldPrivacy.PUBLIC_LISTED || it.createdByMe || it.isJoinedLocally }
     }
 
 }
