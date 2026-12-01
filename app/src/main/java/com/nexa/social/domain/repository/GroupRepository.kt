@@ -94,6 +94,13 @@ interface GroupRepository {
     suspend fun reactToPost(postId: String, kind: ReactionKind?): Resource<Unit>
 
     suspend fun getPostComments(postId: String): Resource<List<GroupComment>>
+    /** Returns one chronological page. The cursor is the last non-queued comment. */
+    suspend fun getPostCommentsPage(
+        postId: String,
+        after: GroupComment? = null,
+        limit: Int = 50,
+    ): Resource<List<GroupComment>> = getPostComments(postId)
+
     suspend fun addComment(postId: String, content: String, parentId: String?): Resource<String>
     suspend fun deleteComment(commentId: String): Resource<Unit>
 
