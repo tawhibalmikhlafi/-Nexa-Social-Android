@@ -434,9 +434,9 @@ private fun ClipVideo(uri: String, playing: Boolean, muted: Boolean, onTogglePla
                 positionMs = player.currentPosition.coerceAtLeast(0L)
                 durationMs = player.duration.takeIf { it > 0L && it != androidx.media3.common.C.TIME_UNSET } ?: 0L
             }
-            if (player.isPlaying && !qualified) {
+            if (ClipPlaybackPolicy.shouldAccumulate(player.isPlaying, qualified)) {
                 watchedMs += 250L
-                if (watchedMs >= 3_000L) {
+                if (ClipPlaybackPolicy.qualifies(watchedMs)) {
                     qualified = true
                     currentViewCallback()
                 }
