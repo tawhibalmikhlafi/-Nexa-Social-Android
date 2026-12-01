@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
+      - main
       - fix/nexa-config-audit
       - feat/groups-reliability-completion
   pull_request:
