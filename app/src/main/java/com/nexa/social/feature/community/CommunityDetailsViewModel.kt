@@ -11,18 +11,24 @@ import com.nexa.social.domain.model.CommunityPost
 import com.nexa.social.domain.model.WorldComment
 import com.nexa.social.domain.model.WorldPrivacy
 import com.nexa.social.domain.repository.CommunityRepository
+import com.nexa.social.domain.repository.UserRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 
 class CommunityDetailsViewModel(
     private val communityId: String,
-    private val communityRepository: CommunityRepository
+    private val communityRepository: CommunityRepository,
+    userRepository: UserRepository
 ) : ViewModel() {
+
+    val myId: StateFlow<String?> = userRepository.currentUser.map { it?.id }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init {
         viewModelScope.launch {
@@ -185,7 +191,8 @@ class CommunityDetailsViewModel(
             initializer {
                 CommunityDetailsViewModel(
                     communityId = communityId,
-                    communityRepository = nexaApplication().container.communityRepository
+                    communityRepository = nexaApplication().container.communityRepository,
+                    userRepository = nexaApplication().container.userRepository
                 )
             }
         }
