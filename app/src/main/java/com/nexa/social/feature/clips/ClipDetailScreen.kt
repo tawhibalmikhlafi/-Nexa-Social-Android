@@ -55,6 +55,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Slider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -93,6 +96,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.nexa.social.R
 import com.nexa.social.core.common.TimeUtils
+import com.nexa.social.core.ui.LocalSnackbarHostState
+import com.nexa.social.domain.model.ReportReason
 import com.nexa.social.ui.components.NexaAvatar
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -106,6 +111,8 @@ fun ClipDetailScreen(
 ) {
     val clips by viewModel.clips.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val snackbarHost = LocalSnackbarHostState.current
+    val screenScope = rememberCoroutineScope()
     val autoplay by viewModel.videoAutoplay.collectAsStateWithLifecycle()
     val dataSaver by viewModel.dataSaver.collectAsStateWithLifecycle()
     val reduceMotion by viewModel.reduceMotion.collectAsStateWithLifecycle()
@@ -135,11 +142,18 @@ fun ClipDetailScreen(
     var showDeleteConfirm by remember(clipId) { mutableStateOf(false) }
     var editedCaption by remember(clipId) { mutableStateOf("") }
     var muted by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
+    var showReportDialog by remember { mutableStateOf(false) }
+    var showBlockDialog by remember { mutableStateOf(false) }
+    var chosenReason by remember { mutableStateOf(ReportReason.SPAM) }
     LaunchedEffect(clip?.id) {
         playing = autoplay && !dataSaver && !reduceMotion
         showComments = false
         commentText = ""
         sendingComment = false
+        showMore = false
+        showReportDialog = false
+        showBlockDialog = false
     }
     LaunchedEffect(clip?.author?.id, currentUserId) {
         clip?.author?.id?.takeIf { it != currentUserId }?.let(viewModel::refreshAuthorFollowState)
@@ -244,13 +258,86 @@ fun ClipDetailScreen(
                         }
                         runCatching { context.startActivity(Intent.createChooser(share, "مشاركة الريلز")) }
                     }) { Icon(Icons.Filled.Share, "مشاركة الريلز", tint = Color.White) }
-                    if (clip.author.id == currentUserId) {
-                        IconButton(onClick = { editedCaption = clip.caption; showEditCaption = true }) { Icon(Icons.Filled.Edit, "تعديل الوصف", tint = Color.White) }
-                        IconButton(onClick = { showDeleteConfirm = true }) { Icon(Icons.Filled.Delete, "حذف الريلز", tint = Color.White) }
+                    Box {
+                        IconButton(onClick = { showMore = true }) {
+                            Icon(Icons.Filled.MoreVert, "خيارات الريلز", tint = Color.White)
+                        }
+                        DropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
+                            if (clip.author.id == currentUserId) {
+                                DropdownMenuItem(text = { Text("تعديل الوصف") }, onClick = {
+                                    showMore = false
+                                    editedCaption = clip.caption
+                                    showEditCaption = true
+                                })
+                                DropdownMenuItem(text = { Text("حذف الريلز") }, onClick = {
+                                    showMore = false
+                                    showDeleteConfirm = true
+                                })
+                            } else {
+                                DropdownMenuItem(text = { Text("الإبلاغ عن الريلز") }, onClick = {
+                                    showMore = false
+                                    chosenReason = ReportReason.SPAM
+                                    showReportDialog = true
+                                })
+                                DropdownMenuItem(text = { Text("حظر هذا الحساب") }, onClick = {
+                                    showMore = false
+                                    showBlockDialog = true
+                                })
+                            }
+                        }
                     }
                 }
             }
         }
+
+        if (showReportDialog) AlertDialog(
+            onDismissRequest = { showReportDialog = false },
+            title = { Text("الإبلاغ عن الريلز") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(
+                        ReportReason.SPAM to "محتوى مزعج",
+                        ReportReason.HARASSMENT to "مضايقة",
+                        ReportReason.HATE_SPEECH to "خطاب كراهية",
+                        ReportReason.VIOLENCE to "عنف",
+                        ReportReason.OTHER to "سبب آخر"
+                    ).forEach { (reason, label) ->
+                        FilterChip(
+                            selected = chosenReason == reason,
+                            onClick = { chosenReason = reason },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showReportDialog = false
+                    viewModel.reportClip(clip.id, chosenReason) { ok ->
+                        screenScope.launch {
+                            snackbarHost?.showSnackbar(if (ok) "تم إرسال البلاغ للمراجعة" else "تعذر إرسال البلاغ")
+                        }
+                    }
+                }) { Text("إرسال البلاغ") }
+            },
+            dismissButton = { TextButton(onClick = { showReportDialog = false }) { Text("إلغاء") } }
+        )
+        if (showBlockDialog) AlertDialog(
+            onDismissRequest = { showBlockDialog = false },
+            title = { Text("حظر الحساب؟") },
+            text = { Text("لن ترغب في مشاهدة محتوى هذا الحساب بعد حظره.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBlockDialog = false
+                    viewModel.blockAuthor(clip.author) { ok ->
+                        if (ok) onBack() else screenScope.launch {
+                            snackbarHost?.showSnackbar("تعذر حظر الحساب")
+                        }
+                    }
+                }) { Text("حظر") }
+            },
+            dismissButton = { TextButton(onClick = { showBlockDialog = false }) { Text("إلغاء") } }
+        )
 
         if (showEditCaption) AlertDialog(
             onDismissRequest = { showEditCaption = false },
