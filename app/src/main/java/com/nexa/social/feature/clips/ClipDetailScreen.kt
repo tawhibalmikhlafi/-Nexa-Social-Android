@@ -334,6 +334,10 @@ fun ClipDetailScreen(
                                         }
                                         Spacer(Modifier.height(3.dp))
                                         Text(comment.content, style = MaterialTheme.typography.bodyMedium)
+                                        if (comment.pendingSync) {
+                                            Text("بانتظار إرسال التعليق", style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary)
+                                        }
                                         if (comment.isAuthor) TextButton(onClick = { viewModel.deleteComment(comment.id) }) {
                                             Text("حذف", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
@@ -461,7 +465,7 @@ private fun ClipVideo(uri: String, playing: Boolean, muted: Boolean, onTogglePla
             update = { view ->
                 view.player = player
                 view.useController = false
-                view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 view.keepScreenOn = playing
             }
         )
