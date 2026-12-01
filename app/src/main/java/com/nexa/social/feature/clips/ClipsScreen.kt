@@ -155,7 +155,12 @@ fun ClipsScreen(
                     uploadError = null
                     showAdd = true
                 }) {
-                    Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.clip_add_title))
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = stringResource(R.string.clip_add_title),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(27.dp)
+                    )
                 }
             }
         )
@@ -166,17 +171,35 @@ fun ClipsScreen(
             FilterChip(
                 selected = !showFollowing && !showSaved,
                 onClick = { showFollowing = false; showSaved = false; scope.launch { gridState.scrollToItem(0) } },
-                label = { Text("لك") }
+                label = { Text("لك", fontWeight = FontWeight.Bold) },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                )
             )
             FilterChip(
                 selected = showFollowing,
                 onClick = { showFollowing = true; showSaved = false; scope.launch { gridState.scrollToItem(0) } },
-                label = { Text("المتابَعون") }
+                label = { Text("المتابَعون", fontWeight = FontWeight.Bold) },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                )
             )
             FilterChip(
                 selected = showSaved,
                 onClick = { showSaved = true; showFollowing = false; scope.launch { gridState.scrollToItem(0) } },
-                label = { Text("المحفوظات") }
+                label = { Text("المحفوظات", fontWeight = FontWeight.Bold) },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                )
             )
         }
         if (!isRemote) {
@@ -240,7 +263,7 @@ fun ClipsScreen(
                             )
                             Column(
                                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                                    .background(Color.Black.copy(alpha = 0.68f))
+                                    .background(Color.Black.copy(alpha = 0.84f))
                                     .padding(horizontal = 10.dp, vertical = 11.dp),
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
@@ -251,35 +274,61 @@ fun ClipsScreen(
                                         clip.author.displayName.ifBlank { clip.author.username },
                                         color = Color.White,
                                         style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
                                 if (clip.caption.isNotBlank()) {
-                                    Text(clip.caption, color = Color.White, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                    Text(
+                                        clip.caption,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 2
+                                    )
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         if (clip.likedByMe) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                                         contentDescription = null,
                                         tint = if (clip.likedByMe) Color(0xFFFF5577) else Color.White,
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                    Text(" " + clip.likeCount, color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                    Text(" " + clip.likeCount, color = Color.White,
+                                        fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
                                     Spacer(Modifier.width(12.dp))
-                                    Icon(Icons.Filled.Visibility, contentDescription = "مشاهدات", tint = Color.White, modifier = Modifier.size(15.dp))
-                                    Text(" " + clip.viewCount, color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                    Icon(Icons.Filled.Visibility, contentDescription = "مشاهدات",
+                                        tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Text(" " + clip.viewCount, color = Color.White,
+                                        fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
                                 }
                                 clip.uploadState?.let { state ->
                                     Text(
                                         when (state) {
-                                            "uploading" -> "جارٍ الرفع " + (((clip.uploadProgress ?: 0f) * 100).toInt()) + "٪"
-                                            "publishing" -> "جارٍ النشر"
-                                            else -> "بانتظار الاتصال"
+                                            "uploading" -> "جارٍ الرفع " +
+                                                (((clip.uploadProgress ?: 0f) * 100).toInt()) + "٪"
+                                            "publishing" -> "جارٍ حفظ الريلز..."
+                                            else -> "بانتظار استكمال الرفع"
                                         },
-                                        color = Color(0xFFFFD180),
-                                        style = MaterialTheme.typography.labelSmall
+                                        color = Color(0xFFFFE4A8),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
                                     )
+                                    if (state == "uploading") {
+                                        LinearProgressIndicator(
+                                            progress = { (clip.uploadProgress ?: 0f).coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            color = Color(0xFFBFA5FF),
+                                            trackColor = Color.White.copy(alpha = 0.32f)
+                                        )
+                                    } else if (state == "publishing") {
+                                        LinearProgressIndicator(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            color = Color(0xFFBFA5FF),
+                                            trackColor = Color.White.copy(alpha = 0.32f)
+                                        )
+                                    }
                                 }
                             }
                         }
