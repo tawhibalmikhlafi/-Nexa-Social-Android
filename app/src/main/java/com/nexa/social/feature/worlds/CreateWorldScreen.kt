@@ -31,6 +31,8 @@ import com.nexa.social.domain.model.WorldPrivacy
 import com.nexa.social.ui.components.AccountRequiredBanner
 import com.nexa.social.ui.components.NexaChoiceChipRow
 import com.nexa.social.ui.components.NexaConfirmDialog
+import com.nexa.social.ui.components.NexaCover
+import com.nexa.social.ui.components.rememberImagePicker
 import com.nexa.social.ui.components.NexaPrimaryButton
 import com.nexa.social.ui.components.NexaSecondaryButton
 import com.nexa.social.ui.components.NexaTextField
@@ -55,6 +57,8 @@ fun CreateWorldScreen(
     var category by rememberSaveable { mutableStateOf(CommunityCategory.OTHER) }
     var privacy by rememberSaveable { mutableStateOf(WorldPrivacy.PUBLIC_LISTED) }
     var rulesText by rememberSaveable { mutableStateOf("") }
+    var coverUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val pickCover = rememberImagePicker { uri -> if (uri != null) coverUri = uri.toString() }
     var prefilled by rememberSaveable { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
@@ -129,6 +133,17 @@ fun CreateWorldScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        if (privacy != WorldPrivacy.PRIVATE) {
+            val preview = coverUri ?: existing?.coverUri
+            if (preview != null) {
+                NexaCover(seed = 0xFF7047FF, coverUri = preview, height = 155.dp)
+            }
+            NexaSecondaryButton(
+                text = if (preview != null) "تغيير غلاف العالم" else "إضافة غلاف للعالم",
+                onClick = pickCover,
+                enabled = !isSaving
+            )
+        }
         NexaTextField(
             value = rulesText,
             onValueChange = { rulesText = it.take(5000) },
@@ -143,10 +158,19 @@ fun CreateWorldScreen(
             onClick = {
                 isSaving = true
                 val rules = rulesText.split("\n").map { it.trim() }.filter { it.isNotBlank() }
-                viewModel.submit(name.trim(), description.trim(), category, privacy, rules) { reason, id ->
+                viewModel.submit(name.trim(), description.trim(), category, privacy, rules,
+                    if (privacy == WorldPrivacy.PRIVATE) null else coverUri
+                ) { reason, id, coverFailed ->
                     isSaving = false
                     if (reason == null && id != null) {
-                        snackbarHost?.let { host -> scope.launch { host.showSnackbar(savedMessage) } }
+                        snackbarHost?.let { host ->
+                            scope.launch {
+                                host.showSnackbar(
+                                    if (coverFailed) "تم حفظ العالم، لكن تعذر رفع الغلاف. يمكنك إعادة المحاولة من التعديل."
+                                    else savedMessage
+                                )
+                            }
+                        }
                         onSaved(id)
                     } else if (reason != null) {
                         val message = context.getString(failureMessageRes(reason))
