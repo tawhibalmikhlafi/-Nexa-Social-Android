@@ -278,12 +278,12 @@ private fun HomeHeader(
 private fun NotificationButton(unread: Int, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(42.dp)
+            .size(48.dp)
             .clip(RoundedCornerShape(15.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f)),
         contentAlignment = Alignment.Center
     ) {
-        IconButton(onClick = onClick, modifier = Modifier.size(42.dp)) {
+        IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
             if (unread > 0) {
                 BadgedBox(
                     badge = {
@@ -320,11 +320,11 @@ private fun CompactIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(42.dp)
+            .size(48.dp)
             .clip(RoundedCornerShape(15.dp))
             .background(
                 if (emphasized) androidx.compose.ui.graphics.Brush.linearGradient(
-                    listOf(Color(0xFF7546F6), Color(0xFFB45CFF), Color(0xFF4D6BFF))
+                    listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
                 ) else androidx.compose.ui.graphics.Brush.linearGradient(
                     listOf(
                         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.70f),
@@ -334,7 +334,7 @@ private fun CompactIconButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        IconButton(onClick = onClick, modifier = Modifier.size(42.dp)) {
+        IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
