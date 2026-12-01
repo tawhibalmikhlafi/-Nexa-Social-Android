@@ -123,7 +123,10 @@ fun CommunityDetailsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(NexaSpacing.md))
-                    if (current.isJoinedLocally) {
+                    if (current.createdByMe) {
+                        Text(stringResource(R.string.world_owner), style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary)
+                    } else if (current.isJoinedLocally) {
                         NexaSecondaryButton(
                             text = stringResource(R.string.action_leave),
                             onClick = viewModel::toggleMembership
