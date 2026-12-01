@@ -669,7 +669,7 @@ class GroupRepositoryImpl(
                 val saved = if (uid != null && rows.size() > 0) {
                     fetchSavedGroupPosts(uid, rows.mapNotNull { it.asJsonObject.string("id") }, token)
                 } else emptySet()
-                Resource.Success(rows.map { element ->
+                val remotePosts = rows.map { element ->
                     val row = element.asJsonObject
                     val author = row.getAsJsonObject("author")
                     val postId = row.string("id").orEmpty()
@@ -699,7 +699,32 @@ class GroupRepositoryImpl(
                         }.orEmpty().ifEmpty { listOfNotNull(row.string("media_url")) })
                             .mapNotNull { resolveGroupMedia(it) },
                     )
-                })
+                }
+                val queued = if (cursor == null && offset == 0 && uid != null) {
+                    postOutbox.value
+                        .filter { it.userId == uid && it.groupId == groupId }
+                        .filterNot { item -> deleteOutbox.value.any { it.userId == uid && it.kind == "post" && it.targetId == item.id } }
+                        .sortedByDescending { it.createdAt }
+                        .map { item ->
+                            GroupPost(
+                                id = item.id,
+                                groupId = item.groupId,
+                                authorId = item.userId,
+                                authorName = "أنت",
+                                authorAvatarUrl = null,
+                                content = item.content,
+                                mediaUrl = null,
+                                createdAt = item.createdAt,
+                                editedAt = null,
+                                reactionCount = 0,
+                                commentCount = 0,
+                                myReaction = null,
+                                isAuthor = true,
+                                pendingSync = true,
+                            )
+                        }
+                } else emptyList()
+                Resource.Success((queued + remotePosts).distinctBy { it.id })
             }
             is Resource.Failure -> Resource.Failure(result.reason)
             Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
@@ -881,6 +906,11 @@ class GroupRepositoryImpl(
 
     override suspend fun deletePost(postId: String): Resource<Unit> = withContext(Dispatchers.IO) {
         val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+        if (postOutbox.value.any { it.id == postId && it.userId == uid }) {
+            // Cancelling a queued post must not publish it just to delete it later.
+            removeGroupPost(postId)
+            return@withContext Resource.Success(Unit)
+        }
         val token = accessToken.token()
         if (token != null) {
             when (val result = sendGroupDelete("post", postId, token)) {
