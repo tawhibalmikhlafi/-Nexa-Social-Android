@@ -173,8 +173,9 @@ fun CommunityDetailsScreen(
                     if (current.isJoinedLocally) {
                         item {
                             CommunityComposer(
-                                onPublish = { text, onSuccess ->
-                                    viewModel.createPost(text, emptyList(), onSuccess)
+                                allowImages = current.privacy == com.nexa.social.domain.model.WorldPrivacy.PUBLIC_LISTED,
+                                onPublish = { text, imageUri, onSuccess ->
+                                    viewModel.createPost(text, listOfNotNull(imageUri), onSuccess)
                                 }
                             )
                             if (postError) {
@@ -306,8 +307,10 @@ fun CommunityDetailsScreen(
 }
 
 @Composable
-private fun CommunityComposer(onPublish: (String, () -> Unit) -> Unit) {
+private fun CommunityComposer(allowImages: Boolean, onPublish: (String, String?, () -> Unit) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
+    var imageUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val pickImage = rememberImagePicker { uri -> imageUri = uri?.toString() }
 
     NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
         NexaAvatar(displayName = "N", avatarUri = null, size = 34.dp)
@@ -319,13 +322,22 @@ private fun CommunityComposer(onPublish: (String, () -> Unit) -> Unit) {
             singleLine = false,
             imeAction = androidx.compose.ui.text.input.ImeAction.Default
         )
+        if (imageUri != null) {
+            Spacer(Modifier.height(NexaSpacing.sm))
+            NexaCover(seed = imageUri.hashCode().toLong(), coverUri = imageUri, height = 140.dp)
+        }
         Spacer(Modifier.height(NexaSpacing.sm))
         Row(horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
+            if (allowImages) NexaSecondaryButton(
+                text = stringResource(R.string.create_add_image),
+                onClick = pickImage,
+                modifier = Modifier.weight(1f)
+            )
             NexaPrimaryButton(
                 text = stringResource(R.string.create_publish),
                 enabled = text.isNotBlank(),
                 onClick = {
-                    onPublish(text) { text = "" }
+                    onPublish(text, imageUri) { text = ""; imageUri = null }
                 },
                 modifier = Modifier.weight(1f)
             )
