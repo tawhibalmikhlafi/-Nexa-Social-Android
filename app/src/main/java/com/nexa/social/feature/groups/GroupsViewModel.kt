@@ -28,6 +28,7 @@ data class GroupsUiState(
     val searchQuery: String = "",
     val searchResults: List<GroupSearchResult> = emptyList(),
     val isSearching: Boolean = false,
+    val respondingInvites: Set<String> = emptySet(),
     val error: String? = null,
 )
 
@@ -36,6 +37,7 @@ class GroupsViewModel(private val repo: GroupRepository) : ViewModel() {
     private val _state = MutableStateFlow(GroupsUiState())
     val state: StateFlow<GroupsUiState> = _state.asStateFlow()
     private var searchJob: Job? = null
+    private var discoverJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -60,16 +62,19 @@ class GroupsViewModel(private val repo: GroupRepository) : ViewModel() {
         _state.update { it.copy(isLoading = false) }
     }
 
-    fun discover(category: String? = null) = viewModelScope.launch {
-        _state.update { it.copy(isDiscovering = true) }
-        when (val result = repo.searchGroups("", category)) {
-            is Resource.Success -> _state.update {
-                it.copy(discoverGroups = result.data, isDiscovering = false)
+    fun discover(category: String? = null) {
+        discoverJob?.cancel()
+        discoverJob = viewModelScope.launch {
+            _state.update { it.copy(isDiscovering = true, error = null) }
+            when (val result = repo.searchGroups("", category)) {
+                is Resource.Success -> _state.update {
+                    it.copy(discoverGroups = result.data, isDiscovering = false)
+                }
+                is Resource.Failure -> _state.update {
+                    it.copy(isDiscovering = false, error = "discovery_failed")
+                }
+                Resource.Loading -> Unit
             }
-            is Resource.Failure -> _state.update {
-                it.copy(isDiscovering = false, error = "discovery_failed")
-            }
-            Resource.Loading -> _state.update { it.copy(isDiscovering = false) }
         }
     }
 
@@ -95,9 +100,19 @@ class GroupsViewModel(private val repo: GroupRepository) : ViewModel() {
         }
     }
 
-    fun respondToInvite(id: String, accept: Boolean) = viewModelScope.launch {
-        repo.respondToInvite(id, accept)
-        refresh()
+    fun respondToInvite(id: String, accept: Boolean) {
+        if (id in _state.value.respondingInvites) return
+        _state.update { it.copy(respondingInvites = it.respondingInvites + id, error = null) }
+        viewModelScope.launch {
+            try {
+                when (repo.respondToInvite(id, accept)) {
+                    is Resource.Success -> refresh()
+                    else -> _state.update { it.copy(error = "invite_failed") }
+                }
+            } finally {
+                _state.update { it.copy(respondingInvites = it.respondingInvites - id) }
+            }
+        }
     }
 
     companion object {
