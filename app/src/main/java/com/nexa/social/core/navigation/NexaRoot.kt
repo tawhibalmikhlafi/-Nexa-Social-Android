@@ -198,7 +198,7 @@ fun NexaRoot() {
                                             )
                                         }
                                     },
-                                    label = { Text(stringResource(item.labelRes)) },
+                                    label = { Text(stringResource(item.labelRes), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                         selectedTextColor = MaterialTheme.colorScheme.primary,
