@@ -548,7 +548,7 @@ private fun MessageBubble(
     val contentColor = if (mine) {
         MaterialTheme.colorScheme.onPrimary
     } else {
-        MaterialTheme.colorScheme.onSurface
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
     val mutedColor = if (mine) {
         MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f)
