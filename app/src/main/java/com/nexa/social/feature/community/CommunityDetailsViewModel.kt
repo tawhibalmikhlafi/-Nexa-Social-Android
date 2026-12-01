@@ -33,6 +33,20 @@ class CommunityDetailsViewModel(
         }
     }
 
+    init {
+        viewModelScope.launch {
+            communityRepository.worldChanges().collect { table ->
+                communityRepository.refresh()
+                if (table == "nexa_world_posts" || table == "nexa_world_post_reactions") {
+                    communityRepository.refreshCommunityPosts(communityId)
+                }
+                if (table == "nexa_world_members") {
+                    communityRepository.refreshCommunityMembers(communityId)
+                }
+            }
+        }
+    }
+
     val community: StateFlow<Community?> = communityRepository.observeCommunity(communityId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
