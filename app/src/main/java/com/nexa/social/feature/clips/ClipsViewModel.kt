@@ -29,6 +29,9 @@ class ClipsViewModel(
     private val userRepository: UserRepository
 ) : ViewModel() {
 
+    val followingIds: StateFlow<Set<String>> = userRepository.observeFollowingIds()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
     val clips: StateFlow<List<Clip>> = clipRepository.observeClips()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
