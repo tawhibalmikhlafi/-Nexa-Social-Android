@@ -9,6 +9,7 @@ import com.nexa.social.core.common.Resource
 import com.nexa.social.core.ui.nexaApplication
 import com.nexa.social.domain.model.Group
 import com.nexa.social.domain.model.GroupMember
+import com.nexa.social.domain.model.GroupDraft
 import com.nexa.social.domain.model.GroupPost
 import com.nexa.social.domain.model.GroupPostReport
 import com.nexa.social.domain.model.GroupStats
@@ -33,6 +34,9 @@ data class GroupDetailUiState(
     val isSaving: Boolean = false,
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = true,
+    val postDraftText: String = "",
+    val postDraftImages: List<String> = emptyList(),
+    val draftLoaded: Boolean = false,
     val error: String? = null,
     val successMessage: String? = null,
 )
@@ -45,8 +49,32 @@ class GroupDetailViewModel(
     private val _state = MutableStateFlow(GroupDetailUiState())
     val state: StateFlow<GroupDetailUiState> = _state.asStateFlow()
 
+    private var draftTouched = false
+    private var lastDraftWrite: kotlinx.coroutines.Job? = null
+
     init {
+        viewModelScope.launch {
+            val saved = repo.getGroupDraft("post", groupId)
+            if (!draftTouched) {
+                _state.update {
+                    it.copy(postDraftText = saved?.content.orEmpty(),
+                        postDraftImages = saved?.mediaUris.orEmpty().take(5), draftLoaded = true)
+                }
+            } else _state.update { it.copy(draftLoaded = true) }
+        }
         load()
+    }
+
+    /** Save after every edit, in order, so navigation or network failure keeps the draft. */
+    fun updatePostDraft(content: String, images: List<String>) {
+        draftTouched = true
+        val safeImages = images.distinct().take(5)
+        _state.update { it.copy(postDraftText = content, postDraftImages = safeImages, draftLoaded = true) }
+        val previous = lastDraftWrite
+        lastDraftWrite = viewModelScope.launch {
+            previous?.join()
+            repo.saveGroupDraft("post", groupId, GroupDraft(content, safeImages))
+        }
     }
 
     fun load() = viewModelScope.launch {
@@ -210,10 +238,15 @@ class GroupDetailViewModel(
         }
     }
 
-    fun deletePost(postId: String) = viewModelScope.launch {
-        when (repo.deletePost(postId)) {
-            is Resource.Success -> refreshPosts()
-            else -> _state.update { it.copy(error = "delete_failed") }
+    fun deletePost(postId: String) {
+        if (!pendingPostActions.add("delete:$postId")) return
+        viewModelScope.launch {
+            try {
+                when (repo.deletePost(postId)) {
+                    is Resource.Success -> refreshPosts()
+                    else -> _state.update { it.copy(error = "delete_failed") }
+                }
+            } finally { pendingPostActions.remove("delete:$postId") }
         }
     }
 
@@ -246,8 +279,8 @@ class GroupDetailViewModel(
 
     private suspend fun loadPosts(reset: Boolean) {
         val current = _state.value
-        val offset = if (reset) 0 else current.posts.size
-        when (val result = repo.getGroupPosts(groupId, offset, PAGE_SIZE)) {
+        val cursor = if (reset) null else current.posts.lastOrNull()
+        when (val result = repo.getGroupPostsAfter(groupId, cursor, PAGE_SIZE)) {
             is Resource.Success -> _state.update { state ->
                 val posts = if (reset) result.data else (state.posts + result.data).distinctBy { it.id }
                 state.copy(
@@ -264,14 +297,9 @@ class GroupDetailViewModel(
     }
 
     private suspend fun refreshPosts() {
-        val limit = _state.value.posts.size.coerceAtLeast(PAGE_SIZE)
-        when (val result = repo.getGroupPosts(groupId, 0, limit)) {
-            is Resource.Success -> _state.update {
-                it.copy(posts = result.data, hasMore = result.data.size == limit)
-            }
-            is Resource.Failure -> _state.update { it.copy(error = "posts_failed") }
-            Resource.Loading -> Unit
-        }
+        // A fresh cursor is needed after publishing, editing, deleting or pinning;
+        // do not mix older pages with a reordered server feed.
+        loadPosts(reset = true)
     }
 
     companion object {
