@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Comment
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -302,6 +303,12 @@ fun ClipsScreen(
                                         tint = Color.White, modifier = Modifier.size(18.dp))
                                     Text(" " + clip.viewCount, color = Color.White,
                                         fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                                    Spacer(Modifier.width(8.dp))
+                                    Icon(Icons.Filled.Comment, contentDescription = "التعليقات",
+                                        tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Text(" " + clip.commentCount, color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.labelMedium)
                                 }
                                 clip.uploadState?.let { state ->
                                     Text(
