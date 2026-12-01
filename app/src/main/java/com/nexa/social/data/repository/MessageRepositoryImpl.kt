@@ -369,9 +369,10 @@ class MessageRepositoryImpl(
 
     override suspend fun deleteOwnConversationMessages(conversationId: String): Resource<Unit> {
         val session = prefs.session.first()
-        if (session is SessionState.RemoteAccount && remote != null) {
-            val ok = runCatching { remote.deleteOwnConversationMessages(conversationId) }.getOrDefault(false)
-            if (ok) remote.refresh()
+        val remoteStore = remote
+        if (session is SessionState.RemoteAccount && remoteStore != null) {
+            val ok = runCatching { remoteStore.deleteOwnConversationMessages(conversationId) }.getOrDefault(false)
+            if (ok) remoteStore.refresh()
             return if (ok) Resource.Success(Unit) else Resource.Failure(FailureReason.NETWORK)
         }
         val conversation = _conversations.value.firstOrNull { it.id == conversationId }
