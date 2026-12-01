@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -74,6 +76,7 @@ import com.nexa.social.ui.components.NexaCover
 import com.nexa.social.ui.components.NexaPrimaryButton
 import com.nexa.social.ui.components.NexaSecondaryButton
 import com.nexa.social.ui.components.NexaTopBar
+import com.nexa.social.ui.components.rememberImagePicker
 import com.nexa.social.ui.components.SectionHeader
 import com.nexa.social.ui.theme.NexaRadius
 import com.nexa.social.ui.theme.NexaSpacing
@@ -91,6 +94,8 @@ fun GroupDetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var postText by remember { mutableStateOf("") }
+    var postImageUri by remember { mutableStateOf<String?>(null) }
+    val pickPostImage = rememberImagePicker { uri -> postImageUri = uri?.toString() }
     var selectedTab by remember(groupId) { mutableStateOf("posts") }
     var showJoinDialog by remember { mutableStateOf(false) }
     var joinMessage by remember { mutableStateOf("") }
@@ -105,6 +110,7 @@ fun GroupDetailScreen(
         "load_failed" -> stringResource(R.string.groups_load_failed)
         "delete_failed" -> stringResource(R.string.groups_delete_failed)
         "post_failed" -> stringResource(R.string.groups_post_failed)
+        "upload_failed" -> "تعذر رفع الصورة. بقيت المسودة لتتمكن من المحاولة مجددًا."
         "join_failed" -> stringResource(R.string.groups_join_failed)
         "leave_failed" -> stringResource(R.string.groups_leave_failed)
         "reaction_failed" -> stringResource(R.string.groups_reaction_failed)
@@ -313,11 +319,16 @@ fun GroupDetailScreen(
                                     GroupComposer(
                                         text = postText,
                                         onTextChange = { postText = it },
+                                        imageUri = postImageUri,
+                                        onPickImage = pickPostImage,
+                                        onRemoveImage = { postImageUri = null },
                                         isSaving = state.isSaving,
                                         onPublish = {
                                             val submitted = postText
-                                            viewModel.createPost(submitted, null) {
+                                            val image = postImageUri
+                                            viewModel.createPost(submitted, image) {
                                                 if (postText == submitted) postText = ""
+                                                if (postImageUri == image) postImageUri = null
                                             }
                                         },
                                         modifier = Modifier.padding(horizontal = NexaSpacing.lg)
@@ -766,26 +777,68 @@ private fun roleLabel(role: GroupRole): String = when (role) {
 private fun GroupComposer(
     text: String,
     onTextChange: (String) -> Unit,
+    imageUri: String?,
+    onPickImage: () -> Unit,
+    onRemoveImage: () -> Unit,
     isSaving: Boolean,
     onPublish: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    NexaCard(modifier = modifier) {
+    NexaCard(modifier = modifier, padding = 12) {
         OutlinedTextField(
             value = text,
-            onValueChange = onTextChange,
+            onValueChange = { onTextChange(it.take(4000)) },
             placeholder = { Text(stringResource(R.string.groups_post_hint)) },
             modifier = Modifier.fillMaxWidth(),
+            minLines = 2,
             maxLines = 5,
             shape = RoundedCornerShape(NexaRadius.chip),
+            enabled = !isSaving
         )
+        if (imageUri != null) {
+            Spacer(Modifier.height(NexaSpacing.sm))
+            Box {
+                AsyncImage(
+                    model = imageUri,
+                    contentDescription = "معاينة الصورة قبل النشر",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(180.dp)
+                        .clip(RoundedCornerShape(NexaRadius.chip))
+                )
+                IconButton(
+                    onClick = onRemoveImage,
+                    enabled = !isSaving,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.90f), CircleShape)
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = "إزالة الصورة")
+                }
+            }
+        }
         Spacer(Modifier.height(NexaSpacing.sm))
-        NexaPrimaryButton(
-            text = stringResource(R.string.groups_publish),
-            onClick = onPublish,
-            enabled = text.isNotBlank() && !isSaving,
-            loading = isSaving,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+        ) {
+            IconButton(onClick = onPickImage, enabled = !isSaving) {
+                Icon(Icons.Filled.Image, contentDescription = "إضافة صورة",
+                    tint = MaterialTheme.colorScheme.primary)
+            }
+            Text(
+                text = if (isSaving) "جارٍ تجهيز المنشور..." else "صورة أو نص أو كلاهما",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            androidx.compose.material3.Button(
+                enabled = (text.isNotBlank() || imageUri != null) && !isSaving,
+                onClick = onPublish,
+                shape = RoundedCornerShape(NexaRadius.chip)
+            ) {
+                Text(stringResource(R.string.groups_publish))
+            }
+        }
     }
 }
 
