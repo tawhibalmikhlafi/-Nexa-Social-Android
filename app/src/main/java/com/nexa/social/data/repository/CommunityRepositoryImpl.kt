@@ -19,6 +19,7 @@ import com.nexa.social.domain.model.AccountOrigin
 import com.nexa.social.domain.model.WorldComment
 import com.nexa.social.domain.model.WorldJoinRequest
 import com.nexa.social.domain.model.WorldInvitation
+import com.nexa.social.domain.model.WorldReport
 import com.nexa.social.domain.model.CounterKind
 import com.nexa.social.domain.model.GuestIdentity
 import com.nexa.social.domain.model.SessionState
@@ -277,11 +278,12 @@ class CommunityRepositoryImpl(
             }
             return true
         }
-        val existing = _posts.value.firstOrNull { it.id == postId } ?: return false
+        val existing = _posts.value.firstOrNull { it.id == postId }
         if (remoteWorlds != null) {
             if (!remoteWorlds.deletePost(postId)) return false
             _posts.value = _posts.value.filterNot { it.id == postId }
-            if (existing.author.id == remoteWorlds.currentUserId() && existing.imageUri?.contains("/storage/v1/object/public/world-media/") == true) {
+            if (existing?.author?.id == remoteWorlds.currentUserId() &&
+                existing.imageUri?.contains("/storage/v1/object/public/world-media/") == true) {
                 runCatching { mediaStorage?.deleteByPublicUrl(existing.imageUri) }
             }
             return true
@@ -423,6 +425,12 @@ class CommunityRepositoryImpl(
 
     override suspend fun reportWorldPost(communityId: String, postId: String, reason: String): Boolean =
         remoteWorlds?.reportPost(communityId, postId, reason) == true
+
+    override suspend fun worldReports(communityId: String): List<WorldReport> =
+        remoteWorlds?.reports(communityId).orEmpty()
+
+    override suspend fun dismissWorldReport(reportId: String): Boolean =
+        remoteWorlds?.dismissReport(reportId) == true
 
     override suspend fun createWorldEvent(communityId: String, title: String, location: String, startsAt: Long): Boolean {
         val ok = remoteWorlds?.createEvent(communityId, title, location, startsAt) == true
