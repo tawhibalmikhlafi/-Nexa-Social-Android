@@ -322,6 +322,21 @@ fun CommunityDetailsScreen(
                                         )
                                     }
                                 }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "${event.attendingCount} سيحضرون",
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (current.isJoinedLocally) {
+                                        TextButton(onClick = {
+                                            viewModel.setEventAttendance(event.id,!event.attendingByMe)
+                                        }) {
+                                            Text(if (event.attendingByMe) "إلغاء الحضور" else "سأحضر")
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
