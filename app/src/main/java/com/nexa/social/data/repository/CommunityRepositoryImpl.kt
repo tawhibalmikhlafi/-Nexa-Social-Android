@@ -39,6 +39,7 @@ class CommunityRepositoryImpl(
 
     private val _serverWorlds = MutableStateFlow<List<Community>>(emptyList())
     private val _posts = MutableStateFlow<List<CommunityPost>>(emptyList())
+    private val _members = MutableStateFlow<Map<String, List<CommunityMember>>>(emptyMap())
 
     private fun allCommunities(): List<Community> {
         return _serverWorlds.value
@@ -77,15 +78,21 @@ class CommunityRepositoryImpl(
                 _serverWorlds.value = _serverWorlds.value.map {
                     if (it.id == id) it.copy(isJoinedLocally = joined) else it
                 }
+                refreshCommunityMembers(id)
+                refresh()
             }
             return
         }
     }
 
     override fun observeCommunityMembers(communityId: String): Flow<List<CommunityMember>> =
-        combineFlows { membersOf(communityId) }
+        _members.asStateFlow().map { it[communityId].orEmpty() }.onStart { refreshCommunityMembers(communityId) }
 
-    private fun membersOf(communityId: String): List<CommunityMember> = emptyList()
+    override suspend fun refreshCommunityMembers(communityId: String) {
+        remoteWorlds?.members(communityId)?.let { members ->
+            _members.value = _members.value + (communityId to members)
+        }
+    }
 
     override fun observeCommunityPosts(communityId: String): Flow<List<CommunityPost>> = kotlinx.coroutines.flow.flow {
         refreshPosts(communityId)
