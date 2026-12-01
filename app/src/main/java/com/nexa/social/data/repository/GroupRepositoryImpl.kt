@@ -22,6 +22,7 @@ import com.nexa.social.domain.model.GroupDraft
 import com.nexa.social.domain.model.GroupComment
 import com.nexa.social.domain.model.GroupInvite
 import com.nexa.social.domain.model.GroupMember
+import com.nexa.social.domain.model.GroupModerationEvent
 import com.nexa.social.domain.model.GroupMemberStatus
 import com.nexa.social.domain.model.GroupPost
 import com.nexa.social.domain.model.GroupPostReport
@@ -592,6 +593,30 @@ class GroupRepositoryImpl(
         }
 
     // ── Members ────────────────────────────────────────────────────────────
+    override suspend fun getModerationLog(groupId: String): Resource<List<GroupModerationEvent>> =
+        withContext(Dispatchers.IO) {
+            val token = accessToken.token()
+                ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            val url = "$base/group_moderation_log?group_id=eq.${encode(groupId)}" +
+                "&select=id,group_id,actor_id,target_user_id,action,created_at" +
+                "&order=created_at.desc,id.desc&limit=50"
+            when (val result = executeJsonArray(http.authenticatedRequest(url, token).get().build())) {
+                is Resource.Success -> Resource.Success(result.data.map { element ->
+                    val row = element.asJsonObject
+                    GroupModerationEvent(
+                        id = row.string("id").orEmpty(),
+                        groupId = row.string("group_id").orEmpty(),
+                        actorId = row.string("actor_id"),
+                        targetUserId = row.string("target_user_id"),
+                        action = row.string("action").orEmpty(),
+                        createdAt = parseMillis(row.string("created_at")),
+                    )
+                })
+                is Resource.Failure -> Resource.Failure(result.reason)
+                Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
+            }
+        }
+
     override suspend fun getMembers(groupId: String): Resource<List<GroupMember>> =
         withContext(Dispatchers.IO) {
             val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
