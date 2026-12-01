@@ -138,16 +138,19 @@ class SupabaseWorldDataSource(
         }
     }
 
-    suspend fun createPost(worldId: String, text: String): Boolean = withContext(Dispatchers.IO) {
-        val access = token() ?: return@withContext false
-        val userId = uid() ?: return@withContext false
+    suspend fun createPost(worldId: String, text: String): String? = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext null
+        val userId = uid() ?: return@withContext null
         val payload = JsonObject().apply {
             addProperty("world_id", worldId)
             addProperty("author_id", userId)
             addProperty("body", text.trim())
         }
-        http.execute(http.authenticatedRequest("${http.config.restUrl}/nexa_world_posts", access)
-            .post(http.jsonBody(payload)).build()).getOrNull()?.successful == true
+        val response = http.execute(http.authenticatedRequest("${http.config.restUrl}/nexa_world_posts", access)
+            .header("Prefer", "return=representation")
+            .post(http.jsonBody(payload)).build()).getOrNull() ?: return@withContext null
+        if (!response.successful) return@withContext null
+        runCatching { JsonParser.parseString(response.body).asJsonArray.first().asJsonObject.string("id") }.getOrNull()
     }
 
     suspend fun deletePost(postId: String): Boolean = withContext(Dispatchers.IO) {
