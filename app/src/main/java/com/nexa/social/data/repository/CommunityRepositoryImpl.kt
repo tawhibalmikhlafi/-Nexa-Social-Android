@@ -41,6 +41,7 @@ class CommunityRepositoryImpl(
 ) : CommunityRepository {
 
     private val _serverWorlds = MutableStateFlow<List<Community>>(emptyList())
+    private var activeUserId: String? = null
     private val _posts = MutableStateFlow<List<CommunityPost>>(emptyList())
     private val _members = MutableStateFlow<Map<String, List<CommunityMember>>>(emptyMap())
 
@@ -61,12 +62,22 @@ class CommunityRepositoryImpl(
         _serverWorlds.asStateFlow().map { transform() }
 
     override suspend fun refresh() {
-        remoteWorlds?.list()?.let { _serverWorlds.value = it }
+        val userId = remoteWorlds?.currentUserId()
+        if (userId != activeUserId) {
+            activeUserId = userId
+            _serverWorlds.value = emptyList()
+            _posts.value = emptyList()
+            _members.value = emptyMap()
+        }
+        if (userId == null) return
+        remoteWorlds.list()?.let { _serverWorlds.value = it }
     }
 
     override suspend fun refreshCommunityPosts(communityId: String) = refreshPosts(communityId)
 
     private suspend fun refreshPosts(worldId: String) {
+        refresh()
+        if (activeUserId == null) return
         remoteWorlds?.posts(worldId)?.let { incoming ->
             _posts.value = _posts.value.filterNot { it.communityId == worldId } + incoming
         }
@@ -92,6 +103,8 @@ class CommunityRepositoryImpl(
         _members.asStateFlow().map { it[communityId].orEmpty() }.onStart { refreshCommunityMembers(communityId) }
 
     override suspend fun refreshCommunityMembers(communityId: String) {
+        refresh()
+        if (activeUserId == null) return
         remoteWorlds?.members(communityId)?.let { members ->
             _members.value = _members.value + (communityId to members)
         }
