@@ -2,8 +2,8 @@ package com.nexa.social.feature.clips
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +35,11 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,6 +69,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -93,6 +105,7 @@ fun ClipDetailScreen(
     viewModel: ClipsViewModel = viewModel(factory = ClipsViewModel.Factory)
 ) {
     val clips by viewModel.clips.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val autoplay by viewModel.videoAutoplay.collectAsStateWithLifecycle()
     val dataSaver by viewModel.dataSaver.collectAsStateWithLifecycle()
     val reduceMotion by viewModel.reduceMotion.collectAsStateWithLifecycle()
@@ -101,11 +114,18 @@ fun ClipDetailScreen(
     val commentError by viewModel.commentError.collectAsStateWithLifecycle()
     val currentUserId by viewModel.currentUserId.collectAsStateWithLifecycle()
     val followStates by viewModel.followStates.collectAsStateWithLifecycle()
-    var clipIndex by remember(clipId) { mutableIntStateOf(-1) }
+    val pagerState = rememberPagerState(pageCount = { clips.size.coerceAtLeast(1) })
+    var positioned by remember(clipId) { mutableStateOf(false) }
     LaunchedEffect(clips, clipId) {
-        if (clipIndex < 0 && clips.isNotEmpty()) clipIndex = clips.indexOfFirst { it.id == clipId }.coerceAtLeast(0)
+        if (!positioned && clips.isNotEmpty()) {
+            val index = clips.indexOfFirst { it.id == clipId }
+            if (index >= 0) {
+                pagerState.scrollToPage(index)
+                positioned = true
+            }
+        }
     }
-    val clip = clips.getOrNull(clipIndex)
+    val clip = clips.getOrNull(pagerState.currentPage)
     var playing by remember(clipId) { mutableStateOf(autoplay && !dataSaver && !reduceMotion) }
     var showComments by remember(clipId) { mutableStateOf(false) }
     var resumeAfterComments by remember(clipId) { mutableStateOf(false) }
@@ -114,31 +134,32 @@ fun ClipDetailScreen(
     var showEditCaption by remember(clipId) { mutableStateOf(false) }
     var showDeleteConfirm by remember(clipId) { mutableStateOf(false) }
     var editedCaption by remember(clipId) { mutableStateOf("") }
-    LaunchedEffect(clip?.id) { clip?.let { viewModel.recordView(it.id) } }
+    var muted by remember { mutableStateOf(false) }
+    LaunchedEffect(clip?.id) {
+        playing = autoplay && !dataSaver && !reduceMotion
+        showComments = false
+        commentText = ""
+        sendingComment = false
+    }
     LaunchedEffect(clip?.author?.id, currentUserId) {
         clip?.author?.id?.takeIf { it != currentUserId }?.let(viewModel::refreshAuthorFollowState)
     }
 
-    Box(
-        Modifier.fillMaxSize().background(Color.Black).pointerInput(clips, clipIndex, showComments) {
-            if (!showComments) {
-            var drag = 0f
-            detectVerticalDragGestures(
-                onVerticalDrag = { change, amount -> change.consume(); drag += amount },
-                onDragEnd = {
-                    if (kotlin.math.abs(drag) > 70f && clips.isNotEmpty()) {
-                        clipIndex = (clipIndex + if (drag < 0f) 1 else -1).coerceIn(0, clips.lastIndex)
-                        playing = autoplay && !dataSaver && !reduceMotion
-                        showComments = false
-                    }
-                    drag = 0f
-                },
-                onDragCancel = { drag = 0f }
-            )
+    VerticalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxSize(),
+        userScrollEnabled = !showComments && !showEditCaption && !showDeleteConfirm,
+        key = { page -> clips.getOrNull(page)?.id ?: "empty" }
+    ) { page ->
+        if (page != pagerState.currentPage) {
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                clips.getOrNull(page)?.coverUrl?.let { cover ->
+                    AsyncImage(model = cover, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
             }
-        },
-        contentAlignment = Alignment.Center
-    ) {
+            return@VerticalPager
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         if (clip == null) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Filled.Videocam, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
@@ -153,7 +174,13 @@ fun ClipDetailScreen(
 
         val videoUri = clip.videoUri
         if (!videoUri.isNullOrBlank()) {
-            ClipVideo(videoUri, autoplay && !dataSaver && !reduceMotion, playing, { playing = !playing })
+            ClipVideo(
+                uri = videoUri,
+                playing = playing && !showComments,
+                muted = muted,
+                onTogglePlayback = { playing = !playing },
+                onQualifiedView = { viewModel.recordView(clip.id) }
+            )
         } else Text(stringResource(R.string.clip_no_video), color = Color.White)
 
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
@@ -162,10 +189,13 @@ fun ClipDetailScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", tint = Color.White) }
-                Text(stringResource(R.string.clips_title), color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.clips_title), color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                IconButton(onClick = { muted = !muted }) {
+                    Icon(if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, if (muted) "تشغيل الصوت" else "كتم الصوت", tint = Color.White)
+                }
             }
             Row(
-                Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .40f)).padding(start = 16.dp, end = 10.dp, top = 18.dp, bottom = 24.dp),
+                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .88f)))).padding(start = 16.dp, end = 10.dp, top = 24.dp, bottom = 24.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
                 Column(Modifier.weight(1f)) {
@@ -197,14 +227,23 @@ fun ClipDetailScreen(
                     IconButton(onClick = { viewModel.toggleSave(clip.id) }) {
                         Icon(if (clip.savedByMe) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, "حفظ", tint = Color.White, modifier = Modifier.size(27.dp))
                     }
-                    Text(clip.viewCount.toString(), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                    Icon(Icons.Filled.Visibility, "المشاهدات", tint = Color.White, modifier = Modifier.size(21.dp))
+                    Text(clip.viewCount.toString(), color = Color.White, style = MaterialTheme.typography.labelSmall)
                     IconButton(onClick = {
                         resumeAfterComments = playing
                         playing = false
                         showComments = true
                         viewModel.loadComments(clip.id)
                     }) { Icon(Icons.Filled.Comment, "التعليقات", tint = Color.White) }
-                    Text(clip.commentCount.toString(), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                    Text(clip.commentCount.toString(), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    IconButton(onClick = {
+                        val link = "https://nexa.social/clip/${clip.id}"
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, link)
+                        }
+                        runCatching { context.startActivity(Intent.createChooser(share, "مشاركة الريلز")) }
+                    }) { Icon(Icons.Filled.Share, "مشاركة الريلز", tint = Color.White) }
                     if (clip.author.id == currentUserId) {
                         IconButton(onClick = { editedCaption = clip.caption; showEditCaption = true }) { Icon(Icons.Filled.Edit, "تعديل الوصف", tint = Color.White) }
                         IconButton(onClick = { showDeleteConfirm = true }) { Icon(Icons.Filled.Delete, "حذف الريلز", tint = Color.White) }
@@ -348,6 +387,7 @@ fun ClipDetailScreen(
             ) {
                 Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "إيقاف الفيديو" else "تشغيل الفيديو", tint = Color.White, modifier = Modifier.size(38.dp))
             }
+        }
         }
     }
 }
