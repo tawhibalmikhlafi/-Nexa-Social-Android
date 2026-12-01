@@ -191,7 +191,8 @@ class MessageRepositoryImpl(
                     remote.observeMessages(session.userId, id)
                         .distinctUntilChanged()
                         .onEach { latest ->
-                            withContext(Dispatchers.IO) { local.writeRemoteMessages(session.userId, id, latest) }
+                            val visible = latest.filterNot { it.id in hiddenMessageIds.value }
+                            withContext(Dispatchers.IO) { local.writeRemoteMessages(session.userId, id, visible) }
                         }
                         .onStart {
                             emit(withContext(Dispatchers.IO) { local.readRemoteMessages(session.userId, id) })
@@ -975,7 +976,7 @@ class MessageRepositoryImpl(
         return withContext(Dispatchers.IO) {
             val directory = File(context.filesDir, "message_attachments")
             if (!directory.exists() && !directory.mkdirs()) return@withContext null
-            val sourceMime = context.contentResolver.getType(uri)
+            val sourceMime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
                 ?.takeUnless { it.isBlank() || it == "application/octet-stream" }
             val providerName = runCatching {
                 context.contentResolver.query(
