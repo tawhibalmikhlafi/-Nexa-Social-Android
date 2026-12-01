@@ -442,23 +442,17 @@ class SupabaseWorldDataSource(
 
     suspend fun removeMember(worldId: String, userId: String, ban: Boolean): Boolean = withContext(Dispatchers.IO) {
         val access = token() ?: return@withContext false
-        if (ban) {
-            val moderator = uid() ?: return@withContext false
-            val body = JsonObject().apply {
-                addProperty("world_id", worldId)
-                addProperty("user_id", userId)
-                addProperty("banned_by", moderator)
-            }
-            val response = http.execute(http.authenticatedRequest(
-                "${http.config.restUrl}/nexa_world_bans?on_conflict=world_id,user_id", access
-            ).header("Prefer", "resolution=ignore-duplicates").post(http.jsonBody(body)).build()).getOrNull()
-            if (response?.successful != true) return@withContext false
+        val body = JsonObject().apply {
+            addProperty("p_world_id",worldId)
+            addProperty("p_user_id",userId)
+            addProperty("p_ban",ban)
         }
-        val removed = http.execute(http.authenticatedRequest(
-            "${http.config.restUrl}/nexa_world_members?world_id=eq.$worldId&user_id=eq.$userId", access
-        ).header("Prefer", "return=representation").delete().build()).getOrNull()
-        removed?.successful == true
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/rpc/nexa_world_remove_member",access
+        ).post(http.jsonBody(body)).build()).getOrNull()
+        response?.successful == true && response.body?.trim() == "true"
     }
+
 
     suspend fun comments(postId: String, limit: Int = 60, offset: Int = 0): List<WorldComment>? = withContext(Dispatchers.IO) {
         val access = token() ?: return@withContext null
