@@ -42,6 +42,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1082,6 +1083,12 @@ private fun GroupPostCard(
                 }
             }
 
+            if (post.pendingSync) {
+                Text("بانتظار الاتصال لإرسال المنشور",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = NexaSpacing.md))
+            }
             if (post.content.isNotBlank()) {
                 Spacer(Modifier.height(NexaSpacing.md))
                 Text(
