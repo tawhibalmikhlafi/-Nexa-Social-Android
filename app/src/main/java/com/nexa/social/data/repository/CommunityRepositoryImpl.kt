@@ -70,6 +70,17 @@ class CommunityRepositoryImpl(
     }
 
     override suspend fun toggleMembership(id: String) {
+        val serverWorld = _serverWorlds.value.firstOrNull { it.id == id }
+        if (serverWorld != null) {
+            if (serverWorld.createdByMe) return
+            val joined = !serverWorld.isJoinedLocally
+            if (remoteWorlds?.setMembership(id, joined) == true) {
+                _serverWorlds.value = _serverWorlds.value.map {
+                    if (it.id == id) it.copy(isJoinedLocally = joined) else it
+                }
+            }
+            return
+        }
         val current = _membership.value.firstOrNull { it.communityId == id }
             ?: CommunityMembershipState(id, false)
         val updated = current.copy(isJoined = !current.isJoined)
@@ -233,6 +244,14 @@ class CommunityRepositoryImpl(
         privacy: WorldPrivacy,
         rules: List<String>
     ): Community? {
+        val serverWorld = _serverWorlds.value.firstOrNull { it.id == id }
+        if (serverWorld != null) {
+            if (!serverWorld.createdByMe || remoteWorlds?.update(id, name, description, category, privacy, rules) != true) return null
+            val updated = serverWorld.copy(name = name.trim(), description = description.trim(), category = category,
+                privacy = privacy, rules = rules.map { it.trim() }.filter { it.isNotBlank() })
+            _serverWorlds.value = _serverWorlds.value.map { if (it.id == id) updated else it }
+            return updated
+        }
         val existing = _localCommunities.value.firstOrNull { it.id == id } ?: return null
         if (!existing.createdByMe) return null
         val updated = existing.copy(
@@ -248,6 +267,12 @@ class CommunityRepositoryImpl(
     }
 
     override suspend fun deleteCommunity(id: String): Boolean {
+        val serverWorld = _serverWorlds.value.firstOrNull { it.id == id }
+        if (serverWorld != null) {
+            if (!serverWorld.createdByMe || remoteWorlds?.delete(id) != true) return false
+            _serverWorlds.value = _serverWorlds.value.filterNot { it.id == id }
+            return true
+        }
         val existing = _localCommunities.value.firstOrNull { it.id == id } ?: return false
         if (!existing.createdByMe) return false
         _localCommunities.value = _localCommunities.value.filterNot { it.id == id }
