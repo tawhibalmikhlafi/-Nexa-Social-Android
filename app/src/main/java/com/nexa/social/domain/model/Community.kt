@@ -31,7 +31,9 @@ data class CommunityEvent(
     val id: String,
     val title: String,
     val startsAt: Long,
-    val location: String
+    val location: String,
+    val attendingCount: Int = 0,
+    val attendingByMe: Boolean = false
 )
 
 data class CommunityMember(
