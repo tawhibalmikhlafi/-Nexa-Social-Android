@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nexa.social.core.ui.nexaApplication
 import com.nexa.social.domain.model.Community
 import com.nexa.social.domain.model.CommunityCategory
+import com.nexa.social.domain.model.WorldInvitation
 import com.nexa.social.domain.repository.CommunityRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -34,7 +35,8 @@ class WorldsViewModel(
         viewModelScope.launch {
             while (kotlinx.coroutines.currentCoroutineContext().isActive) {
                 communityRepository.refresh()
-                kotlinx.coroutines.delay(30_000)
+                refreshInvitations()
+                kotlinx.coroutines.delay(60_000)
             }
         }
     }
@@ -42,6 +44,39 @@ class WorldsViewModel(
     init {
         viewModelScope.launch {
             communityRepository.worldChanges().collect { communityRepository.refresh() }
+        }
+    }
+
+    private val _invitations = MutableStateFlow<List<WorldInvitation>>(emptyList())
+    val invitations: StateFlow<List<WorldInvitation>> = _invitations.asStateFlow()
+    private val _loadingMore = MutableStateFlow(false)
+    val loadingMore: StateFlow<Boolean> = _loadingMore.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            refreshInvitations()
+        }
+    }
+
+    private suspend fun refreshInvitations() {
+        _invitations.value = runCatching { communityRepository.worldInvitations() }.getOrDefault(emptyList())
+    }
+
+    fun answerInvitation(invitationId: String, accept: Boolean) {
+        viewModelScope.launch {
+            if (communityRepository.respondWorldInvitation(invitationId, accept)) {
+                refreshInvitations()
+                communityRepository.refresh()
+            }
+        }
+    }
+
+    fun loadMore() {
+        if (_loadingMore.value) return
+        viewModelScope.launch {
+            _loadingMore.value = true
+            try { communityRepository.loadMoreWorlds() }
+            finally { _loadingMore.value = false }
         }
     }
 
