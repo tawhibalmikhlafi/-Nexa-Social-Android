@@ -684,7 +684,7 @@ class GroupRepositoryImpl(
         mediaUrl: String?,
     ): Resource<String> = withContext(Dispatchers.IO) {
         val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
-        if (content.isBlank()) return@withContext Resource.Failure(FailureReason.REQUIRED)
+        if (content.isBlank() && mediaUrl.isNullOrBlank()) return@withContext Resource.Failure(FailureReason.REQUIRED)
         if (!mediaUrl.isNullOrBlank()) {
             val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NETWORK)
             val id = java.util.UUID.randomUUID().toString()
