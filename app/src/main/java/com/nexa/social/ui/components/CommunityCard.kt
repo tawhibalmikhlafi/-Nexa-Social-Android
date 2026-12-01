@@ -55,7 +55,7 @@ fun CommunityCard(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(NexaSpacing.sm)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(MaterialTheme.shapes.small)
                             .background(Color.Black.copy(alpha = 0.35f))
                             .padding(horizontal = NexaSpacing.sm, vertical = NexaSpacing.xs)
                     ) {
