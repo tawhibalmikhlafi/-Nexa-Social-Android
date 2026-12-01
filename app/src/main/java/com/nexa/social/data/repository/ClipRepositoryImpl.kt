@@ -56,6 +56,8 @@ class ClipRepositoryImpl(
     private val uploadOutboxLock = kotlinx.coroutines.sync.Mutex()
     private val uploadExecutionLock = kotlinx.coroutines.sync.Mutex()
     private val pendingUploads = MutableStateFlow(local.readUploadOutbox())
+    private val _uploadProgress = MutableStateFlow(0)
+    override val uploadProgress = _uploadProgress.asStateFlow()
 
     override suspend fun fetchClipById(id: String): Clip? {
         val session = sessionFlow.first()
@@ -97,6 +99,7 @@ class ClipRepositoryImpl(
         val user = userRepository.currentUser.first() ?: return Resource.Failure(FailureReason.GENERIC)
         val author = UserSummary.from(user)
         if (session is SessionState.RemoteAccount) {
+            _uploadProgress.value = 0
             uploadExecutionLock.lock()
             try {
             val storage = mediaStorage ?: return Resource.Failure(FailureReason.NOT_CONFIGURED)
@@ -105,11 +108,19 @@ class ClipRepositoryImpl(
             val backup = copyPendingVideo(videoUri, clipId) ?: return Resource.Failure(FailureReason.UNSUPPORTED_FILE)
             val coverBackup = coverUri?.let { copyPendingAsset(it, "${clipId}-cover", "jpg") }
             val path = "${session.userId}/$clipId.mp4"
+            val uploadSize = File(Uri.parse(backup).path.orEmpty()).length().coerceAtLeast(1L)
             enqueueUpload(PendingClipUpload(clipId, session.userId, backup, caption.trim(), System.currentTimeMillis(), author, coverBackup))
             when (val upload = storage.uploadVideoResumable(backup, path, null, 0L) { url, offset ->
+                // Upload-Offset is confirmed by the server after each TUS chunk.
+                // The remaining percentage is reserved for cover upload and DB insertion.
+                if (url != null) {
+                    _uploadProgress.value = ((offset.toDouble() / uploadSize.toDouble()) * 90.0)
+                        .toInt().coerceIn(0, 90)
+                }
                 updateUploadCheckpoint(clipId, url, offset)
             }) {
                 is Resource.Success -> {
+                    _uploadProgress.value = 92
                     updateUploadCheckpoint(clipId, null, 0L, uploadedVideoUrl = upload.data)
                     val coverUrl = if (coverBackup != null) {
                         when (val coverUpload = storage.uploadImage(coverBackup, MediaBucket.CLIP_COVERS, "${session.userId}/$clipId.jpg")) {
@@ -132,8 +143,10 @@ class ClipRepositoryImpl(
                             Resource.Loading -> return Resource.Failure(FailureReason.GENERIC)
                         }
                     } else null
+                    _uploadProgress.value = 97
                     val created = remoteStore.createClip(author, path, upload.data, caption, clipId, coverUrl)
                     if (created != null) {
+                        _uploadProgress.value = 100
                         removeUpload(clipId)
                         File(Uri.parse(backup).path.orEmpty()).delete()
                         coverBackup?.let { File(Uri.parse(it).path.orEmpty()).delete() }
@@ -177,6 +190,7 @@ class ClipRepositoryImpl(
         _clips.value = listOf(clip) + _clips.value
         persist()
         achievements.record(CounterKind.CLIPS_CREATED)
+        _uploadProgress.value = 100
         return Resource.Success(clip)
     }
 
@@ -347,7 +361,10 @@ class ClipRepositoryImpl(
         val user = userRepository.currentUser.first() ?: return Resource.Failure(FailureReason.GENERIC)
         val id = Ids.newId()
         val comment = remote?.addComment(clipId, content, id)
-        if (comment != null) return Resource.Success(comment)
+        if (comment != null) {
+            remote?.notifyChanged() // Fetch the DB-managed comment_count right away.
+            return Resource.Success(comment)
+        }
         val item = PendingClipComment(id, session.userId, clipId, user.displayName, user.avatarUri, content.trim(), System.currentTimeMillis())
         enqueueComment(item)
         return Resource.Success(ClipComment(id, clipId, session.userId, user.displayName, user.avatarUri, content.trim(), item.createdAt, true, true))
@@ -386,7 +403,10 @@ class ClipRepositoryImpl(
         if (session !is SessionState.RemoteAccount || remote == null) return false
         val deleted = remote.deleteComment(commentId)
         if (!deleted) enqueueAction(session.userId, commentId, "delete_comment", true)
-        else removePending(session.userId, commentId, "delete_comment")
+        else {
+            removePending(session.userId, commentId, "delete_comment")
+            remote.notifyChanged() // Refresh the DB-managed count after deleting.
+        }
         return true
     }
 
