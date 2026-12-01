@@ -28,6 +28,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.HorizontalDivider
@@ -572,14 +575,19 @@ private fun PinnedBadge() {
 private fun AudienceBadge(audience: Audience) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-            .padding(horizontal = NexaSpacing.sm, vertical = NexaSpacing.xs)
+            .padding(6.dp)
     ) {
-        Text(
-            text = audienceLabel(audience),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        Icon(
+            imageVector = when (audience) {
+                Audience.PUBLIC_LOCAL -> Icons.Filled.Public
+                Audience.FOLLOWERS -> Icons.Filled.People
+                Audience.ONLY_ME -> Icons.Filled.Lock
+            },
+            contentDescription = audienceLabel(audience),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(15.dp)
         )
     }
 }
