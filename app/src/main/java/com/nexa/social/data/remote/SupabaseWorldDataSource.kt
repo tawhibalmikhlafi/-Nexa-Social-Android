@@ -4,6 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.nexa.social.core.supabase.SupabaseHttp
+import com.nexa.social.core.common.Ids
 import com.nexa.social.core.supabase.string
 import com.nexa.social.domain.model.Community
 import com.nexa.social.domain.model.CommunityCategory
@@ -241,10 +242,13 @@ class SupabaseWorldDataSource(
         }
     }
 
-    suspend fun createPost(worldId: String, text: String, imageUrl: String? = null): String? = withContext(Dispatchers.IO) {
+    suspend fun createPost(
+        worldId: String, text: String, imageUrl: String? = null, postId: String = Ids.newId()
+    ): String? = withContext(Dispatchers.IO) {
         val access = token() ?: return@withContext null
         val userId = uid() ?: return@withContext null
         val payload = JsonObject().apply {
+            addProperty("id", postId)
             addProperty("world_id", worldId)
             addProperty("author_id", userId)
             addProperty("body", text.trim())
@@ -253,8 +257,16 @@ class SupabaseWorldDataSource(
         val response = http.execute(http.authenticatedRequest("${http.config.restUrl}/nexa_world_posts", access)
             .header("Prefer", "return=representation")
             .post(http.jsonBody(payload)).build()).getOrNull() ?: return@withContext null
-        if (!response.successful) return@withContext null
-        runCatching { JsonParser.parseString(response.body).asJsonArray.first().asJsonObject.string("id") }.getOrNull()
+        if (!response.successful) return@withContext findPostById(postId, access)
+        runCatching { JsonParser.parseString(response.body).asJsonArray.first().asJsonObject.string("id") }
+            .getOrNull() ?: findPostById(postId, access)
+    }
+
+    private suspend fun findPostById(id: String, access: String): String? {
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_posts?select=id&id=eq.$id&limit=1", access
+        ).get().build()).getOrNull() ?: return null
+        return if (response.successful) rows(response.body).firstOrNull()?.string("id") else null
     }
 
     suspend fun deletePost(postId: String): Boolean = withContext(Dispatchers.IO) {
