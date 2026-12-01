@@ -295,7 +295,7 @@ class GroupDetailViewModel(
     }
 
     private suspend fun refreshPosts() {
-        val limit = _state.value.posts.size.coerceAtLeast(PAGE_SIZE)
+        val limit = _state.value.posts.count { !it.pendingSync }.coerceAtLeast(PAGE_SIZE)
         when (val result = repo.getGroupPosts(groupId, 0, limit)) {
             is Resource.Success -> _state.update {
                 it.copy(posts = result.data, hasMore = result.data.count { post -> !post.pendingSync } == limit)
