@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
+import com.nexa.social.R
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +62,7 @@ fun CommunityCard(
                             .padding(horizontal = NexaSpacing.sm, vertical = NexaSpacing.xs)
                     ) {
                         Text(
-                            text = "NEW",
+                            text = stringResource(R.string.worlds_new_badge),
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White
                         )
@@ -84,21 +86,17 @@ fun CommunityCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(NexaSpacing.md))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
                     Text(
                         text = memberCountLabel,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
                         NexaSecondaryButton(
                             text = if (community.isJoinedLocally) leaveLabel else joinLabel,
                             onClick = onToggleJoin,
-                            modifier = Modifier.width(110.dp)
+                            modifier = Modifier.weight(1f)
                         )
                         NexaPrimaryButton(
                             text = openLabel,
