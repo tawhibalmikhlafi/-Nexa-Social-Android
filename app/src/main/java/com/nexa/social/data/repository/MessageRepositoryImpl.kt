@@ -54,6 +54,7 @@ class MessageRepositoryImpl(
     private val _conversations = MutableStateFlow(local.readConversations())
 
     private val pendingMessages = MutableStateFlow<Map<String, List<Message>>>(emptyMap())
+    private val olderMessagePages = MutableStateFlow<Map<String, List<Message>>>(emptyMap())
     private val outboxLock = kotlinx.coroutines.sync.Mutex()
     private val actionOutboxLock = kotlinx.coroutines.sync.Mutex()
     private val outbox = MutableStateFlow(local.readOutbox())
@@ -89,6 +90,7 @@ class MessageRepositoryImpl(
                 val remoteUid = (session as SessionState.RemoteAccount).userId
                 if (lastRemoteUid != remoteUid) {
                     lastRemoteUid = remoteUid
+                    olderMessagePages.value = emptyMap()
                     pendingMessages.value = outbox.value
                         .filter { it.senderId == remoteUid }
                         .groupBy { it.conversationId }
@@ -167,7 +169,42 @@ class MessageRepositoryImpl(
         }
 
     override fun observeConversation(id: String): Flow<Conversation?> =
-        observeConversations().map { list -> list.firstOrNull { it.id == id } }
+        prefs.session.flatMapLatest { session ->
+            if (session is SessionState.RemoteAccount && remote != null) {
+                combine(
+                    observeConversations(),
+                    remote.observeMessages(session.userId, id).onStart { emit(emptyList()) },
+                    olderMessagePages
+                ) { inbox, recent, history ->
+                    inbox.firstOrNull { it.id == id }?.let { conversation ->
+                        // Keep unsent messages visible; deduplicate across history, recent page and outbox.
+                        val merged = (history[id].orEmpty() + recent + conversation.messages)
+                            .distinctBy { it.id }
+                            .sortedWith(compareBy<Message> { it.timestamp }.thenBy { it.id })
+                        conversation.copy(messages = merged)
+                    }
+                }
+            } else {
+                observeConversations().map { list -> list.firstOrNull { it.id == id } }
+            }
+        }
+
+    /** Returns the number of older messages loaded, or -1 for a network failure. */
+    override suspend fun loadOlderMessages(conversationId: String): Int {
+        val session = prefs.session.first() as? SessionState.RemoteAccount ?: return 0
+        val store = remote ?: return 0
+        val loaded = olderMessagePages.value[conversationId].orEmpty() + store.cachedMessages(conversationId)
+        val oldest = loaded.filterNot { it.isLocal }
+            .minWithOrNull(compareBy<Message> { it.timestamp }.thenBy { it.id }) ?: return 0
+        val page = store.loadMessagesBefore(session.userId, conversationId, oldest) ?: return -1
+        olderMessagePages.update { current ->
+            val merged = (current[conversationId].orEmpty() + page)
+                .distinctBy { it.id }
+                .sortedWith(compareBy<Message> { it.timestamp }.thenBy { it.id })
+            current + (conversationId to merged)
+        }
+        return page.size
+    }
 
     override suspend fun sendMessage(
         conversationId: String,
@@ -230,6 +267,7 @@ class MessageRepositoryImpl(
                 val current = pending[conversationId].orEmpty()
                 pending + (conversationId to (current.filterNot { it.id == sent.id } + sent).takeLast(50))
             }
+            remoteStore.refresh()
             return Resource.Success(sent)
         }
         val message = Message(
@@ -313,6 +351,23 @@ class MessageRepositoryImpl(
         val existed = _conversations.value.any { it.id == conversationId }
         if (!existed) return Resource.Failure(FailureReason.GENERIC)
         _conversations.value = _conversations.value.filterNot { it.id == conversationId }
+        persist()
+        return Resource.Success(Unit)
+    }
+
+    override suspend fun deleteOwnConversationMessages(conversationId: String): Resource<Unit> {
+        val session = prefs.session.first()
+        if (session is SessionState.RemoteAccount && remote != null) {
+            val ok = runCatching { remote.deleteOwnConversationMessages(conversationId) }.getOrDefault(false)
+            if (ok) remote.refresh()
+            return if (ok) Resource.Success(Unit) else Resource.Failure(FailureReason.NETWORK)
+        }
+        val conversation = _conversations.value.firstOrNull { it.id == conversationId }
+            ?: return Resource.Failure(FailureReason.GENERIC)
+        _conversations.value = _conversations.value.map {
+            if (it.id != conversationId) it
+            else it.copy(messages = conversation.messages.filterNot { message -> message.isMine })
+        }
         persist()
         return Resource.Success(Unit)
     }
@@ -646,8 +701,14 @@ class MessageRepositoryImpl(
     }
 
     override fun observeStarredMessages(): Flow<List<Message>> =
-        observeConversations().map { list ->
-            list.flatMap { it.messages }.filter { it.isStarred }.sortedByDescending { it.timestamp }
+        prefs.session.flatMapLatest { session ->
+            if (session is SessionState.RemoteAccount && remote != null) {
+                remote.observeStarredMessages(session.userId).onStart { emit(emptyList()) }
+            } else {
+                observeConversations().map { list ->
+                    list.flatMap { it.messages }.filter { it.isStarred }.sortedByDescending { it.timestamp }
+                }
+            }
         }
 
     override fun observeMessageRequests(): Flow<List<Conversation>> =
