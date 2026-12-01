@@ -13,6 +13,15 @@ import com.nexa.social.domain.model.CommunityMember
 import com.nexa.social.domain.model.CommunityRole
 import com.nexa.social.domain.model.UserSummary
 import com.nexa.social.domain.model.AccountOrigin
+import com.nexa.social.domain.model.WorldComment
+import com.nexa.social.domain.model.WorldJoinRequest
+import com.nexa.social.domain.model.WorldInvitation
+import com.nexa.social.domain.model.CommunityEvent
+import com.nexa.social.domain.model.Space
+import com.nexa.social.domain.model.SpaceCategory
+import com.nexa.social.domain.model.SpaceResource
+import com.nexa.social.domain.model.SpaceChallenge
+import com.nexa.social.domain.model.ResourceKind
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -246,6 +255,324 @@ class SupabaseWorldDataSource(
                 .post(http.jsonBody(payload)).build()).getOrNull()
         }
         response?.successful == true
+    }
+
+
+    private fun rows(responseBody: String): List<JsonObject> = runCatching {
+        JsonParser.parseString(responseBody).asJsonArray.map { it.asJsonObject }
+    }.getOrDefault(emptyList())
+
+    /** Direct links can resolve a world even when it was outside the discovery page. */
+    suspend fun getWorld(id: String): Community? = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext null
+        val userId = uid() ?: return@withContext null
+        val result = http.execute(http.authenticatedRequest(
+            "$endpoint?select=*&id=eq.$id&limit=1", access
+        ).get().build()).getOrNull() ?: return@withContext null
+        if (!result.successful) return@withContext null
+        val entry = rows(result.body).firstOrNull() ?: return@withContext null
+        val member = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_members?select=user_id&world_id=eq.$id&user_id=eq.$userId&limit=1", access
+        ).get().build()).getOrNull()
+        mapWorld(entry, userId).let { world ->
+            world.copy(isJoinedLocally = world.createdByMe ||
+                (member?.successful == true && rows(member.body).isNotEmpty()))
+        }
+    }
+
+    /** Private worlds accept membership requests, not direct inserts. */
+    suspend fun requestMembership(worldId: String): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val userId = uid() ?: return@withContext false
+        val body = JsonObject().apply {
+            addProperty("world_id", worldId)
+            addProperty("user_id", userId)
+            addProperty("status", "PENDING")
+        }
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_requests?on_conflict=world_id,user_id", access
+        ).header("Prefer", "resolution=ignore-duplicates").post(http.jsonBody(body)).build()).getOrNull()
+        response?.successful == true
+    }
+
+    suspend fun membershipRequests(worldId: String): List<WorldJoinRequest>? = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext null
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_requests?select=id,world_id,user_id,status,created_at&world_id=eq.$worldId&status=eq.PENDING&order=created_at.desc&limit=100", access
+        ).get().build()).getOrNull() ?: return@withContext null
+        if (!response.successful) return@withContext null
+        rows(response.body).mapNotNull { row ->
+            val id = row.string("id") ?: return@mapNotNull null
+            WorldJoinRequest(id, worldId, row.string("user_id").orEmpty(), row.string("status").orEmpty(),
+                runCatching { Instant.parse(row.string("created_at")).toEpochMilli() }.getOrDefault(0L))
+        }
+    }
+
+    suspend fun reviewMembership(requestId: String, approve: Boolean): Boolean =
+        invokeWorldRpc("nexa_world_review_request", "p_request_id", requestId, "p_approve", approve)
+
+    suspend fun inviteUser(worldId: String, recipientId: String): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val userId = uid() ?: return@withContext false
+        val body = JsonObject().apply {
+            addProperty("world_id", worldId)
+            addProperty("recipient_id", recipientId)
+            addProperty("invited_by", userId)
+        }
+        http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_invitations?on_conflict=world_id,recipient_id", access
+        ).header("Prefer", "resolution=ignore-duplicates").post(http.jsonBody(body)).build())
+            .getOrNull()?.successful == true
+    }
+
+    suspend fun invitations(): List<WorldInvitation>? = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext null
+        val uid = uid() ?: return@withContext null
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_invitations?select=id,world_id,status,created_at,world:nexa_worlds(name)&recipient_id=eq.$uid&status=eq.PENDING&order=created_at.desc", access
+        ).get().build()).getOrNull() ?: return@withContext null
+        if (!response.successful) return@withContext null
+        rows(response.body).mapNotNull { row ->
+            val id = row.string("id") ?: return@mapNotNull null
+            WorldInvitation(id, row.string("world_id").orEmpty(),
+                row.get("world")?.takeIf { it.isJsonObject }?.asJsonObject?.string("name").orEmpty(),
+                row.string("status").orEmpty(),
+                runCatching { Instant.parse(row.string("created_at")).toEpochMilli() }.getOrDefault(0L))
+        }
+    }
+
+    suspend fun respondToInvitation(id: String, accept: Boolean): Boolean =
+        invokeWorldRpc("nexa_world_accept_invitation", "p_invitation_id", id, "p_accept", accept)
+
+    private suspend fun invokeWorldRpc(
+        function: String, idKey: String, id: String, decisionKey: String, approve: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val body = JsonObject().apply {
+            addProperty(idKey, id)
+            addProperty(decisionKey, approve)
+        }
+        http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/rpc/$function", access
+        ).post(http.jsonBody(body)).build()).getOrNull()?.successful == true
+    }
+
+    suspend fun setMemberRole(worldId: String, userId: String, role: CommunityRole): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        if (role == CommunityRole.OWNER) return@withContext false
+        val body = JsonObject().apply { addProperty("role", role.name) }
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_members?world_id=eq.$worldId&user_id=eq.$userId", access
+        ).header("Prefer", "return=representation").patch(http.jsonBody(body)).build()).getOrNull()
+        response?.successful == true && response.body != "[]"
+    }
+
+    suspend fun removeMember(worldId: String, userId: String, ban: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        if (ban) {
+            val moderator = uid() ?: return@withContext false
+            val body = JsonObject().apply {
+                addProperty("world_id", worldId)
+                addProperty("user_id", userId)
+                addProperty("banned_by", moderator)
+            }
+            val response = http.execute(http.authenticatedRequest(
+                "${http.config.restUrl}/nexa_world_bans?on_conflict=world_id,user_id", access
+            ).header("Prefer", "resolution=ignore-duplicates").post(http.jsonBody(body)).build()).getOrNull()
+            if (response?.successful != true) return@withContext false
+        }
+        val removed = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_members?world_id=eq.$worldId&user_id=eq.$userId", access
+        ).header("Prefer", "return=representation").delete().build()).getOrNull()
+        removed?.successful == true
+    }
+
+    suspend fun comments(postId: String, limit: Int = 60, offset: Int = 0): List<WorldComment>? = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext null
+        val userId = uid() ?: return@withContext null
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_post_comments?select=id,post_id,author_id,parent_id,body,created_at&post_id=eq.$postId&order=created_at.asc&limit=${limit.coerceIn(1,100)}&offset=${offset.coerceAtLeast(0)}", access
+        ).get().build()).getOrNull() ?: return@withContext null
+        if (!response.successful) return@withContext null
+        val comments = rows(response.body)
+        val authors = comments.mapNotNull { it.string("author_id") }.distinct()
+        val profiles = if (authors.isNotEmpty()) {
+            http.execute(http.authenticatedRequest(
+                "${http.config.restUrl}/profiles?select=id,username,display_name,avatar_url&id=in.(${authors.joinToString(",")})", access
+            ).get().build()).getOrNull()?.takeIf { it.successful }?.let { rows(it.body) } ?: emptyList()
+        } else emptyList()
+        val byId = profiles.associateBy { it.string("id") }
+        comments.mapNotNull { row ->
+            val id = row.string("id") ?: return@mapNotNull null
+            val authorId = row.string("author_id") ?: return@mapNotNull null
+            val profile = byId[authorId]
+            val author = UserSummary(authorId, profile?.string("username") ?: authorId.take(8),
+                profile?.string("display_name") ?: authorId.take(8), profile?.string("avatar_url"), AccountOrigin.REMOTE_ACCOUNT)
+            WorldComment(id, postId, row.string("parent_id"), author,
+                row.string("body").orEmpty(),
+                runCatching { Instant.parse(row.string("created_at")).toEpochMilli() }.getOrDefault(0L),
+                authorId == userId)
+        }
+    }
+
+    suspend fun addComment(postId: String, parentId: String?, content: String): Boolean = withContext(Dispatchers.IO) {
+        if (content.trim().length !in 1..3000) return@withContext false
+        val access = token() ?: return@withContext false
+        val author = uid() ?: return@withContext false
+        val body = JsonObject().apply {
+            addProperty("post_id", postId)
+            addProperty("author_id", author)
+            addProperty("body", content.trim())
+            if (parentId != null) addProperty("parent_id", parentId)
+        }
+        http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_post_comments", access
+        ).post(http.jsonBody(body)).build()).getOrNull()?.successful == true
+    }
+
+    suspend fun deleteComment(id: String): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_post_comments?id=eq.$id", access
+        ).header("Prefer", "return=representation").delete().build()).getOrNull()
+        response?.successful == true && response.body != "[]"
+    }
+
+    suspend fun reportPost(worldId: String, postId: String, reason: String): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val userId = uid() ?: return@withContext false
+        val body = JsonObject().apply {
+            addProperty("world_id", worldId)
+            addProperty("post_id", postId)
+            addProperty("reporter_id", userId)
+            addProperty("reason", reason.trim().take(500))
+        }
+        http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_reports", access
+        ).post(http.jsonBody(body)).build()).getOrNull()?.successful == true
+    }
+
+    suspend fun events(worldId: String): List<CommunityEvent>? = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext null
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_events?select=id,title,starts_at,location&world_id=eq.$worldId&order=starts_at.asc&limit=100", access
+        ).get().build()).getOrNull() ?: return@withContext null
+        if (!response.successful) return@withContext null
+        rows(response.body).mapNotNull { row ->
+            CommunityEvent(row.string("id") ?: return@mapNotNull null,
+                row.string("title").orEmpty(),
+                runCatching { Instant.parse(row.string("starts_at")).toEpochMilli() }.getOrDefault(0L),
+                row.string("location").orEmpty())
+        }
+    }
+
+    suspend fun createEvent(worldId: String, title: String, location: String, startsAt: Long): Boolean =
+        withContext(Dispatchers.IO) {
+            val access = token() ?: return@withContext false
+            val owner = uid() ?: return@withContext false
+            val body = JsonObject().apply {
+                addProperty("world_id", worldId)
+                addProperty("creator_id", owner)
+                addProperty("title", title.trim())
+                addProperty("location", location.trim())
+                addProperty("starts_at", Instant.ofEpochMilli(startsAt).toString())
+            }
+            http.execute(http.authenticatedRequest(
+                "${http.config.restUrl}/nexa_world_events", access
+            ).post(http.jsonBody(body)).build()).getOrNull()?.successful == true
+        }
+
+    suspend fun listSpaces(worldId: String): List<Space>? = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext null
+        val userId = uid() ?: return@withContext null
+        val result = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_spaces?select=*&world_id=eq.$worldId&order=created_at.desc&limit=100",access
+        ).get().build()).getOrNull() ?: return@withContext null
+        if (!result.successful) return@withContext null
+        rows(result.body).mapNotNull { row ->
+            val id = row.string("id") ?: return@mapNotNull null
+            val author = row.string("creator_id").orEmpty()
+            val resources = row.get("resources")?.takeIf { it.isJsonArray }?.asJsonArray
+                ?.mapNotNull { r -> runCatching {
+                    val j = r.asJsonObject
+                    SpaceResource(j.string("id").orEmpty(), j.string("title").orEmpty(),
+                        j.string("description").orEmpty(),
+                        runCatching { ResourceKind.valueOf(j.string("kind").orEmpty()) }.getOrDefault(ResourceKind.NOTE),
+                        j.string("reference"))
+                }.getOrNull() }.orEmpty()
+            val challenges = row.get("challenges")?.takeIf { it.isJsonArray }?.asJsonArray
+                ?.mapNotNull { r -> runCatching {
+                    val j = r.asJsonObject
+                    SpaceChallenge(j.string("id").orEmpty(), j.string("prompt").orEmpty())
+                }.getOrNull() }.orEmpty()
+            Space(id, worldId, row.string("title").orEmpty(), row.string("description").orEmpty(),
+                runCatching { SpaceCategory.valueOf(row.string("category").orEmpty()) }.getOrDefault(SpaceCategory.DISCUSSION),
+                author, author.take(8),
+                runCatching { Instant.parse(row.string("created_at")).toEpochMilli() }.getOrDefault(0L),
+                isMine = author == userId, isLocal = false,
+                resources = resources, challenges = challenges)
+        }
+    }
+
+    suspend fun createSpace(worldId: String, title: String, description: String, category: SpaceCategory): String? =
+        withContext(Dispatchers.IO) {
+            val access = token() ?: return@withContext null
+            val userId = uid() ?: return@withContext null
+            val body = JsonObject().apply {
+                addProperty("world_id", worldId)
+                addProperty("creator_id", userId)
+                addProperty("title", title.trim())
+                addProperty("description", description.trim())
+                addProperty("category", category.name)
+            }
+            val response = http.execute(http.authenticatedRequest(
+                "${http.config.restUrl}/nexa_world_spaces", access
+            ).header("Prefer","return=representation").post(http.jsonBody(body)).build()).getOrNull()
+                ?: return@withContext null
+            if (!response.successful) return@withContext null
+            rows(response.body).firstOrNull()?.string("id")
+        }
+
+    suspend fun updateSpace(space: Space): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val resourceJson = JsonArray().apply {
+            space.resources.forEach { resource ->
+                add(JsonObject().apply {
+                    addProperty("id", resource.id)
+                    addProperty("title", resource.title)
+                    addProperty("description", resource.description)
+                    addProperty("kind", resource.kind.name)
+                    if (resource.reference != null) addProperty("reference", resource.reference)
+                })
+            }
+        }
+        val challengeJson = JsonArray().apply {
+            space.challenges.forEach { challenge ->
+                add(JsonObject().apply {
+                    addProperty("id", challenge.id)
+                    addProperty("prompt", challenge.prompt)
+                })
+            }
+        }
+        val body = JsonObject().apply {
+            addProperty("title",space.title)
+            addProperty("description",space.description)
+            addProperty("category",space.category.name)
+            add("resources",resourceJson)
+            add("challenges",challengeJson)
+        }
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_spaces?id=eq.${space.id}",access
+        ).header("Prefer","return=representation").patch(http.jsonBody(body)).build()).getOrNull()
+        response?.successful == true && response.body != "[]"
+    }
+
+    suspend fun deleteSpace(id: String): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val response = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_spaces?id=eq.$id",access
+        ).header("Prefer","return=representation").delete().build()).getOrNull()
+        response?.successful == true && response.body != "[]"
     }
 
     private fun mapWorld(row: JsonObject, userId: String): Community {
