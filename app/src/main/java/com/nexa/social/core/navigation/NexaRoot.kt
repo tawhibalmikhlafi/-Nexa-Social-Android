@@ -143,6 +143,11 @@ fun NexaRoot() {
             DeepLinkTarget.Kind.POST -> NexaDestinations.post(target.id)
             DeepLinkTarget.Kind.USER -> NexaDestinations.user(target.id)
             DeepLinkTarget.Kind.CLIP -> NexaDestinations.clip(target.id)
+            DeepLinkTarget.Kind.GROUP -> NexaDestinations.group(target.id)
+            DeepLinkTarget.Kind.GROUP_POST -> {
+                val parts = target.id.split("/")
+                NexaDestinations.groupComments(parts[0], parts[1])
+            }
         }
         navController.navigate(route) { launchSingleTop = true }
     }
