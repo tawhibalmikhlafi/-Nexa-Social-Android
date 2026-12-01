@@ -64,6 +64,12 @@ class SupabaseMessageDataSource(
                 awaitNextPoll()
                 continue
             }
+            // The inbox asks Postgres for RLS-scoped counts in one request.
+            val unreadCounts = fetchRows("rpc/nexa_message_unread_counts?select=*")
+                ?.mapNotNull { row ->
+                    val id = row.string("conversation_id") ?: return@mapNotNull null
+                    id to (row.long("unread_count")?.toInt() ?: 0)
+                }?.toMap().orEmpty()
             val conversations = mutableListOf<Conversation>()
             rows.forEach { row ->
                 val id = row.string("id") ?: return@forEach
@@ -92,18 +98,9 @@ class SupabaseMessageDataSource(
                 } ?: remoteUsers?.getProfile(otherUid, includePrivate = false)?.let {
                     UserSummary.from(it)
                 } ?: UserSummary(otherUid, "user", "User", null, AccountOrigin.REMOTE_ACCOUNT)
-                val suffix = "&conversation_id=eq.${encode(id)}&order=created_at.desc&limit=100"
-                val msgRows = fetchRows(
-                    "messages?select=*,reactions:message_reactions(emoji,user_id),stars:message_stars(user_id)$suffix"
-                ) ?: fetchRows("messages?select=*$suffix")
-                val messages = if (msgRows != null) {
-                    msgRows.mapNotNull { parseMessage(it, uid) }
-                        .reversed()
-                        .also { messageCache[id] = it }
-                } else {
-                    messageCache[id].orEmpty()
-                }
-                val unreadCount = messages.count { !it.isRead && !it.isMine }
+                // Load message history only while its conversation is open.
+                val messages = emptyList<Message>()
+                val unreadCount = unreadCounts[id] ?: 0
 
                 conversations.add(
                     Conversation(
@@ -118,6 +115,51 @@ class SupabaseMessageDataSource(
                 )
             }
             emit(conversations)
+            awaitNextPoll()
+        }
+    }
+
+    /** The inbox is metadata-only; open conversations poll their own history. */
+    fun observeMessages(uid: String, conversationId: String): Flow<List<Message>> = flow {
+        while (currentCoroutineContext().isActive) {
+            val page = loadMessagePage(uid, conversationId)
+            if (page != null) {
+                messageCache[conversationId] = page
+                emit(page)
+            } else {
+                emit(messageCache[conversationId].orEmpty())
+            }
+            awaitNextPoll()
+        }
+    }
+
+    suspend fun loadMessagesBefore(uid: String, conversationId: String, oldest: Message): List<Message>? =
+        loadMessagePage(uid, conversationId, oldest)
+
+    private suspend fun loadMessagePage(
+        uid: String,
+        conversationId: String,
+        before: Message? = null,
+        limit: Int = 50
+    ): List<Message>? {
+        val cursor = before?.serverCreatedAt?.let { createdAt ->
+            val encodedDate = encode(createdAt)
+            "&or=(created_at.lt.$encodedDate,and(created_at.eq.$encodedDate,id.lt.${encode(before.id)}))"
+        } ?: before?.let { "&created_at=lt.${encode(Instant.ofEpochMilli(it.timestamp).toString())}" }.orEmpty()
+        val suffix = "&conversation_id=eq.${encode(conversationId)}$cursor&order=created_at.desc,id.desc&limit=$limit"
+        val rows = fetchRows("messages?select=*,reactions:message_reactions(emoji,user_id),stars:message_stars(user_id)$suffix")
+            ?: fetchRows("messages?select=*$suffix") ?: return null
+        return rows.mapNotNull { parseMessage(it, uid) }.reversed()
+    }
+
+    fun observeStarredMessages(uid: String): Flow<List<Message>> = flow {
+        while (currentCoroutineContext().isActive) {
+            val rows = fetchRows(
+                "messages?select=*,reactions:message_reactions(emoji,user_id)," +
+                    "stars:message_stars!inner(user_id)&stars.user_id=eq.${encode(uid)}" +
+                    "&order=created_at.desc&limit=200"
+            )
+            if (rows != null) emit(rows.mapNotNull { parseMessage(it, uid) })
             awaitNextPoll()
         }
     }
@@ -373,6 +415,7 @@ class SupabaseMessageDataSource(
             senderId = senderId,
             text = text,
             timestamp = createdAt,
+            serverCreatedAt = row.string("created_at"),
             isRead = readAt != null || isMine,
             isMine = isMine,
             isLocal = false,
