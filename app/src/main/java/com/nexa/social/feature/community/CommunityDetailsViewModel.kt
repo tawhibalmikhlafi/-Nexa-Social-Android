@@ -162,6 +162,13 @@ class CommunityDetailsViewModel(
         }
     }
 
+    fun setEventAttendance(eventId: String, attending: Boolean) {
+        viewModelScope.launch {
+            val ok = communityRepository.setWorldEventAttendance(communityId,eventId,attending)
+            if (!ok) _notice.value = "تعذر تحديث الحضور"
+        }
+    }
+
     fun togglePostLike(postId: String, reaction: String? = null) {
         viewModelScope.launch { communityRepository.toggleCommunityPostLike(communityId, postId, reaction) }
     }
