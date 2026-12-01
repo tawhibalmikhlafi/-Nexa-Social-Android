@@ -104,16 +104,16 @@ fun GroupsScreen(
                     .padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.md),
             )
             if (state.searchQuery.isBlank()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.md),
+                androidx.compose.foundation.lazy.LazyRow(
+                    contentPadding = PaddingValues(horizontal = NexaSpacing.md),
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    listOf(
+                    items(listOf(
                         "mine" to "مجموعاتي",
                         "discover" to "اكتشف",
                         "invites" to "الدعوات",
                         "admin" to "أديرها"
-                    ).forEach { (key, title) ->
+                    )) { (key, title) ->
                         FilterChip(
                             selected = selectedSection == key,
                             onClick = {
@@ -185,6 +185,7 @@ fun GroupsScreen(
                         items(state.invites, key = { it.id }) { invite ->
                             InviteRow(
                                 invite = invite,
+                                isResponding = invite.id in state.respondingInvites,
                                 onAccept = { viewModel.respondToInvite(invite.id, true) },
                                 onDecline = { viewModel.respondToInvite(invite.id, false) }
                             )
@@ -385,6 +386,7 @@ private fun SearchResultRow(result: GroupSearchResult, onClick: () -> Unit) {
 @Composable
 private fun InviteRow(
     invite: GroupInvite,
+    isResponding: Boolean,
     onAccept: () -> Unit,
     onDecline: () -> Unit,
 ) {
@@ -415,6 +417,7 @@ private fun InviteRow(
         ) {
             Button(
                 onClick = onAccept,
+                enabled = !isResponding,
                 shape = RoundedCornerShape(NexaRadius.pill),
                 modifier = Modifier.weight(1f),
             ) {
@@ -422,6 +425,7 @@ private fun InviteRow(
             }
             OutlinedButton(
                 onClick = onDecline,
+                enabled = !isResponding,
                 shape = RoundedCornerShape(NexaRadius.pill),
                 modifier = Modifier.weight(1f),
             ) {

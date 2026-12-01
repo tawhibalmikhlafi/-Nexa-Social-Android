@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -69,7 +70,8 @@ fun GroupCommentsScreen(
     var text by rememberGroupDraftText("comment", postId)
     var replyToId by rememberSaveable(postId) { mutableStateOf<String?>(null) }
     var replyToName by rememberSaveable(postId) { mutableStateOf<String?>(null) }
-    val threaded = remember(state.comments) { threadComments(state.comments) }
+    var newestFirst by remember { mutableStateOf(false) }
+    val threaded = remember(state.comments, newestFirst) { threadComments(state.comments, newestFirst) }
 
     val title = if (state.comments.isEmpty()) {
         stringResource(R.string.groups_comments_title)
@@ -119,6 +121,14 @@ fun GroupCommentsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(NexaSpacing.lg),
                 ) {
+                    item(key = "group_comment_sort") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = !newestFirst, onClick = { newestFirst = false },
+                                label = { Text("الأقدم أولاً") })
+                            FilterChip(selected = newestFirst, onClick = { newestFirst = true },
+                                label = { Text("الأحدث أولاً") })
+                        }
+                    }
                     if (state.error != null) {
                         item {
                             ErrorPill(
