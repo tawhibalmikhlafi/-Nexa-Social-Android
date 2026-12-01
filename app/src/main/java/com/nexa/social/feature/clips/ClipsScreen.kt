@@ -124,6 +124,7 @@ fun ClipsScreen(
     var audioVolume by remember { mutableStateOf(1f) }
     var videoFilter by remember { mutableStateOf("original") }
     var exporting by remember { mutableStateOf(false) }
+    var preparingVideo by remember { mutableStateOf(false) }
     // "complete" is only set after the video and the Supabase clip row both succeed.
     var uploadResult by remember { mutableStateOf("idle") }
     var uploadError by remember { mutableStateOf<String?>(null) }
@@ -485,16 +486,17 @@ fun ClipsScreen(
                         Spacer(Modifier.height(NexaSpacing.sm))
                         Text(
                             when {
+                                preparingVideo -> "جارٍ تجهيز الفيديو للرفع..."
                                 uploadProgress >= 90 -> "جارٍ حفظ الريلز في قاعدة البيانات..."
                                 uploadProgress > 0 -> "جارٍ رفع الفيديو إلى الخادم..."
-                                else -> "جارٍ تجهيز الفيديو للرفع..."
+                                else -> "جارٍ بدء رفع الفيديو..."
                             },
                             color = MaterialTheme.colorScheme.onSurface,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(Modifier.height(6.dp))
-                        if (uploadProgress > 0) {
+                        if (!preparingVideo && uploadProgress > 0) {
                             LinearProgressIndicator(
                                 progress = { uploadProgress.coerceIn(0, 100) / 100f },
                                 modifier = Modifier.fillMaxWidth(),
@@ -524,6 +526,7 @@ fun ClipsScreen(
                             val video = pendingVideo
                             if (video != null) {
                                 exporting = true
+                                preparingVideo = true
                                 uploadResult = "idle"
                                 uploadError = null
                                 scope.launch {
@@ -532,11 +535,15 @@ fun ClipsScreen(
                                     val edited = ClipVideoEditor.export(context, video, start, endMs, audioVolume, videoFilter)
                                     if (edited == null) {
                                         exporting = false
+                                        preparingVideo = false
+                                        uploadError = "تعذر تحرير الفيديو"
                                         snackbarHost?.showSnackbar("تعذر تحرير الفيديو")
                                     } else {
                                         val cover = ClipVideoEditor.extractCover(context, edited, coverPositionMs.toLong().coerceAtLeast(0L))
+                                        preparingVideo = false
                                         viewModel.addClip(edited, caption.trim(), cover) { reason, isUploaded ->
                                             exporting = false
+                                            preparingVideo = false
                                             if (isRemote) {
                                                 runCatching { java.io.File(android.net.Uri.parse(edited).path.orEmpty()).delete() }
                                                 cover?.let { runCatching { java.io.File(android.net.Uri.parse(it).path.orEmpty()).delete() } }
