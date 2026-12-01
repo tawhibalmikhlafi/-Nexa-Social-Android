@@ -836,19 +836,33 @@ class GroupRepositoryImpl(
         } finally { postOutboxLock.unlock() }
     }
 
-    private suspend fun removeGroupPost(id: String) {
+    /** Atomically cancel an unsent post; waits for any in-flight sync to finish. */
+    private suspend fun cancelQueuedGroupPost(uid: String, id: String): Boolean {
         postOutboxLock.lock()
         try {
-            val next = postOutbox.value.filterNot { it.id == id }
-            postOutbox.value = next
-            withContext(Dispatchers.IO) { jsonStore?.writeList("group_post_outbox.json", next) }
-        } finally { postOutboxLock.unlock() }
+            if (postOutbox.value.none { it.userId == uid && it.id == id }) return false
+            val remaining = postOutbox.value.filterNot { it.userId == uid && it.id == id }
+            postOutbox.value = remaining
+            withContext(Dispatchers.IO) { jsonStore?.writeList("group_post_outbox.json", remaining) }
+            return true
+        } finally {
+            postOutboxLock.unlock()
+        }
     }
 
     private suspend fun drainPostOutbox(uid: String, token: String) {
-        for (item in postOutbox.value.filter { it.userId == uid }) {
-            if (!sendGroupPost(uid, item.id, item.groupId, item.content, null, token)) break
-            removeGroupPost(item.id)
+        while (true) {
+            // Lock across upload + persistence: user cancellation cannot race an upload.
+            postOutboxLock.lock()
+            try {
+                val item = postOutbox.value.firstOrNull { it.userId == uid } ?: return
+                if (!sendGroupPost(uid, item.id, item.groupId, item.content, null, token)) return
+                val remaining = postOutbox.value.filterNot { it.id == item.id }
+                postOutbox.value = remaining
+                withContext(Dispatchers.IO) { jsonStore?.writeList("group_post_outbox.json", remaining) }
+            } finally {
+                postOutboxLock.unlock()
+            }
         }
     }
     override suspend fun editPost(postId: String, content: String): Resource<Unit> =
@@ -906,9 +920,7 @@ class GroupRepositoryImpl(
 
     override suspend fun deletePost(postId: String): Resource<Unit> = withContext(Dispatchers.IO) {
         val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
-        if (postOutbox.value.any { it.id == postId && it.userId == uid }) {
-            // Cancelling a queued post must not publish it just to delete it later.
-            removeGroupPost(postId)
+        if (cancelQueuedGroupPost(uid, postId)) {
             return@withContext Resource.Success(Unit)
         }
         val token = accessToken.token()
