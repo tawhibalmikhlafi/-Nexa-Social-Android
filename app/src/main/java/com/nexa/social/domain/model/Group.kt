@@ -110,6 +110,7 @@ data class GroupPost(
     val isAuthor: Boolean = false,
     val pinnedAt: Long? = null,
     val savedByMe: Boolean = false,
+    val mediaUrls: List<String> = emptyList(),
 )
 
 data class GroupComment(
