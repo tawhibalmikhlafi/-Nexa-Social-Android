@@ -345,6 +345,19 @@ class CommunityRepositoryImpl(
         return null
     }
 
+    override suspend fun removeWorldCover(id: String): Boolean {
+        val world = _serverWorlds.value.firstOrNull { it.id == id } ?: return false
+        if (!world.createdByMe) return false
+        if (remoteWorlds?.clearCover(id) != true) return false
+        world.coverUri?.let { old ->
+            runCatching { mediaStorage?.deleteByPublicUrl(old) }
+        }
+        _serverWorlds.value = _serverWorlds.value.map {
+            if (it.id == id) it.copy(coverUri = null) else it
+        }
+        return true
+    }
+
     override suspend fun updateWorldCover(id: String, imageUri: String): Boolean {
         val world = _serverWorlds.value.firstOrNull { it.id == id } ?: return false
         if (!world.createdByMe || world.privacy == WorldPrivacy.PRIVATE) return false
