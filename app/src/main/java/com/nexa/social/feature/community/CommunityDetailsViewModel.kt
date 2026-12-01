@@ -27,6 +27,7 @@ class CommunityDetailsViewModel(
             while (kotlinx.coroutines.currentCoroutineContext().isActive) {
                 communityRepository.refresh()
                 communityRepository.refreshCommunityPosts(communityId)
+                communityRepository.refreshCommunityMembers(communityId)
                 kotlinx.coroutines.delay(30_000)
             }
         }
@@ -34,6 +35,10 @@ class CommunityDetailsViewModel(
 
     val community: StateFlow<Community?> = communityRepository.observeCommunity(communityId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val members: StateFlow<List<com.nexa.social.domain.model.CommunityMember>> =
+        communityRepository.observeCommunityMembers(communityId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val posts: StateFlow<List<CommunityPost>> = communityRepository.observeCommunityPosts(communityId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
