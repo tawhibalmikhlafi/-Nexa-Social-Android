@@ -271,12 +271,36 @@ class CommunityRepositoryImpl(
         val serverWorld = _serverWorlds.value.firstOrNull { it.id == id }
         if (serverWorld != null) {
             if (!serverWorld.createdByMe || remoteWorlds?.update(id, name, description, category, privacy, rules) != true) return null
+            if (privacy == WorldPrivacy.PRIVATE && serverWorld.coverUri != null) {
+                runCatching { mediaStorage?.deleteByPublicUrl(serverWorld.coverUri) }
+            }
             val updated = serverWorld.copy(name = name.trim(), description = description.trim(), category = category,
+                coverUri = if (privacy == WorldPrivacy.PRIVATE) null else serverWorld.coverUri,
                 privacy = privacy, rules = rules.map { it.trim() }.filter { it.isNotBlank() })
             _serverWorlds.value = _serverWorlds.value.map { if (it.id == id) updated else it }
             return updated
         }
         return null
+    }
+
+    override suspend fun updateWorldCover(id: String, imageUri: String): Boolean {
+        val world = _serverWorlds.value.firstOrNull { it.id == id } ?: return false
+        if (!world.createdByMe || world.privacy == WorldPrivacy.PRIVATE) return false
+        val store = remoteWorlds ?: return false
+        val storage = mediaStorage ?: return false
+        val owner = store.currentUserId() ?: return false
+        val path = "$owner/covers/${java.util.UUID.randomUUID()}.jpg"
+        val uploaded = storage.uploadImage(imageUri, MediaBucket.WORLDS, path)
+        if (uploaded !is Resource.Success) return false
+        if (!store.updateCover(id, uploaded.data)) {
+            runCatching { storage.deleteObject(MediaBucket.WORLDS, path) }
+            return false
+        }
+        world.coverUri?.let { old -> runCatching { storage.deleteByPublicUrl(old) } }
+        _serverWorlds.value = _serverWorlds.value.map {
+            if (it.id == id) it.copy(coverUri = uploaded.data) else it
+        }
+        return true
     }
 
     override suspend fun deleteCommunity(id: String): Boolean {
