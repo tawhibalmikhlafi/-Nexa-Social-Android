@@ -244,6 +244,7 @@ interface CommunityRepository {
     suspend fun toggleCommunityPostLike(communityId: String, postId: String, reaction: String? = null)
     suspend fun refresh() {}
     suspend fun refreshCommunityPosts(communityId: String) {}
+    suspend fun refreshCommunityMembers(communityId: String) {}
     suspend fun createCommunity(
         name: String,
         description: String,
