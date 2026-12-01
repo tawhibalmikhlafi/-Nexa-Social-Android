@@ -75,8 +75,9 @@ class GroupSettingsViewModel(
         }
         _state.update { it.copy(isSaving = true, error = null) }
         try {
-            var resolvedAvatar = avatarUrl?.trim()?.takeIf(String::isNotEmpty)
-            var resolvedCover = coverUrl?.trim()?.takeIf(String::isNotEmpty)
+            // Display URLs are short-lived signed URLs. Never persist them back to the database.
+            var resolvedAvatar: String? = null
+            var resolvedCover: String? = null
 
             if (avatarLocalUri != null) {
                 when (val upload = repo.uploadGroupImage(groupId, avatarLocalUri, cover = false)) {
