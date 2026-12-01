@@ -296,13 +296,13 @@ class GroupDetailViewModel(
 
     private suspend fun loadPosts(reset: Boolean) {
         val current = _state.value
-        val cursor = if (reset) null else current.posts.lastOrNull()
+        val cursor = if (reset) null else current.posts.lastOrNull { !it.pendingSync }
         when (val result = repo.getGroupPostsAfter(groupId, cursor, PAGE_SIZE)) {
             is Resource.Success -> _state.update { state ->
                 val posts = if (reset) result.data else (state.posts + result.data).distinctBy { it.id }
                 state.copy(
                     posts = posts,
-                    hasMore = result.data.size == PAGE_SIZE,
+                    hasMore = result.data.count { !it.pendingSync } == PAGE_SIZE,
                     isLoadingMore = false,
                 )
             }
