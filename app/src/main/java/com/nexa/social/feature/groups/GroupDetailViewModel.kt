@@ -99,14 +99,26 @@ class GroupDetailViewModel(
         }
     }
 
-    fun createPost(content: String, mediaUrl: String?, onAccepted: () -> Unit = {}) {
+    fun createPost(content: String, imageUri: String?, onAccepted: () -> Unit = {}) {
         val normalized = content.trim()
-        if (normalized.isBlank() || _state.value.isSaving) return
+        if ((normalized.isBlank() && imageUri == null) || _state.value.isSaving) return
         viewModelScope.launch {
             _state.update { it.copy(isSaving = true, error = null) }
-            when (repo.createPost(groupId, normalized, mediaUrl)) {
+            val mediaPath = if (imageUri != null) {
+                when (val uploaded = repo.uploadGroupPostImage(groupId, imageUri)) {
+                    is Resource.Success -> uploaded.data
+                    else -> {
+                        _state.update { it.copy(isSaving = false, error = "upload_failed") }
+                        return@launch
+                    }
+                }
+            } else null
+
+            when (repo.createPost(groupId, normalized, mediaPath)) {
                 is Resource.Success -> {
-                    _state.update { it.copy(isSaving = false, successMessage = "تم قبول المنشور للنشر أو المزامنة") }
+                    _state.update {
+                        it.copy(isSaving = false, successMessage = "تم قبول المنشور للنشر أو المزامنة")
+                    }
                     onAccepted()
                     refreshPosts()
                 }
