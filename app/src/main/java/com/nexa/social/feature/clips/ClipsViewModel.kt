@@ -85,19 +85,28 @@ class ClipsViewModel(
 
     private val _comments = MutableStateFlow<List<ClipComment>>(emptyList())
     val comments = _comments.asStateFlow()
+    private var commentsClipId: String? = null
     private val _commentsLoading = MutableStateFlow(false)
     val commentsLoading = _commentsLoading.asStateFlow()
     private val _commentError = MutableStateFlow(false)
     val commentError = _commentError.asStateFlow()
 
     fun loadComments(clipId: String) = viewModelScope.launch {
+        if (commentsClipId != clipId) {
+            commentsClipId = clipId
+            _comments.value = emptyList()
+            _commentError.value = false
+        }
         _commentsLoading.value = true
         when (val result = clipRepository.getComments(clipId)) {
-            is Resource.Success -> { _comments.value = result.data; _commentError.value = false }
-            is Resource.Failure -> _commentError.value = true
+            is Resource.Success -> if (commentsClipId == clipId) {
+                _comments.value = result.data
+                _commentError.value = false
+            }
+            is Resource.Failure -> if (commentsClipId == clipId) _commentError.value = true
             Resource.Loading -> Unit
         }
-        _commentsLoading.value = false
+        if (commentsClipId == clipId) _commentsLoading.value = false
     }
 
     fun addComment(clipId: String, content: String, onResult: (Boolean) -> Unit = {}) = viewModelScope.launch {
