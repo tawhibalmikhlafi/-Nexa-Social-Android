@@ -23,6 +23,7 @@ import com.nexa.social.domain.model.GroupInvite
 import com.nexa.social.domain.model.GroupMember
 import com.nexa.social.domain.model.GroupMemberStatus
 import com.nexa.social.domain.model.GroupPost
+import com.nexa.social.domain.model.GroupModerationEntry
 import com.nexa.social.domain.model.GroupPostReport
 import com.nexa.social.domain.model.GroupPrivacy
 import com.nexa.social.domain.model.GroupRole
@@ -965,6 +966,29 @@ class GroupRepositoryImpl(
             Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
         }
     }
+
+    override suspend fun getGroupModerationLog(groupId: String): Resource<List<GroupModerationEntry>> =
+        withContext(Dispatchers.IO) {
+            val token = accessToken.token()
+                ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            val url = "$base/group_moderation_log?group_id=eq.${encode(groupId)}" +
+                "&select=id,actor_id,target_user_id,action,created_at&order=created_at.desc&limit=50"
+            val request = http.authenticatedRequest(url, token).get().build()
+            when (val result = executeJsonArray(request)) {
+                is Resource.Success -> Resource.Success(result.data.map { element ->
+                    val row = element.asJsonObject
+                    GroupModerationEntry(
+                        id = row.string("id").orEmpty(),
+                        action = row.string("action").orEmpty(),
+                        actorId = row.string("actor_id").orEmpty(),
+                        targetUserId = row.string("target_user_id"),
+                        createdAt = parseMillis(row.string("created_at")),
+                    )
+                })
+                is Resource.Failure -> Resource.Failure(result.reason)
+                Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
+            }
+        }
 
     override suspend fun getGroupPostReports(groupId: String): Resource<List<GroupPostReport>> =
         withContext(Dispatchers.IO) {
