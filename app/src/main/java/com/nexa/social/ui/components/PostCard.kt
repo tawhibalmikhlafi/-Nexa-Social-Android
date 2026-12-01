@@ -355,7 +355,7 @@ private fun PostStats(post: Post) {
                 Text(
                     text = post.likeCount.toString(),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
                 )
             }
         }
@@ -364,7 +364,7 @@ private fun PostStats(post: Post) {
             Text(
                 text = stringResource(R.string.post_comments_count, post.commentCount),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
             )
         }
         if (post.shareCount > 0) {
@@ -372,7 +372,7 @@ private fun PostStats(post: Post) {
             Text(
                 text = stringResource(R.string.post_shares_count, post.shareCount),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
             )
         }
     }
