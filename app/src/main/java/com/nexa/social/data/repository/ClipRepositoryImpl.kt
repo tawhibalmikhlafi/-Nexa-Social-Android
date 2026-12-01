@@ -57,6 +57,11 @@ class ClipRepositoryImpl(
     private val uploadExecutionLock = kotlinx.coroutines.sync.Mutex()
     private val pendingUploads = MutableStateFlow(local.readUploadOutbox())
 
+    override suspend fun loadMore() {
+        val session = sessionFlow.first()
+        if (session is SessionState.RemoteAccount) remote?.requestNextPage()
+    }
+
     override fun observeClips(): Flow<List<Clip>> = sessionFlow.flatMapLatest { session ->
         if (session is SessionState.RemoteAccount && remote != null) {
             combine(remote.observeClips(), pendingActions, pendingUploads) { fresh, actions, uploads ->
