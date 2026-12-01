@@ -25,6 +25,8 @@ class SupabaseWorldDataSource(
 ) {
     private val endpoint get() = "${http.config.restUrl}/nexa_worlds"
 
+    suspend fun currentUserId(): String? = uid()
+
     suspend fun list(): List<Community>? = withContext(Dispatchers.IO) {
         val access = token() ?: return@withContext null
         val userId = uid() ?: return@withContext null
