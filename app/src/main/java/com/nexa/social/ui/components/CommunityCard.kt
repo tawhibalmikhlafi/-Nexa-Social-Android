@@ -102,11 +102,15 @@ fun CommunityCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
-                        NexaSecondaryButton(
-                            text = if (community.isJoinedLocally) leaveLabel else joinLabel,
-                            onClick = onToggleJoin,
-                            modifier = Modifier.weight(1f)
-                        )
+                        if (!community.createdByMe) {
+                            NexaSecondaryButton(
+                                text = if (community.isJoinedLocally) leaveLabel
+                                    else if (community.privacy == com.nexa.social.domain.model.WorldPrivacy.PRIVATE) "طلب انضمام"
+                                    else joinLabel,
+                                onClick = onToggleJoin,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                         NexaPrimaryButton(
                             text = openLabel,
                             onClick = onOpen,
