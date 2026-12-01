@@ -9,6 +9,8 @@ import com.nexa.social.core.ui.nexaApplication
 import com.nexa.social.domain.model.Community
 import com.nexa.social.domain.model.CommunityPost
 import com.nexa.social.domain.repository.CommunityRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -33,11 +35,18 @@ class CommunityDetailsViewModel(
         viewModelScope.launch { communityRepository.toggleCommunityPostLike(communityId, postId, reaction) }
     }
 
+    private val _postError = MutableStateFlow(false)
+    val postError = _postError.asStateFlow()
+
+    fun clearPostError() { _postError.value = false }
+
     fun createPost(text: String, imageUris: List<String>, onCreated: () -> Unit) {
         if (text.isBlank() && imageUris.isEmpty()) return
         viewModelScope.launch {
-            communityRepository.createCommunityPost(communityId, text, imageUris)
-            onCreated()
+            _postError.value = false
+            runCatching { communityRepository.createCommunityPost(communityId, text, imageUris) }
+                .onSuccess { onCreated() }
+                .onFailure { _postError.value = true }
         }
     }
 
