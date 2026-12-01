@@ -29,7 +29,14 @@ class SupabaseWorldDataSource(
         if (!response.successful) return@withContext null
         val rows = runCatching { JsonParser.parseString(response.body).asJsonArray }.getOrNull()
             ?: return@withContext null
+        val memberships = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/nexa_world_members?select=world_id&user_id=eq.$userId", access
+        ).get().build()).getOrNull()
+        val joinedIds = if (memberships?.successful == true) runCatching {
+            JsonParser.parseString(memberships.body).asJsonArray.mapNotNull { it.asJsonObject.string("world_id") }.toSet()
+        }.getOrDefault(emptySet()) else emptySet()
         rows.mapNotNull { runCatching { mapWorld(it.asJsonObject, userId) }.getOrNull() }
+            .map { it.copy(isJoinedLocally = it.createdByMe || it.id in joinedIds) }
     }
 
     suspend fun create(name: String, description: String, category: CommunityCategory, privacy: WorldPrivacy, rules: List<String>): Community? =
@@ -53,6 +60,43 @@ class SupabaseWorldDataSource(
                 ?: return@withContext null
             mapWorld(row, userId)
         }
+
+    suspend fun setMembership(worldId: String, joined: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val userId = uid() ?: return@withContext false
+        val url = "${http.config.restUrl}/nexa_world_members"
+        val request = if (joined) {
+            val json = JsonObject().apply { addProperty("world_id", worldId); addProperty("user_id", userId) }
+            http.authenticatedRequest(url, access).post(http.jsonBody(json)).build()
+        } else {
+            http.authenticatedRequest("$url?world_id=eq.$worldId&user_id=eq.$userId", access)
+                .delete().build()
+        }
+        http.execute(request).getOrNull()?.successful == true
+    }
+
+    suspend fun update(worldId: String, name: String, description: String, category: CommunityCategory, privacy: WorldPrivacy, rules: List<String>): Boolean =
+        withContext(Dispatchers.IO) {
+            val access = token() ?: return@withContext false
+            val payload = JsonObject().apply {
+                addProperty("name", name.trim())
+                addProperty("description", description.trim())
+                addProperty("category", category.name)
+                addProperty("privacy", privacy.name)
+                add("rules", JsonArray().apply { rules.forEach { add(it) } })
+            }
+            val response = http.execute(http.authenticatedRequest("$endpoint?id=eq.$worldId", access)
+                .header("Prefer", "return=representation")
+                .patch(http.jsonBody(payload)).build()).getOrNull()
+            response?.successful == true && response.body != "[]"
+        }
+
+    suspend fun delete(worldId: String): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val response = http.execute(http.authenticatedRequest("$endpoint?id=eq.$worldId", access)
+            .header("Prefer", "return=representation").delete().build()).getOrNull()
+        response?.successful == true && response.body != "[]"
+    }
 
     private fun mapWorld(row: JsonObject, userId: String): Community {
         val owner = row.string("owner_id")
