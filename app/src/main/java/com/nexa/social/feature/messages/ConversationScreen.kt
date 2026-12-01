@@ -293,13 +293,6 @@ fun ConversationScreen(
             )
         }
 
-        Text(
-            text = "الصور لا تُحفظ تلقائياً على جهازك؛ استخدم زر التنزيل لحفظ الصورة عند الحاجة.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.xs)
-        )
-
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -947,6 +940,18 @@ private fun MessageActionSheet(
     onDeleteForEveryone: () -> Unit,
     onBlock: () -> Unit
 ) {
+    if (message.isLocal) {
+        NexaBottomSheet(onDismiss = onDismiss) {
+            SheetTitle("رسالة بانتظار الإرسال")
+            NexaOptionRow(
+                icon = Icons.Filled.Delete,
+                label = "إلغاء الرسالة المعلقة",
+                destructive = true,
+                onClick = onDeleteForMe
+            )
+        }
+        return
+    }
     NexaBottomSheet(onDismiss = onDismiss) {
         SheetTitle(stringResource(R.string.message_actions_title))
         Surface(
