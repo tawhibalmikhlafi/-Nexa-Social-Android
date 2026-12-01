@@ -52,7 +52,7 @@ fun CommunityPostCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(MaterialTheme.shapes.small)
                 .clickable { onOpenProfile(post.author.id) }
                 .padding(vertical = NexaSpacing.xs),
             verticalAlignment = Alignment.CenterVertically
@@ -92,7 +92,7 @@ fun CommunityPostCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(180.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(MaterialTheme.shapes.medium)
             )
         }
 
