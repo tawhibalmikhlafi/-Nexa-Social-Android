@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -49,12 +50,12 @@ fun CreateWorldScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    var name by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(CommunityCategory.OTHER) }
-    var privacy by remember { mutableStateOf(WorldPrivacy.PUBLIC_LISTED) }
-    var rulesText by remember { mutableStateOf("") }
-    var prefilled by remember { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var description by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf(CommunityCategory.OTHER) }
+    var privacy by rememberSaveable { mutableStateOf(WorldPrivacy.PUBLIC_LISTED) }
+    var rulesText by rememberSaveable { mutableStateOf("") }
+    var prefilled by rememberSaveable { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
 
@@ -87,7 +88,7 @@ fun CreateWorldScreen(
         AccountRequiredBanner(text = stringResource(R.string.world_requires_account))
         if (viewModel.isEditing && viewModel.canEdit(existing)) {
             Text(
-                text = stringResource(R.string.world_edit_local_notice),
+                text = "يتم حفظ التعديلات على حسابك لتظهر لجميع الأعضاء المخوّلين.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -95,12 +96,12 @@ fun CreateWorldScreen(
 
         NexaTextField(
             value = name,
-            onValueChange = { name = it },
+            onValueChange = { name = it.take(100) },
             label = stringResource(R.string.world_name_label)
         )
         NexaTextField(
             value = description,
-            onValueChange = { description = it },
+            onValueChange = { description = it.take(3000) },
             label = stringResource(R.string.world_description_label),
             singleLine = false
         )
@@ -121,9 +122,16 @@ fun CreateWorldScreen(
             onSelect = { privacy = it }
         )
 
+        if (privacy == WorldPrivacy.PRIVATE) {
+            Text(
+                text = "العالم الخاص: لا يشاهد منشوراته ومساحاته إلا الأعضاء المعتمدون. يمكنك الموافقة على طلبات الانضمام وإرسال الدعوات من إدارة العالم.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         NexaTextField(
             value = rulesText,
-            onValueChange = { rulesText = it },
+            onValueChange = { rulesText = it.take(5000) },
             label = stringResource(R.string.world_rules_label),
             singleLine = false
         )
