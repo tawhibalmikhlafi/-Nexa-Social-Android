@@ -75,10 +75,19 @@ class GroupCommentsViewModel(
         }
     }
 
-    fun delete(commentId: String) = viewModelScope.launch {
-        when (repo.deleteComment(commentId)) {
-            is Resource.Success -> load()
-            else -> _state.update { it.copy(error = "delete_failed") }
+    private val deletingComments = mutableSetOf<String>()
+
+    fun delete(commentId: String) {
+        if (!deletingComments.add(commentId)) return
+        viewModelScope.launch {
+            try {
+                when (repo.deleteComment(commentId)) {
+                    is Resource.Success -> load()
+                    else -> _state.update { it.copy(error = "delete_failed") }
+                }
+            } finally {
+                deletingComments.remove(commentId)
+            }
         }
     }
 
