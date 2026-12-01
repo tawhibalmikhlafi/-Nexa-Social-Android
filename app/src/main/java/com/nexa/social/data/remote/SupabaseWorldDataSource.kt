@@ -27,11 +27,11 @@ class SupabaseWorldDataSource(
 
     suspend fun currentUserId(): String? = uid()
 
-    suspend fun list(): List<Community>? = withContext(Dispatchers.IO) {
+    suspend fun list(offset: Int = 0, limit: Int = 40): List<Community>? = withContext(Dispatchers.IO) {
         val access = token() ?: return@withContext null
         val userId = uid() ?: return@withContext null
         val response = http.execute(http.authenticatedRequest(
-            "$endpoint?select=id,owner_id,name,description,category,privacy,rules,cover_url,created_at&order=created_at.desc&limit=200",
+            "$endpoint?select=id,owner_id,name,description,category,privacy,rules,cover_url,created_at&order=created_at.desc&limit=${limit.coerceIn(1,100)}&offset=${offset.coerceAtLeast(0)}",
             access
         ).get().build()).getOrNull() ?: return@withContext null
         if (!response.successful) return@withContext null
@@ -43,24 +43,26 @@ class SupabaseWorldDataSource(
         val joinedIds = if (memberships?.successful == true) runCatching {
             JsonParser.parseString(memberships.body).asJsonArray.mapNotNull { it.asJsonObject.string("world_id") }.toSet()
         }.getOrDefault(emptySet()) else emptySet()
-        val memberResponse = http.execute(http.authenticatedRequest(
-            "${http.config.restUrl}/nexa_world_members?select=world_id", access
+        val statsResponse = http.execute(http.authenticatedRequest(
+            "${http.config.restUrl}/rpc/nexa_world_stats?select=*", access
         ).get().build()).getOrNull()
-        val counts = if (memberResponse?.successful == true) runCatching {
-            JsonParser.parseString(memberResponse.body).asJsonArray.mapNotNull {
-                it.asJsonObject.string("world_id")
-            }.groupingBy { it }.eachCount()
+        val counts = if (statsResponse?.successful == true) runCatching {
+            JsonParser.parseString(statsResponse.body).asJsonArray.mapNotNull {
+                val row = it.asJsonObject
+                val id = row.string("world_id") ?: return@mapNotNull null
+                id to (row.get("member_count")?.asInt ?: 1)
+            }.toMap()
         }.getOrDefault(emptyMap()) else emptyMap()
         rows.mapNotNull { runCatching { mapWorld(it.asJsonObject, userId) }.getOrNull() }
             .map { it.copy(isJoinedLocally = it.createdByMe || it.id in joinedIds,
-                sampleMemberCount = (counts[it.id] ?: 0) + 1) }
+                sampleMemberCount = counts[it.id] ?: 1) }
     }
 
 
     suspend fun members(worldId: String): List<CommunityMember>? = withContext(Dispatchers.IO) {
         val access = token() ?: return@withContext null
         val response = http.execute(http.authenticatedRequest(
-            "${http.config.restUrl}/nexa_world_members?select=world_id,user_id,joined_at&world_id=eq.$worldId&limit=200", access
+            "${http.config.restUrl}/nexa_world_members?select=world_id,user_id,joined_at,role&world_id=eq.$worldId&limit=100", access
         ).get().build()).getOrNull() ?: return@withContext null
         if (!response.successful) return@withContext null
         val rows = runCatching { JsonParser.parseString(response.body).asJsonArray.map { it.asJsonObject } }
@@ -87,7 +89,8 @@ class SupabaseWorldDataSource(
                 username = profile?.string("username") ?: id.take(8),
                 displayName = profile?.string("display_name") ?: id.take(8),
                 avatarUri = profile?.string("avatar_url"),
-                role = if (id == ownerId) CommunityRole.OWNER else CommunityRole.MEMBER,
+                role = if (id == ownerId) CommunityRole.OWNER else
+                    if (row?.string("role") == "MODERATOR") CommunityRole.MODERATOR else CommunityRole.MEMBER,
                 joinedAt = runCatching { Instant.parse(row?.string("joined_at")).toEpochMilli() }.getOrDefault(0L),
                 isSample = false
             )
@@ -259,7 +262,8 @@ class SupabaseWorldDataSource(
             category = category,
             sampleMemberCount = 1,
             isJoinedLocally = owner == userId,
-            isNew = false,
+            isNew = runCatching { Instant.parse(row.string("created_at"))
+                .isAfter(Instant.now().minusSeconds(7L * 24 * 3600)) }.getOrDefault(false),
             channels = emptyList(),
             rules = rules,
             events = emptyList(),
