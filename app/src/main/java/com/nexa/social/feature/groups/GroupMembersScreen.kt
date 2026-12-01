@@ -254,7 +254,8 @@ private fun MemberRow(
     onBan: () -> Unit,
     onUnban: () -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember(member.userId) { mutableStateOf(false) }
+    var pendingAction by remember(member.userId) { mutableStateOf<String?>(null) }
     val canManage = myRole == GroupRole.OWNER || myRole == GroupRole.ADMIN
     val canActOnTarget = member.role != GroupRole.OWNER &&
         (myRole == GroupRole.OWNER || member.role == GroupRole.MEMBER)
@@ -323,7 +324,7 @@ private fun MemberRow(
                                 text = { Text(stringResource(R.string.groups_make_admin)) },
                                 onClick = {
                                     menuOpen = false
-                                    onRole(GroupRole.ADMIN.wire)
+                                    pendingAction = "promote"
                                 },
                             )
                         }
@@ -332,7 +333,7 @@ private fun MemberRow(
                                 text = { Text(stringResource(R.string.groups_make_member)) },
                                 onClick = {
                                     menuOpen = false
-                                    onRole(GroupRole.MEMBER.wire)
+                                    pendingAction = "demote"
                                 },
                             )
                         }
@@ -340,14 +341,14 @@ private fun MemberRow(
                             text = { Text(stringResource(R.string.groups_remove_member)) },
                             onClick = {
                                 menuOpen = false
-                                onRemove()
+                                pendingAction = "remove"
                             },
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.groups_ban_member)) },
                             onClick = {
                                 menuOpen = false
-                                onBan()
+                                pendingAction = "ban"
                             },
                         )
                     }
@@ -355,6 +356,38 @@ private fun MemberRow(
             }
         }
     }
+    val action = pendingAction
+    if (action != null) {
+        AlertDialog(
+            onDismissRequest = { pendingAction = null },
+            title = {
+                Text(
+                    when (action) {
+                        "promote" -> "تعيين مشرف؟"
+                        "demote" -> "إلغاء الإشراف؟"
+                        "ban" -> "حظر العضو؟"
+                        else -> "إزالة العضو؟"
+                    }
+                )
+            },
+            text = { Text("هل تريد تنفيذ هذا الإجراء على ${member.displayName.ifBlank { member.username }}؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingAction = null
+                    when (action) {
+                        "promote" -> onRole(GroupRole.ADMIN.wire)
+                        "demote" -> onRole(GroupRole.MEMBER.wire)
+                        "ban" -> onBan()
+                        "remove" -> onRemove()
+                    }
+                }) { Text("تأكيد") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingAction = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
 }
 
 @Composable
