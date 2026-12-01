@@ -137,7 +137,7 @@ fun ClipsScreen(
                     Card(
                         onClick = { onOpenClip(clip.id) },
                         modifier = Modifier.fillMaxWidth().aspectRatio(0.68f),
-                        shape = RoundedCornerShape(20.dp),
+                        shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
                     ) {
@@ -146,7 +146,7 @@ fun ClipsScreen(
                                 AsyncImage(
                                     model = clip.coverUrl,
                                     contentDescription = "غلاف الريلز",
-                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)),
+                                    modifier = Modifier.fillMaxSize().clip(MaterialTheme.shapes.large),
                                     contentScale = ContentScale.Crop
                                 )
                             } else {
