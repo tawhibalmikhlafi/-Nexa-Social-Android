@@ -255,7 +255,8 @@ interface CommunityRepository {
         name: String,
         description: String,
         category: CommunityCategory,
-        privacy: WorldPrivacy
+        privacy: WorldPrivacy,
+        rules: List<String>
     ): Community?
     suspend fun deleteCommunity(id: String): Boolean
     suspend fun searchCommunities(query: String): List<Community>
