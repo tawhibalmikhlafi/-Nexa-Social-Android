@@ -127,13 +127,15 @@ fun GroupCommentsScreen(
                             )
                         }
                     }
-                    items(threaded, key = { it.id }) { comment ->
+                    items(threaded, key = { it.comment.id }) { entry ->
+                        val comment = entry.comment
                         CommentItem(
                             comment = comment,
+                            depth = entry.depth,
                             canDelete = comment.isAuthor || state.canManage,
                             onOpenProfile = { onOpenProfile(comment.authorId) },
                             onReply = {
-                                replyToId = comment.parentId ?: comment.id
+                                replyToId = comment.id
                                 replyToName = comment.authorName
                             },
                             onDelete = { viewModel.delete(comment.id) },
@@ -170,34 +172,6 @@ fun GroupCommentsScreen(
             )
         }
     }
-}
-
-/** Keeps each reply directly under its parent while preserving chronological order. */
-private fun threadComments(comments: List<GroupComment>): List<GroupComment> {
-    val ids = comments.map { it.id }.toSet()
-    val repliesByParent = comments
-        .filter { it.parentId != null }
-        .groupBy { it.parentId }
-    val ordered = mutableListOf<GroupComment>()
-    val seen = mutableSetOf<String>()
-
-    comments
-        .filter { comment ->
-            val parent = comment.parentId
-            parent == null || parent !in ids
-        }
-        .forEach { root ->
-            if (seen.add(root.id)) ordered += root
-            repliesByParent[root.id]
-                ?.sortedBy { it.createdAt }
-                ?.forEach { reply ->
-                    if (seen.add(reply.id)) ordered += reply
-                }
-        }
-    comments.forEach { comment ->
-        if (seen.add(comment.id)) ordered += comment
-    }
-    return ordered
 }
 
 @Composable
@@ -260,16 +234,17 @@ private fun ErrorPill(text: String) {
 @Composable
 private fun CommentItem(
     comment: GroupComment,
+    depth: Int,
     canDelete: Boolean,
     onOpenProfile: () -> Unit,
     onReply: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val isReply = comment.parentId != null
+    val isReply = depth > 0
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = if (isReply) NexaSpacing.xxl else 0.dp),
+            .padding(start = (depth.coerceIn(0, 5) * 10).dp),
         verticalAlignment = Alignment.Top,
     ) {
         NexaAvatar(
@@ -309,6 +284,9 @@ private fun CommentItem(
                     text = comment.content,
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                if (comment.pendingSync) Text("بانتظار إرسال التعليق",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary)
             }
             Row(
                 modifier = Modifier
