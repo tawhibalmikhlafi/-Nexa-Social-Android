@@ -178,9 +178,7 @@ class MessageRepositoryImpl(
                 ) { inbox, recent, history ->
                     inbox.firstOrNull { it.id == id }?.let { conversation ->
                         // Keep unsent messages visible; deduplicate across history, recent page and outbox.
-                        val merged = (history[id].orEmpty() + recent + conversation.messages)
-                            .distinctBy { it.id }
-                            .sortedWith(compareBy<Message> { it.timestamp }.thenBy { it.id })
+                        val merged = mergeConversationMessagePages(history[id].orEmpty(), recent, conversation.messages)
                         conversation.copy(messages = merged)
                     }
                 }
@@ -205,13 +203,10 @@ class MessageRepositoryImpl(
         val session = prefs.session.first() as? SessionState.RemoteAccount ?: return 0
         val store = remote ?: return 0
         val loaded = olderMessagePages.value[conversationId].orEmpty() + store.cachedMessages(conversationId)
-        val oldest = loaded.filterNot { it.isLocal }
-            .minWithOrNull(compareBy<Message> { it.timestamp }.thenBy { it.id }) ?: return 0
+        val oldest = oldestSyncedMessage(loaded) ?: return 0
         val page = store.loadMessagesBefore(session.userId, conversationId, oldest) ?: return -1
         olderMessagePages.update { current ->
-            val merged = (current[conversationId].orEmpty() + page)
-                .distinctBy { it.id }
-                .sortedWith(compareBy<Message> { it.timestamp }.thenBy { it.id })
+            val merged = mergeConversationMessagePages(current[conversationId].orEmpty(), page, emptyList())
             current + (conversationId to merged)
         }
         return page.size
