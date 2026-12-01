@@ -65,7 +65,7 @@ private fun darkScheme(accent: Color, secondary: Color, bg: BackgroundTokens) = 
     surfaceVariant = bg.surfaceHigh,
     onSurfaceVariant = NexaPalette.OnInkMuted,
     outline = NexaPalette.InkOutline,
-    outlineVariant = Color(0xFF1E2540),
+    outlineVariant = Color(0xFF404C6B),
     error = Color(0xFFFF6B7A),
     onError = contrastForeground(Color(0xFFFF6B7A))
 )
@@ -89,7 +89,7 @@ private fun lightScheme(accent: Color, secondary: Color, bg: BackgroundTokens) =
     surfaceVariant = bg.surfaceHigh,
     onSurfaceVariant = NexaPalette.OnPaperMuted,
     outline = NexaPalette.PaperOutline,
-    outlineVariant = Color(0xFFE2E5F1),
+    outlineVariant = Color(0xFFB7C1D3),
     error = Color(0xFFB3261E),
     onError = Color.White
 )
