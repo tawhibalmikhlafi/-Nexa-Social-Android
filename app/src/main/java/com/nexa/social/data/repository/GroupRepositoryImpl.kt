@@ -637,14 +637,14 @@ class GroupRepositoryImpl(
         val pageFilter = if (cursor == null) {
             "&offset=$offset"
         } else {
-            val created = encode(java.time.Instant.ofEpochMilli(cursor.createdAt).toString())
+            val created = encode(cursor.createdAtCursor ?: java.time.Instant.ofEpochMilli(cursor.createdAt).toString())
             val id = encode(cursor.id)
             val samePinAfter = "or(created_at.lt.$created,and(created_at.eq.$created,id.lt.$id))"
             val pinned = cursor.pinnedAt
             if (pinned == null) {
                 "&pinned_at=is.null&or=(created_at.lt.$created,and(created_at.eq.$created,id.lt.$id))"
             } else {
-                val pin = encode(java.time.Instant.ofEpochMilli(pinned).toString())
+                val pin = encode(cursor.pinnedAtCursor ?: java.time.Instant.ofEpochMilli(pinned).toString())
                 "&or=(pinned_at.is.null,pinned_at.lt.$pin,and(pinned_at.eq.$pin,$samePinAfter))"
             }
         }
@@ -691,6 +691,8 @@ class GroupRepositoryImpl(
                         isAuthor = uid != null && uid == authorId,
                         pinnedAt = parseMillisOrNull(row.string("pinned_at")),
                         savedByMe = postId in saved,
+                        createdAtCursor = row.string("created_at"),
+                        pinnedAtCursor = row.string("pinned_at"),
                         mediaUrls = (row.getAsJsonArray("media_urls")?.mapNotNull { element ->
                             runCatching { element.asString }.getOrNull()
                         }.orEmpty().ifEmpty { listOfNotNull(row.string("media_url")) })
@@ -1092,7 +1094,7 @@ class GroupRepositoryImpl(
             val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
             val uid = currentUid.uid()
             val afterFilter = after?.let {
-                val created = encode(java.time.Instant.ofEpochMilli(it.createdAt).toString())
+                val created = encode(it.createdAtCursor ?: java.time.Instant.ofEpochMilli(it.createdAt).toString())
                 val id = encode(it.id)
                 "&or=(created_at.gt.$created,and(created_at.eq.$created,id.gt.$id))"
             }.orEmpty()
@@ -1118,6 +1120,7 @@ class GroupRepositoryImpl(
                         parentId = row.string("parent_id"),
                         createdAt = parseMillis(row.string("created_at")),
                         editedAt = parseMillisOrNull(row.string("edited_at")),
+                        createdAtCursor = row.string("created_at"),
                         isAuthor = uid != null && uid == authorId,
                     )
                 } + (if (after == null) commentOutbox.value.filter { it.userId == uid && it.postId == postId } else emptyList()).map { queued ->
