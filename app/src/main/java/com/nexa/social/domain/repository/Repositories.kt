@@ -322,6 +322,7 @@ interface MessageRepository {
     fun observeConversation(id: String): Flow<Conversation?>
     /** Loads older history for one conversation; -1 indicates a temporary failure. */
     suspend fun loadOlderMessages(conversationId: String): Int = 0
+    suspend fun searchConversationIds(query: String): Set<String> = emptySet()
     /** Removes only the caller's own sent messages from both participant views. */
     suspend fun deleteOwnConversationMessages(conversationId: String): Resource<Unit> =
         Resource.Failure(FailureReason.NOT_CONFIGURED)
