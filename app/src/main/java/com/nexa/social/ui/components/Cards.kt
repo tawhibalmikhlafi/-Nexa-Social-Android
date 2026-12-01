@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.lerp
 import com.nexa.social.ui.theme.NexaSpacing
 
 /** Themed surface used for cards across the app. */
@@ -24,17 +25,19 @@ fun NexaCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     padding: Int = 16,
+    emphasized: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = MaterialTheme.shapes.large
+    val cardColor = if (emphasized) lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceVariant, 0.70f) else MaterialTheme.colorScheme.surface
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surface, shape)
+            .background(cardColor, shape)
             .border(
                 width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
+                color = if (emphasized) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant,
                 shape = shape
             )
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
