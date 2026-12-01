@@ -150,6 +150,7 @@ class SupabaseWorldDataSource(
                 addProperty("description", description.trim())
                 addProperty("category", category.name)
                 addProperty("privacy", privacy.name)
+                if (privacy == WorldPrivacy.PRIVATE) add("cover_url", com.google.gson.JsonNull.INSTANCE)
                 add("rules", JsonArray().apply { rules.forEach { add(it) } })
             }
             val response = http.execute(http.authenticatedRequest("$endpoint?id=eq.$worldId", access)
@@ -157,6 +158,15 @@ class SupabaseWorldDataSource(
                 .patch(http.jsonBody(payload)).build()).getOrNull()
             response?.successful == true && response.body != "[]"
         }
+
+    suspend fun updateCover(worldId: String, url: String): Boolean = withContext(Dispatchers.IO) {
+        val access = token() ?: return@withContext false
+        val payload = JsonObject().apply { addProperty("cover_url", url) }
+        val response = http.execute(http.authenticatedRequest("$endpoint?id=eq.$worldId", access)
+            .header("Prefer", "return=representation")
+            .patch(http.jsonBody(payload)).build()).getOrNull()
+        response?.successful == true && response.body != "[]"
+    }
 
     suspend fun delete(worldId: String): Boolean = withContext(Dispatchers.IO) {
         val access = token() ?: return@withContext false
