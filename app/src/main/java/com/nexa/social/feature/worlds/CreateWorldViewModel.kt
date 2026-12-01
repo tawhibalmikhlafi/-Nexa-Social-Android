@@ -49,7 +49,7 @@ class CreateWorldViewModel(
                     Resource.Loading -> Unit
                 }
             } else {
-                val updated = communityRepository.updateCommunity(communityId, name, description, category, privacy)
+                val updated = communityRepository.updateCommunity(communityId, name, description, category, privacy, rules)
                 if (updated != null) onResult(null, updated.id) else onResult(FailureReason.GENERIC, null)
             }
         }
