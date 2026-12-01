@@ -121,7 +121,7 @@ fun HomeScreen(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = NexaSpacing.xxxl),
-        verticalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
+        verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
     ) {
         item {
             HomeHeader(
@@ -587,124 +587,44 @@ private fun CreatePostCard(
     modifier: Modifier = Modifier
 ) {
     NexaCard(modifier = modifier, onClick = onCreatePost) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(NexaSpacing.md)
+            Box(
+                modifier = Modifier.size(42.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(
-                            androidx.compose.ui.graphics.Brush.linearGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    MaterialTheme.colorScheme.tertiary
-                                )
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Filled.Edit,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.home_create_hint),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f))
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.18f),
-                                RoundedCornerShape(24.dp)
-                            )
-                            .padding(horizontal = NexaSpacing.lg, vertical = 11.dp),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.post_publish),
+                    tint = Color.White, modifier = Modifier.size(22.dp))
             }
-            androidx.compose.material3.HorizontalDivider(
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)
+            Text(
+                text = stringResource(R.string.home_create_hint),
+                modifier = Modifier.weight(1f)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.68f))
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f), RoundedCornerShape(22.dp))
+                    .padding(horizontal = NexaSpacing.md, vertical = 12.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .padding(horizontal = NexaSpacing.sm, vertical = NexaSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
-                ) {
-                    Icon(
-                        Icons.Filled.Image,
-                        contentDescription = null,
-                        tint = Color(0xFF38B66B),
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.post_add_image),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .padding(horizontal = NexaSpacing.sm, vertical = NexaSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
-                ) {
-                    Icon(
-                        Icons.Filled.EmojiEmotions,
-                        contentDescription = null,
-                        tint = Color(0xFFE8A33A),
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.post_feeling),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.09f))
-                        .padding(horizontal = NexaSpacing.sm, vertical = NexaSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
-                ) {
-                    Icon(
-                        Icons.Filled.Edit,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.post_publish),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
+            Icon(
+                Icons.Filled.Image,
+                contentDescription = stringResource(R.string.post_add_image),
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(24.dp)
+            )
+            Icon(
+                Icons.Filled.EmojiEmotions,
+                contentDescription = stringResource(R.string.post_feeling),
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(24.dp)
+            )
         }
     }
 }
