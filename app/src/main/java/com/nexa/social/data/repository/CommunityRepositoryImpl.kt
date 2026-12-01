@@ -217,7 +217,8 @@ class CommunityRepositoryImpl(
         name: String,
         description: String,
         category: CommunityCategory,
-        privacy: WorldPrivacy
+        privacy: WorldPrivacy,
+        rules: List<String>
     ): Community? {
         val existing = _localCommunities.value.firstOrNull { it.id == id } ?: return null
         if (!existing.createdByMe) return null
@@ -225,7 +226,8 @@ class CommunityRepositoryImpl(
             name = name.trim().ifBlank { existing.name },
             description = description.trim(),
             category = category,
-            privacy = privacy
+            privacy = privacy,
+            rules = rules.map { it.trim() }.filter { it.isNotBlank() }
         )
         _localCommunities.value = _localCommunities.value.map { if (it.id == id) updated else it }
         withContext(Dispatchers.IO) { local.writeLocalCommunities(_localCommunities.value) }
