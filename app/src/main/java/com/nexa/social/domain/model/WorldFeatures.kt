@@ -26,3 +26,12 @@ data class WorldInvitation(
     val status: String,
     val createdAt: Long
 )
+
+data class WorldReport(
+    val id: String,
+    val worldId: String,
+    val postId: String?,
+    val reporterId: String,
+    val reason: String,
+    val createdAt: Long
+)
