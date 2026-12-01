@@ -21,6 +21,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Brush
+import coil.compose.AsyncImage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -68,7 +71,6 @@ import com.nexa.social.domain.model.StoryGroup
 import com.nexa.social.ui.components.LocalDataBanner
 import com.nexa.social.ui.components.NexaAvatar
 import com.nexa.social.ui.components.NexaCard
-import com.nexa.social.ui.components.NexaChoiceChip
 import com.nexa.social.ui.components.NexaConfirmDialog
 import com.nexa.social.ui.components.NexaEmptyState
 import com.nexa.social.ui.components.NexaWordmark
@@ -96,7 +98,6 @@ fun HomeScreen(
     val stories by viewModel.storyGroups.collectAsStateWithLifecycle()
     val nextGathering by viewModel.nextGathering.collectAsStateWithLifecycle()
     val unread by viewModel.unreadCount.collectAsStateWithLifecycle()
-    val feedType by viewModel.feedType.collectAsStateWithLifecycle()
     val userId by viewModel.userId.collectAsStateWithLifecycle()
 
     var postToDelete by remember { mutableStateOf<Post?>(null) }
@@ -113,6 +114,10 @@ fun HomeScreen(
             feed.isNotEmpty() && last >= feed.size - 2
         }
     }
+
+    // A single unified feed replaces the hidden Following/For You toggle.
+    // Reset an older saved Following preference so users cannot get stuck in a hidden filter.
+    LaunchedEffect(viewModel) { viewModel.setFeedType(FeedType.LATEST) }
 
     LaunchedEffect(shouldLoadMore, feed.size) {
         if (shouldLoadMore) viewModel.loadMore()
@@ -132,13 +137,6 @@ fun HomeScreen(
                 onOpenLabs = onOpenLabs,
                 onSearch = onSearch,
                 onNotifications = onNotifications
-            )
-        }
-
-        item {
-            FeedTypeRow(
-                selected = feedType,
-                onSelect = viewModel::setFeedType
             )
         }
 
@@ -275,7 +273,8 @@ private fun NotificationButton(unread: Int, onClick: () -> Unit) {
         modifier = Modifier
             .size(42.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f)),
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center
     ) {
         IconButton(onClick = onClick, modifier = Modifier.size(42.dp)) {
@@ -322,8 +321,8 @@ private fun CompactIconButton(
                     listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
                 ) else androidx.compose.ui.graphics.Brush.linearGradient(
                     listOf(
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.70f),
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f),
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.83f)
                     )
                 )
             ),
@@ -335,33 +334,9 @@ private fun CompactIconButton(
                 contentDescription = contentDescription,
                 tint = if (emphasized) MaterialTheme.colorScheme.onPrimary
                 else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(21.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
-    }
-}
-
-@Composable
-private fun FeedTypeRow(
-    selected: FeedType,
-    onSelect: (FeedType) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = NexaSpacing.lg),
-        horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
-    ) {
-        NexaChoiceChip(
-            label = stringResource(R.string.home_tab_for_you),
-            selected = selected == FeedType.LATEST,
-            onClick = { onSelect(FeedType.LATEST) }
-        )
-        NexaChoiceChip(
-            label = stringResource(R.string.home_tab_following),
-            selected = selected == FeedType.FOLLOWING,
-            onClick = { onSelect(FeedType.FOLLOWING) }
-        )
     }
 }
 
@@ -371,72 +346,43 @@ private fun StoryTray(
     onCreateStory: () -> Unit,
     onOpenStory: (String) -> Unit
 ) {
+    val compact = stories.isEmpty()
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = NexaSpacing.xs, bottom = NexaSpacing.xs)
+            .padding(top = NexaSpacing.xxs, bottom = NexaSpacing.xs),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else NexaSpacing.xs)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
-        ) {
-            Box(
+        if (!compact) {
+            Row(
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        androidx.compose.ui.graphics.Brush.linearGradient(
-                            listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)
-                        )
-                    ),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = NexaSpacing.lg),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.AutoAwesome,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(17.dp)
+                Text(
+                    text = stringResource(R.string.stories_label),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stories.size.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
                 )
             }
-            Text(
-                text = stringResource(R.string.stories_label),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            if (stories.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
-                        .padding(horizontal = 9.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = stories.size.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = stringResource(R.string.story_add_short),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
         }
         LazyRow(
             contentPadding = PaddingValues(horizontal = NexaSpacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(NexaSpacing.md)
+            horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
         ) {
             item(key = "create_story") {
-                CreateStoryBubble(onClick = onCreateStory)
+                CreateStoryTile(compact = compact, onClick = onCreateStory)
             }
             items(stories, key = { it.author.id }) { group ->
-                StoryBubble(
+                StoryPreviewTile(
                     group = group,
                     onClick = { onOpenStory(group.author.id) }
                 )
@@ -445,133 +391,135 @@ private fun StoryTray(
     }
 }
 
+/** A short create tile when no stories exist; never repeat "قصتك" in a heading. */
 @Composable
-private fun CreateStoryBubble(onClick: () -> Unit) {
-    Column(
+private fun CreateStoryTile(compact: Boolean, onClick: () -> Unit) {
+    val height = if (compact) 88.dp else 138.dp
+    val shape = RoundedCornerShape(16.dp)
+    Box(
         modifier = Modifier
-            .width(76.dp)
-            .clip(RoundedCornerShape(NexaRadius.chip))
-            .clickable(onClick = onClick)
-            .padding(vertical = NexaSpacing.xs),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier
-                .size(68.dp)
-                .clip(CircleShape)
-                .background(
-                    androidx.compose.ui.graphics.Brush.sweepGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary,
-                            Color(0xFFE879F9),
-                            Color(0xFF8B5CF6),
-                            MaterialTheme.colorScheme.primary
-                        )
+            .width(if (compact) 116.dp else 102.dp)
+            .height(height)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                        MaterialTheme.colorScheme.surfaceVariant,
                     )
                 )
-                .padding(3.dp)
-                .background(MaterialTheme.colorScheme.surface, CircleShape)
-                .padding(3.dp)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), CircleShape),
-            contentAlignment = Alignment.Center
+            )
+            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), shape)
+            .clickable(onClick = onClick)
+            .padding(NexaSpacing.sm),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(39.dp)
                     .clip(CircleShape)
-                    .background(
-                        androidx.compose.ui.graphics.Brush.linearGradient(
-                            listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)
-                        )
-                    ),
+                    .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Filled.Add,
                     contentDescription = stringResource(R.string.story_create_title),
-                    tint = Color.White,
-                    modifier = Modifier.size(23.dp)
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(25.dp)
                 )
             }
+            Text(
+                text = stringResource(R.string.story_add_short),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
         }
-        Spacer(Modifier.height(NexaSpacing.xs))
-        Text(
-            text = stringResource(R.string.story_add_short),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
     }
 }
 
+/** Real story thumbnail instead of an empty avatar-only circle. */
 @Composable
-private fun StoryBubble(group: StoryGroup, onClick: () -> Unit) {
-    val ringColor = if (group.hasUnseen) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.38f)
-    }
-    Column(
+private fun StoryPreviewTile(group: StoryGroup, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    val preview = group.stories.lastOrNull { !it.imageUri.isNullOrBlank() }
+    Box(
         modifier = Modifier
-            .width(78.dp)
-            .clip(RoundedCornerShape(NexaRadius.chip))
-            .clickable(onClick = onClick)
-            .padding(vertical = NexaSpacing.xs),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape)
-                .background(
-                    if (group.hasUnseen) {
-                        androidx.compose.ui.graphics.Brush.sweepGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primary,
-                                Color(0xFFE879F9),
-                                Color(0xFF8B5CF6),
-                                MaterialTheme.colorScheme.primary
-                            )
-                        )
-                    } else {
-                        androidx.compose.ui.graphics.Brush.linearGradient(
-                            listOf(ringColor, ringColor.copy(alpha = 0.45f))
-                        )
-                    }
+            .width(102.dp)
+            .height(138.dp)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                        MaterialTheme.colorScheme.surfaceVariant
+                    )
                 )
-                .padding(3.dp)
-                .background(MaterialTheme.colorScheme.background, CircleShape)
-                .padding(2.dp)
-        ) {
-            NexaAvatar(
-                displayName = group.author.displayName,
-                avatarUri = group.author.avatarUri,
-                size = 62.dp
             )
-            if (group.hasUnseen) {
-                Box(
+            .border(
+                width = if (group.hasUnseen) 2.dp else 1.dp,
+                color = if (group.hasUnseen) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outline,
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+    ) {
+        if (preview != null) {
+            AsyncImage(
+                model = preview.imageUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            val storyText = group.stories.lastOrNull()?.text
+            if (!storyText.isNullOrBlank()) {
+                Text(
+                    text = storyText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(3.dp)
-                        .size(13.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                        .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
+                        .align(Alignment.Center)
+                        .padding(horizontal = NexaSpacing.sm)
                 )
             }
         }
-        Spacer(Modifier.height(NexaSpacing.xs))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(62.dp)
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))
+                    )
+                )
+        )
+        NexaAvatar(
+            displayName = group.author.displayName,
+            avatarUri = group.author.avatarUri,
+            size = 30.dp,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(NexaSpacing.xs)
+        )
         Text(
             text = group.author.displayName,
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (group.hasUnseen) FontWeight.SemiBold else FontWeight.Normal,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(NexaSpacing.sm)
         )
     }
 }
@@ -581,7 +529,7 @@ private fun CreatePostCard(
     onCreatePost: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    NexaCard(modifier = modifier, onClick = onCreatePost) {
+    NexaCard(modifier = modifier, onClick = onCreatePost, padding = 10) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -605,29 +553,27 @@ private fun CreatePostCard(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f))
-                    .padding(horizontal = 10.dp, vertical = 9.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Icon(Icons.Filled.Image, contentDescription = stringResource(R.string.post_add_image), tint = Color(0xFF38B66B), modifier = Modifier.size(20.dp))
-            Icon(Icons.Filled.EmojiEmotions, contentDescription = stringResource(R.string.post_feeling), tint = Color(0xFFE8A33A), modifier = Modifier.size(20.dp))
-            Box(
-                modifier = Modifier
-                    .size(35.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Filled.Edit,
-                    contentDescription = stringResource(R.string.post_publish),
-                    tint = Color.White,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
+            // Both options open the composer via the clickable card; only one pencil
+            // is retained so the affordance is not repeated on opposite sides.
+            Icon(
+                Icons.Filled.Image,
+                contentDescription = stringResource(R.string.post_add_image),
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(22.dp)
+            )
+            Icon(
+                Icons.Filled.EmojiEmotions,
+                contentDescription = stringResource(R.string.post_feeling),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
