@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material3.Switch
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +50,7 @@ fun WorldsScreen(
 ) {
     val search by viewModel.search.collectAsStateWithLifecycle()
     val category by viewModel.category.collectAsStateWithLifecycle()
+    val joinedOnly by viewModel.joinedOnly.collectAsStateWithLifecycle()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     val joinLabel = stringResource(R.string.action_join)
@@ -104,6 +106,20 @@ fun WorldsScreen(
                 selected = category,
                 onSelect = viewModel::setCategory
             )
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.lg),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = stringResource(R.string.worlds_joined_only), style = MaterialTheme.typography.titleSmall)
+                    Text(text = stringResource(R.string.worlds_results_count, state.totalCount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = joinedOnly, onCheckedChange = viewModel::setJoinedOnly)
+            }
         }
 
         item {
