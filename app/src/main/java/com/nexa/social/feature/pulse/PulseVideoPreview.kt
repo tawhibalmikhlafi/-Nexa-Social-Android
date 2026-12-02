@@ -39,7 +39,8 @@ private object PulseVideoPlayback {
 internal fun PulseVideoPreview(
     url: String,
     modifier: Modifier = Modifier,
-    height: Dp = 200.dp
+    height: Dp = 200.dp,
+    audio: Boolean = false
 ) {
     val instanceId = remember(url) { UUID.randomUUID().toString() }
     val playing = PulseVideoPlayback.activeInstance == instanceId
@@ -64,7 +65,7 @@ internal fun PulseVideoPreview(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                "▶  اضغط لتشغيل الفيديو",
+                if(audio) "▶  اضغط لتشغيل الصوت" else "▶  اضغط لتشغيل الفيديو",
                 style = MaterialTheme.typography.titleMedium,
                 color = Color.White
             )
@@ -93,4 +94,9 @@ internal fun PulseVideoPreview(
             modifier = modifier.fillMaxWidth().height(height).clip(shape)
         )
     }
+}
+
+@Composable
+internal fun PulseAudioPreview(url:String,modifier:Modifier=Modifier){
+    PulseVideoPreview(url=url,modifier=modifier,height=92.dp,audio=true)
 }
