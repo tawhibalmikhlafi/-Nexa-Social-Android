@@ -111,6 +111,21 @@ internal fun PulseDiscussionSheet(
                 onSelect = { popularFirst = it == 1 },
                 modifier = Modifier.padding(horizontal = 14.dp)
             )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "ردود المجتمع",
+                    color = Color.White,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                TextButton(
+                    enabled = !loading && !posting,
+                    onClick = { viewModel.loadComments(entry.id) }
+                ) { Text("↻ تحديث التعليقات", color = NexaEngagementColors.Aurora) }
+            }
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(11.dp)
