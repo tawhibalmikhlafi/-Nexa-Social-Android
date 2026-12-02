@@ -1,10 +1,8 @@
 package com.nexa.social.feature.settings
 
-import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,18 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
@@ -49,6 +40,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,13 +51,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.activity.ComponentActivity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nexa.social.BuildConfig
 import com.nexa.social.R
 import com.nexa.social.core.common.LocaleManager
 import com.nexa.social.domain.model.SessionState
-import com.nexa.social.domain.model.NotificationType
 import com.nexa.social.domain.model.FeedType
 import com.nexa.social.domain.model.isAccount
 import com.nexa.social.ui.components.LegalDialog
@@ -76,23 +70,13 @@ import com.nexa.social.ui.theme.NexaSpacing
 fun SettingsScreen(
     onBack: () -> Unit,
     onAppearance: () -> Unit,
+    onNotificationSettings: () -> Unit,
     onSignedOut: () -> Unit,
-    onSaved: () -> Unit = {},
-    onClips: () -> Unit = {},
-    onAchievements: () -> Unit = {},
-    onSafety: () -> Unit = {},
     onPrivacy: () -> Unit = {},
-    onAi: () -> Unit = {},
-    onLabs: () -> Unit = {},
     onEditProfile: () -> Unit = {},
-    onMessages: () -> Unit = {},
-    onGroups: () -> Unit = {},
-    onFriends: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory)
 ) {
     val language by viewModel.language.collectAsStateWithLifecycle()
-    val notifications by viewModel.notificationsEnabled.collectAsStateWithLifecycle()
-    val notificationCategories by viewModel.notificationCategories.collectAsStateWithLifecycle()
     val videoAutoplay by viewModel.videoAutoplay.collectAsStateWithLifecycle()
     val dataSaver by viewModel.dataSaver.collectAsStateWithLifecycle()
     val reduceMotion by viewModel.reduceMotion.collectAsStateWithLifecycle()
@@ -101,6 +85,34 @@ fun SettingsScreen(
     val feedType by viewModel.feedType.collectAsStateWithLifecycle()
     val session by viewModel.session.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val action by viewModel.action.collectAsStateWithLifecycle()
+
+    LaunchedEffect(viewModel) { viewModel.refreshCacheSize() }
+
+    LaunchedEffect(action) {
+        when (action) {
+            SettingsAction.RecreateForLanguage -> {
+                viewModel.consumeAction()
+                context.activity()?.recreate()
+            }
+            SettingsAction.SignedOut -> {
+                viewModel.consumeAction()
+                onSignedOut()
+            }
+            SettingsAction.CacheCleared, SettingsAction.CacheFailed,
+            SettingsAction.LanguageFailed, SettingsAction.SignOutFailed -> {
+                val message = when (action) {
+                    SettingsAction.CacheCleared -> R.string.settings_cache_cleared
+                    SettingsAction.CacheFailed -> R.string.settings_cache_failed
+                    SettingsAction.LanguageFailed -> R.string.settings_language_failed
+                    else -> R.string.settings_signout_failed
+                }
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                viewModel.consumeAction()
+            }
+            else -> Unit
+        }
+    }
 
     var dialog by remember { mutableStateOf<String?>(null) }
     var showLanguage by remember { mutableStateOf(false) }
@@ -128,6 +140,14 @@ fun SettingsScreen(
             )
 
             HorizontalDivider(modifier = Modifier.padding(vertical = NexaSpacing.xs))
+            SettingsSectionHeader(stringResource(R.string.settings_section_privacy))
+            SettingsRow(
+                icon = Icons.Filled.Lock,
+                title = stringResource(R.string.privacy_title),
+                subtitle = stringResource(R.string.privacy_section_account_desc),
+                onClick = onPrivacy
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = NexaSpacing.xs))
             SettingsSectionHeader(stringResource(R.string.settings_section_preferences))
             SettingsRow(
                 icon = Icons.Filled.DarkMode,
@@ -139,84 +159,14 @@ fun SettingsScreen(
                 icon = Icons.Filled.Language,
                 title = stringResource(R.string.settings_language),
                 subtitle = languageLabel(language),
-                onClick = { showLanguage = true }
+                onClick = if (action == null) ({ showLanguage = true }) else null
             )
             SettingsRow(
                 icon = Icons.Filled.Notifications,
-                title = stringResource(R.string.settings_notifications_enabled),
-                subtitle = stringResource(R.string.settings_notifications_device_summary),
-                trailing = {
-                    Switch(checked = notifications, onCheckedChange = viewModel::setNotificationsEnabled)
-                }
+                title = stringResource(R.string.settings_notification_title),
+                subtitle = stringResource(R.string.settings_notification_summary),
+                onClick = onNotificationSettings,
             )
-
-            SettingsRow(
-                icon = Icons.Filled.Notifications,
-                title = stringResource(R.string.settings_os_notifications),
-                subtitle = stringResource(R.string.settings_os_notifications_summary),
-                onClick = {
-                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    }
-                    context.startActivity(intent)
-                }
-            )
-
-            if (notifications) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = NexaSpacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
-                ) {
-                    NotificationCategoryRow(
-                        title = stringResource(R.string.settings_notif_likes),
-                        checked = notificationCategories[NotificationType.LIKE] != false,
-                        onCheckedChange = { viewModel.setNotificationCategory(NotificationType.LIKE, it) }
-                    )
-                    NotificationCategoryRow(
-                        title = stringResource(R.string.settings_notif_comments),
-                        checked = notificationCategories[NotificationType.COMMENT] != false,
-                        onCheckedChange = { viewModel.setNotificationCategory(NotificationType.COMMENT, it) }
-                    )
-                    NotificationCategoryRow(
-                        title = stringResource(R.string.settings_notif_replies),
-                        checked = notificationCategories[NotificationType.REPLY] != false,
-                        onCheckedChange = { viewModel.setNotificationCategory(NotificationType.REPLY, it) }
-                    )
-                    NotificationCategoryRow(
-                        title = stringResource(R.string.settings_notif_follows),
-                        checked = notificationCategories[NotificationType.FOLLOW] != false,
-                        onCheckedChange = { viewModel.setNotificationCategory(NotificationType.FOLLOW, it) }
-                    )
-                    NotificationCategoryRow(
-                        title = stringResource(R.string.settings_notif_messages),
-                        checked = notificationCategories[NotificationType.MESSAGE] != false,
-                        onCheckedChange = { viewModel.setNotificationCategory(NotificationType.MESSAGE, it) }
-                    )
-                    NotificationCategoryRow(
-                        title = stringResource(R.string.settings_notif_groups),
-                        checked = notificationCategories[NotificationType.GROUP_JOIN_REQUEST] != false,
-                        onCheckedChange = { viewModel.setNotificationCategory(NotificationType.GROUP_JOIN_REQUEST, it) }
-                    )
-                    NotificationCategoryRow(
-                        title = stringResource(R.string.settings_notif_stories),
-                        checked = notificationCategories[NotificationType.STORY_REPLY] != false,
-                        onCheckedChange = { viewModel.setNotificationCategory(NotificationType.STORY_REPLY, it) }
-                    )
-                    NotificationCategoryRow(
-                        title = stringResource(R.string.settings_notif_mentions),
-                        checked = notificationCategories[NotificationType.MENTION] != false,
-                        onCheckedChange = { viewModel.setNotificationCategory(NotificationType.MENTION, it) }
-                    )
-                    NotificationCategoryRow(
-                        title = stringResource(R.string.settings_notif_system),
-                        checked = notificationCategories[NotificationType.SYSTEM] != false,
-                        onCheckedChange = { viewModel.setNotificationCategory(NotificationType.SYSTEM, it) }
-                    )
-                }
-            }
-
             HorizontalDivider(modifier = Modifier.padding(vertical = NexaSpacing.xs))
             SettingsSectionHeader(stringResource(R.string.settings_section_media))
             SettingsRow(
@@ -251,24 +201,10 @@ fun SettingsScreen(
                 )
             }
             SettingsRow(
-                icon = Icons.Filled.Security,
+                icon = Icons.Filled.DeleteSweep,
                 title = stringResource(R.string.settings_clear_cache),
                 subtitle = stringResource(R.string.settings_cache_size, formatBytes(cacheSizeBytes)),
-                onClick = { showClearCache = true }
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = NexaSpacing.xs))
-            SettingsSectionHeader(stringResource(R.string.settings_section_privacy))
-            SettingsRow(
-                icon = Icons.Filled.Lock,
-                title = stringResource(R.string.privacy_title),
-                subtitle = stringResource(R.string.privacy_section_account_desc),
-                onClick = onPrivacy
-            )
-            SettingsRow(
-                icon = Icons.Filled.Security,
-                title = stringResource(R.string.safety_title),
-                onClick = onSafety
+                onClick = if (action == null) ({ showClearCache = true }) else null
             )
 
             HorizontalDivider(modifier = Modifier.padding(vertical = NexaSpacing.xs))
@@ -279,56 +215,6 @@ fun SettingsScreen(
                 subtitle = feedTypeLabel(feedType),
                 onClick = { showFeedType = true }
             )
-            SettingsRow(
-                icon = Icons.Filled.Bookmark,
-                title = stringResource(R.string.saved_title),
-                onClick = onSaved
-            )
-            SettingsRow(
-                icon = Icons.Filled.Videocam,
-                title = stringResource(R.string.clips_title),
-                onClick = onClips
-            )
-            SettingsRow(
-                icon = Icons.Filled.EmojiEvents,
-                title = stringResource(R.string.achievements_title),
-                onClick = onAchievements
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = NexaSpacing.xs))
-            SettingsSectionHeader(stringResource(R.string.settings_section_connections))
-            SettingsRow(
-                icon = Icons.AutoMirrored.Filled.Chat,
-                title = stringResource(R.string.settings_messages),
-                subtitle = stringResource(R.string.settings_messages_summary),
-                onClick = onMessages
-            )
-            SettingsRow(
-                icon = Icons.Filled.Groups,
-                title = stringResource(R.string.settings_groups),
-                subtitle = stringResource(R.string.settings_groups_summary),
-                onClick = onGroups
-            )
-            SettingsRow(
-                icon = Icons.Filled.People,
-                title = stringResource(R.string.settings_friends),
-                onClick = onFriends
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = NexaSpacing.xs))
-            SettingsSectionHeader(stringResource(R.string.settings_section_tools))
-            SettingsRow(
-                icon = Icons.Filled.AutoAwesome,
-                title = stringResource(R.string.ai_title),
-                onClick = onAi
-            )
-            SettingsRow(
-                icon = Icons.Filled.Bolt,
-                title = stringResource(R.string.labs_title),
-                subtitle = stringResource(R.string.labs_subtitle),
-                onClick = onLabs
-            )
-
             HorizontalDivider(modifier = Modifier.padding(vertical = NexaSpacing.xs))
             SettingsSectionHeader(stringResource(R.string.settings_section_information))
             SettingsRow(
@@ -372,7 +258,7 @@ fun SettingsScreen(
                     } else {
                         stringResource(R.string.settings_sign_out)
                     },
-                    onClick = { showSignOut = true }
+                    onClick = if (action == null) ({ showSignOut = true }) else null
                 )
             }
             Spacer(Modifier.height(NexaSpacing.xxxl))
@@ -417,7 +303,6 @@ fun SettingsScreen(
                         onSelect = {
                             viewModel.setLanguage(LocaleManager.SYSTEM)
                             showLanguage = false
-                            (context as? Activity)?.recreate()
                         }
                     )
                     LanguageOption(
@@ -426,7 +311,6 @@ fun SettingsScreen(
                         onSelect = {
                             viewModel.setLanguage(LocaleManager.ARABIC)
                             showLanguage = false
-                            (context as? Activity)?.recreate()
                         }
                     )
                     LanguageOption(
@@ -435,7 +319,6 @@ fun SettingsScreen(
                         onSelect = {
                             viewModel.setLanguage(LocaleManager.ENGLISH)
                             showLanguage = false
-                            (context as? Activity)?.recreate()
                         }
                     )
                 }
@@ -454,7 +337,7 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showClearCache = false
-                    viewModel.clearCache { }
+                    viewModel.clearCache()
                 }) { Text(stringResource(R.string.action_confirm)) }
             },
             dismissButton = {
@@ -472,7 +355,6 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     viewModel.signOut()
                     showSignOut = false
-                    onSignedOut()
                 }) { Text(stringResource(R.string.action_confirm)) }
             },
             dismissButton = {
@@ -604,27 +486,6 @@ private fun formatBytes(bytes: Long): String = when {
 }
 
 @Composable
-private fun NotificationCategoryRow(
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = NexaSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
-        )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
-@Composable
 private fun SettingsSectionHeader(title: String) {
     Text(
         text = title,
@@ -658,7 +519,7 @@ private fun LanguageOption(label: String, selected: Boolean, onSelect: () -> Uni
 }
 
 @Composable
-private fun SettingsRow(
+internal fun SettingsRow(
     icon: ImageVector,
     title: String,
     modifier: Modifier = Modifier,
@@ -690,10 +551,16 @@ private fun SettingsRow(
         }
         if (trailing != null) trailing() else if (onClick != null) {
             Icon(
-                imageVector = Icons.Filled.ChevronLeft,
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
+}
+
+private tailrec fun Context.activity(): ComponentActivity? = when (this) {
+    is ComponentActivity -> this
+    is ContextWrapper -> baseContext.activity()
+    else -> null
 }

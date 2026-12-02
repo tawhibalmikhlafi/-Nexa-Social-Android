@@ -25,7 +25,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonAdd
@@ -36,7 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -58,11 +57,9 @@ import com.nexa.social.domain.model.NotificationType
 import com.nexa.social.feature.profile.ProfileViewModel
 import com.nexa.social.ui.components.LocalDataBanner
 import com.nexa.social.ui.components.NexaAvatar
-import com.nexa.social.ui.components.NexaBottomSheet
 import com.nexa.social.ui.components.NexaEmptyState
 import com.nexa.social.ui.components.NexaTextButton
 import com.nexa.social.ui.components.NexaTopBar
-import com.nexa.social.ui.components.SheetTitle
 import com.nexa.social.ui.theme.NexaSpacing
 
 private fun notificationIcon(type: NotificationType?): ImageVector = when (type) {
@@ -88,6 +85,7 @@ fun NotificationsScreen(
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit = {},
     onOpen: (NexaNotification) -> Unit = {},
+    onNotificationSettings: () -> Unit = {},
     viewModel: NotificationsViewModel = viewModel(factory = NotificationsViewModel.Factory)
 ) {
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
@@ -95,9 +93,7 @@ fun NotificationsScreen(
     val followRequests by profileViewModel.incomingFollowRequests.collectAsStateWithLifecycle()
     val followRequestsLoading by profileViewModel.followRequestsLoading.collectAsStateWithLifecycle()
     val followRequestActionId by profileViewModel.followRequestActionId.collectAsStateWithLifecycle()
-    val typeEnabled by viewModel.typeEnabled.collectAsStateWithLifecycle()
     val isRemote by viewModel.isRemote.collectAsStateWithLifecycle()
-    var showTypes by remember { mutableStateOf(false) }
     var unreadOnly by remember { mutableStateOf(false) }
     var showFollowRequests by remember { mutableStateOf(false) }
     val visibleNotifications = if (unreadOnly) notifications.filter { !it.isRead } else notifications
@@ -107,8 +103,8 @@ fun NotificationsScreen(
             title = stringResource(R.string.notifications_title),
             onBack = onBack,
             actions = {
-                IconButton(onClick = { showTypes = true }) {
-                    Icon(Icons.Filled.FilterList, contentDescription = stringResource(R.string.notifications_filter))
+                IconButton(onClick = onNotificationSettings) {
+                    Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings_notification_title))
                 }
                 if (notifications.any { !it.isRead }) {
                     NexaTextButton(
@@ -227,43 +223,7 @@ fun NotificationsScreen(
         }
     }
 
-    if (showTypes) {
-        NexaBottomSheet(onDismiss = { showTypes = false }) {
-            SheetTitle(stringResource(R.string.notifications_filter))
-            Text(
-                text = stringResource(R.string.notifications_filter_notice),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(NexaSpacing.sm))
-            notificationTypeToggles().forEach { type ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(text = notificationTypeLabel(type), style = MaterialTheme.typography.bodyLarge)
-                    Switch(
-                        checked = typeEnabled[type] ?: true,
-                        onCheckedChange = { viewModel.setTypeEnabled(type, it) }
-                    )
-                }
-            }
-        }
-    }
 }
-
-private fun notificationTypeToggles(): List<NotificationType> = listOf(
-    NotificationType.LIKE,
-    NotificationType.COMMENT,
-    NotificationType.REPLY,
-    NotificationType.FOLLOW,
-    NotificationType.FOLLOW_REQUEST_ACCEPTED,
-    NotificationType.MENTION,
-    NotificationType.STORY_REPLY,
-    NotificationType.COMMUNITY,
-    NotificationType.SPACE
-)
 
 @Composable
 private fun notificationTypeLabel(type: NotificationType): String = when (type) {

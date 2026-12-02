@@ -48,28 +48,31 @@ class PrivacyRepositoryImpl(
             return@withContext Resource.Failure(http.failureReason(response))
         }
 
-        val remote = runCatching {
-            JsonParser.parseString(response.body).asJsonArray.firstOrNull()
-        }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
-            ?.let(PrivacyJson::read)
-            ?: PrivacySettings.safeDefaults()
+        val rows = runCatching { JsonParser.parseString(response.body).asJsonArray }.getOrNull()
+            ?: return@withContext Resource.Failure(FailureReason.GENERIC)
+        val remote = when (val row = rows.firstOrNull()) {
+            null -> PrivacySettings.safeDefaults()
+            else -> row.takeIf { it.isJsonObject }?.asJsonObject?.let(PrivacyJson::read)
+                ?: return@withContext Resource.Failure(FailureReason.GENERIC)
+        }
+        if (auth.currentUid() != uid) return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
 
         // Sync cache so guest/offline paths show the same values.
         prefs.setPrivacySettings(remote)
         Resource.Success(remote)
     }
 
-    override suspend fun save(settings: PrivacySettings): Resource<PrivacySettings> =
+    override suspend fun save(previous: PrivacySettings, settings: PrivacySettings): Resource<PrivacySettings> =
         withContext(Dispatchers.IO) {
             val token = auth.currentAccessToken()
                 ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
             val uid = auth.currentUid()
                 ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
 
-            val body = PrivacyJson.write(settings, uid)
+            val body = PrivacyJson.changes(previous, settings, uid)
             val request = http
                 .authenticatedRequest("$baseUrl?on_conflict=user_id", token)
-                .addHeader("Prefer", "resolution=merge-duplicates,return=representation")
+                .addHeader("Prefer", "resolution=merge-duplicates,missing=default,return=representation")
                 .post(http.jsonBody(body))
                 .build()
 
@@ -81,9 +84,12 @@ class PrivacyRepositoryImpl(
                 return@withContext Resource.Failure(http.failureReason(response))
             }
 
-            // Only cache after server confirms — never on the optimistic UI path.
-            prefs.setPrivacySettings(settings)
-            Resource.Success(settings)
+            val saved = runCatching { JsonParser.parseString(response.body).asJsonArray.single().asJsonObject }
+                .getOrNull()?.let(PrivacyJson::read)
+                ?: return@withContext Resource.Failure(FailureReason.GENERIC)
+            if (auth.currentUid() != uid) return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            prefs.setPrivacySettings(saved)
+            Resource.Success(saved)
         }
 }
 
@@ -109,7 +115,17 @@ internal object PrivacyJson {
         allowSuggestions = obj.boolean("allow_suggestions") ?: true,
     )
 
-    fun write(settings: PrivacySettings, userId: String): JsonObject = JsonObject().apply {
+    fun changes(previous: PrivacySettings, next: PrivacySettings, userId: String): JsonObject {
+        val before = write(previous, userId)
+        return JsonObject().apply {
+            addProperty("user_id", userId)
+            write(next, userId).entrySet().forEach { (column, value) ->
+                if (before.get(column) != value) add(column, value)
+            }
+        }
+    }
+
+    private fun write(settings: PrivacySettings, userId: String): JsonObject = JsonObject().apply {
         addProperty("user_id", userId)
         addProperty("is_private_account", settings.privateAccount)
         addProperty("default_post_audience", settings.defaultPostAudience.wire)

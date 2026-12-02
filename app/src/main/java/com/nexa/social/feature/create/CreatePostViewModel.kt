@@ -9,10 +9,12 @@ import com.nexa.social.core.common.FailureReason
 import com.nexa.social.core.common.Resource
 import com.nexa.social.core.ui.nexaApplication
 import com.nexa.social.domain.model.Audience
+import com.nexa.social.domain.model.toPostAudience
 import com.nexa.social.domain.model.PostDraft
 import com.nexa.social.domain.model.User
 import com.nexa.social.domain.repository.AuthRepository
 import com.nexa.social.domain.repository.PostRepository
+import com.nexa.social.domain.repository.PrivacyRepository
 import com.nexa.social.domain.repository.UserRepository
 import com.nexa.social.domain.usecase.CreatePostUseCase
 import kotlinx.coroutines.CancellationException
@@ -34,6 +36,7 @@ class CreatePostViewModel(
     private val createPost: CreatePostUseCase,
     private val postRepository: PostRepository,
     private val userRepository: UserRepository,
+    private val privacyRepository: PrivacyRepository,
     authRepository: AuthRepository
 ) : ViewModel() {
 
@@ -69,7 +72,7 @@ class CreatePostViewModel(
     val uploadProgress: StateFlow<Int> = postRepository.uploadProgress
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    private val _audience = MutableStateFlow(Audience.PUBLIC_LOCAL)
+    private val _audience = MutableStateFlow(Audience.ONLY_ME)
     val audience: StateFlow<Audience> = _audience.asStateFlow()
 
     private val _status = MutableStateFlow<CreatePostStatus>(CreatePostStatus.Idle)
@@ -78,7 +81,20 @@ class CreatePostViewModel(
     private val _publishing = MutableStateFlow(false)
     val publishing: StateFlow<Boolean> = _publishing.asStateFlow()
 
+    private var audienceChosen = false
+
+    fun loadDefaultAudience() {
+        if (audienceChosen) return
+        viewModelScope.launch {
+            val loaded = privacyRepository.load()
+            if (!audienceChosen && loaded is Resource.Success) {
+                _audience.value = loaded.data.defaultPostAudience.toPostAudience()
+            }
+        }
+    }
+
     fun setAudience(value: Audience) {
+        audienceChosen = true
         _audience.value = value
     }
 
@@ -138,6 +154,7 @@ class CreatePostViewModel(
                     container.createPost,
                     container.postRepository,
                     container.userRepository,
+                    container.privacyRepository,
                     container.authRepository
                 )
             }

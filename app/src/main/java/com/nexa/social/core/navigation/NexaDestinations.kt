@@ -63,6 +63,7 @@ object NexaDestinations {
 
     const val SAFETY = "safety"
     const val PRIVACY = "privacy"
+    const val NOTIFICATION_SETTINGS = "notification_settings"
     const val ACHIEVEMENTS = "achievements"
     const val AI = "ai_assistant"
 

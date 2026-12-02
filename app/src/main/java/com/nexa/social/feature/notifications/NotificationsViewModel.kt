@@ -7,7 +7,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nexa.social.core.ui.nexaApplication
 import com.nexa.social.domain.model.NexaNotification
-import com.nexa.social.domain.model.NotificationType
 import com.nexa.social.domain.repository.NotificationRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -20,9 +19,6 @@ class NotificationsViewModel(
 
     val notifications: StateFlow<List<NexaNotification>> = notificationRepository.observeNotifications()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    val typeEnabled: StateFlow<Map<NotificationType, Boolean>> = notificationRepository.observeTypeEnabled()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val isRemote: StateFlow<Boolean> = notificationRepository.observeIsRemote()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -41,10 +37,6 @@ class NotificationsViewModel(
 
     fun clearAll() {
         viewModelScope.launch { notificationRepository.clearAll() }
-    }
-
-    fun setTypeEnabled(type: NotificationType, enabled: Boolean) {
-        viewModelScope.launch { notificationRepository.setTypeEnabled(type, enabled) }
     }
 
     companion object {

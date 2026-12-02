@@ -70,3 +70,10 @@ data class PrivacySettings(
         fun safeDefaults(): PrivacySettings = PrivacySettings()
     }
 }
+
+/** Legacy mutuals-only defaults must not be broadened when a post cannot represent them. */
+fun AudienceType.toPostAudience(): Audience = when (this) {
+    AudienceType.EVERYONE -> Audience.PUBLIC_LOCAL
+    AudienceType.FOLLOWERS -> Audience.FOLLOWERS
+    AudienceType.MUTUALS, AudienceType.ONLY_ME -> Audience.ONLY_ME
+}

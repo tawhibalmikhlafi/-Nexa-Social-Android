@@ -17,9 +17,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nexa.social.R
 import com.nexa.social.core.ui.LocalSnackbarHostState
-import com.nexa.social.ui.components.AccountRequiredBanner
+import com.nexa.social.core.ui.failureMessageRes
 import com.nexa.social.ui.components.NexaTopBar
 import com.nexa.social.ui.theme.NexaSpacing
 
@@ -40,7 +40,16 @@ fun SafetyScreen(
     val blocked by viewModel.blocked.collectAsStateWithLifecycle()
     val muted by viewModel.muted.collectAsStateWithLifecycle()
     val hidden by viewModel.hidden.collectAsStateWithLifecycle()
-    val privacy by viewModel.privacy.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val failure by viewModel.failure.collectAsStateWithLifecycle()
+    val snackbar = LocalSnackbarHostState.current
+    val failureText = failure?.let { stringResource(failureMessageRes(it)) }
+    LaunchedEffect(failureText) {
+        if (failureText != null) {
+            snackbar?.showSnackbar(failureText)
+            viewModel.clearFailure()
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         NexaTopBar(title = stringResource(R.string.safety_title), onBack = onBack)
@@ -51,42 +60,6 @@ fun SafetyScreen(
                 .padding(horizontal = NexaSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
         ) {
-            AccountRequiredBanner(text = stringResource(R.string.safety_local_notice))
-
-            Text(text = stringResource(R.string.safety_privacy_title), style = MaterialTheme.typography.titleMedium)
-            PrivacySwitch(
-                label = stringResource(R.string.safety_private_account),
-                checked = privacy.privateAccount,
-                onChange = { value -> viewModel.updatePrivacy { it.copy(privateAccount = value) } }
-            )
-            PrivacySwitch(
-                label = stringResource(R.string.safety_show_activity),
-                checked = privacy.showActivityStatus,
-                onChange = { value -> viewModel.updatePrivacy { it.copy(showActivityStatus = value) } }
-            )
-            PrivacySwitch(
-                label = stringResource(R.string.safety_allow_messages),
-                checked = privacy.allowMessagesFromEveryone,
-                onChange = { value ->
-                    viewModel.updatePrivacy {
-                        it.copy(
-                            messagesFrom = if (value) {
-                                com.nexa.social.domain.model.MessagePolicy.EVERYONE
-                            } else {
-                                com.nexa.social.domain.model.MessagePolicy.NOBODY
-                            }
-                        )
-                    }
-                }
-            )
-            PrivacySwitch(
-                label = stringResource(R.string.safety_show_search),
-                checked = privacy.showInLocalSearch,
-                onChange = { value -> viewModel.updatePrivacy { it.copy(showInSearch = value) } }
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = NexaSpacing.sm))
-
             Text(text = stringResource(R.string.safety_blocked_title), style = MaterialTheme.typography.titleMedium)
             if (blocked.isEmpty()) {
                 EmptyLine(stringResource(R.string.safety_blocked_empty))
@@ -96,6 +69,7 @@ fun SafetyScreen(
                         icon = Icons.Filled.Block,
                         title = user.displayName,
                         subtitle = "@${user.username}",
+                        enabled = !busy,
                         onRemove = { viewModel.unblock(user.userId) }
                     )
                 }
@@ -110,6 +84,7 @@ fun SafetyScreen(
                         icon = Icons.Filled.NotificationsOff,
                         title = user.displayName,
                         subtitle = "@${user.username}",
+                        enabled = !busy,
                         onRemove = { viewModel.unmute(user.userId) }
                     )
                 }
@@ -124,6 +99,7 @@ fun SafetyScreen(
                         icon = Icons.Filled.VisibilityOff,
                         title = content.kind.name,
                         subtitle = content.contentId,
+                        enabled = !busy,
                         onRemove = { viewModel.unhide(content.contentId) }
                     )
                 }
@@ -134,23 +110,11 @@ fun SafetyScreen(
 }
 
 @Composable
-private fun PrivacySwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = NexaSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(text = label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
-
-@Composable
 private fun ListLine(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
+    enabled: Boolean,
     onRemove: () -> Unit
 ) {
     Row(
@@ -168,7 +132,7 @@ private fun ListLine(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        IconButton(onClick = onRemove) {
+        IconButton(onClick = onRemove, enabled = enabled) {
             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_remove))
         }
     }

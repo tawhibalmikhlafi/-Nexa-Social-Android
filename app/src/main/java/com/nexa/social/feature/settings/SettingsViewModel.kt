@@ -14,8 +14,13 @@ import com.nexa.social.domain.model.NotificationType
 import com.nexa.social.domain.model.FeedType
 import com.nexa.social.domain.repository.AuthRepository
 import com.nexa.social.domain.repository.NotificationRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -61,15 +66,48 @@ class SettingsViewModel(
     private val _cacheSizeBytes = MutableStateFlow(0L)
     val cacheSizeBytes: StateFlow<Long> = _cacheSizeBytes.asStateFlow()
 
-    init {
-        refreshCacheSize()
-        viewModelScope.launch {
-            authRepository.session.collect { session ->
-                if (session is SessionState.RemoteAccount) {
-                    notificationRepository.syncPreferences()
+    private val _notificationStatus = MutableStateFlow(NotificationPreferenceStatus.Loading)
+    val notificationStatus = _notificationStatus.asStateFlow()
+    private val _action = MutableStateFlow<SettingsAction?>(null)
+    val action = _action.asStateFlow()
+    private var accountId: String? = null
+    private var sessionKnown = false
+    private var notificationSessionJob: Job? = null
+    private var notificationMutation: Job? = null
+
+    fun activateNotificationSettings() {
+        if (notificationSessionJob != null) return
+        notificationSessionJob = viewModelScope.launch {
+            authRepository.session.map { (it as? SessionState.RemoteAccount)?.userId }.distinctUntilChanged()
+                .collectLatest { uid ->
+                    notificationMutation?.cancel()
+                    accountId = uid
+                    sessionKnown = true
+                    loadNotificationPreferences()
                 }
-            }
         }
+    }
+
+    private suspend fun loadNotificationPreferences() {
+        val uid = accountId
+        _notificationStatus.value = NotificationPreferenceStatus.Loading
+        val success = uid == null || try {
+            notificationRepository.syncPreferences()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            false
+        }
+        if (accountId == uid) {
+            _notificationStatus.value = if (success) NotificationPreferenceStatus.Ready
+                else NotificationPreferenceStatus.LoadFailed
+        }
+    }
+
+    fun retryNotificationSettings() {
+        if (!sessionKnown || _notificationStatus.value != NotificationPreferenceStatus.LoadFailed) return
+        _notificationStatus.value = NotificationPreferenceStatus.Loading
+        notificationMutation = viewModelScope.launch { loadNotificationPreferences() }
     }
 
     fun refreshCacheSize() {
@@ -80,16 +118,16 @@ class SettingsViewModel(
         }
     }
 
-    fun clearCache(onComplete: () -> Unit) {
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                cacheDirectories().forEach { directory ->
-                    directory.listFiles()?.forEach { file -> file.deleteRecursively() }
-                }
+    fun clearCache() = perform(SettingsAction.ClearingCache, SettingsAction.CacheFailed) {
+        val cleared = withContext(Dispatchers.IO) {
+            cacheDirectories().fold(true) { cleared, directory ->
+                val children = directory.listFiles()
+                if (children == null) return@fold !directory.exists() && cleared
+                children.fold(cleared) { result, file -> file.deleteRecursively() && result }
             }
-            refreshCacheSize()
-            onComplete()
         }
+        refreshCacheSize()
+        _action.value = if (cleared) SettingsAction.CacheCleared else SettingsAction.CacheFailed
     }
 
     private fun cacheDirectories(): List<File> = listOfNotNull(
@@ -100,26 +138,40 @@ class SettingsViewModel(
     private fun File.recursiveSize(): Long =
         if (isFile) length() else listFiles()?.sumOf { it.recursiveSize() } ?: 0L
 
-    fun setLanguage(tag: String) {
-        viewModelScope.launch {
-            preferenceStorage.setLanguage(tag)
-            LocaleManager.persist(appContext, tag)
+    fun setLanguage(tag: String) = perform(SettingsAction.ChangingLanguage, SettingsAction.LanguageFailed) {
+        preferenceStorage.setLanguage(tag)
+        LocaleManager.persist(appContext, tag)
+        _action.value = SettingsAction.RecreateForLanguage
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) = updateNotificationPreferences {
+        preferenceStorage.setNotificationsEnabled(enabled)
+    }
+
+    fun setNotificationCategory(type: NotificationType, enabled: Boolean) = updateNotificationPreferences {
+        preferenceStorage.setNotificationTypeEnabled(type, enabled)
+    }
+
+    private fun updateNotificationPreferences(change: suspend () -> Unit) {
+        val status = _notificationStatus.value
+        if (status != NotificationPreferenceStatus.Ready && status != NotificationPreferenceStatus.SaveFailed) return
+        val uid = accountId
+        _notificationStatus.value = NotificationPreferenceStatus.Saving
+        notificationMutation = viewModelScope.launch {
+            val success = try {
+                change()
+                uid == null || (accountId == uid && notificationRepository.persistPreferences())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                false
+            }
+            if (accountId == uid) _notificationStatus.value = if (success) NotificationPreferenceStatus.Ready
+                else NotificationPreferenceStatus.SaveFailed
         }
     }
 
-    fun setNotificationsEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            preferenceStorage.setNotificationsEnabled(enabled)
-            notificationRepository.persistPreferences()
-        }
-    }
-
-    fun setNotificationCategory(type: NotificationType, enabled: Boolean) {
-        viewModelScope.launch {
-            preferenceStorage.setNotificationTypeEnabled(type, enabled)
-            notificationRepository.persistPreferences()
-        }
-    }
+    fun retryNotificationSave() = updateNotificationPreferences { }
 
     fun setFeedType(type: FeedType) {
         viewModelScope.launch { preferenceStorage.setFeedType(type) }
@@ -141,8 +193,25 @@ class SettingsViewModel(
         viewModelScope.launch { preferenceStorage.setFontScale(scale) }
     }
 
-    fun signOut() {
-        viewModelScope.launch { authRepository.signOut() }
+    fun signOut() = perform(SettingsAction.SigningOut, SettingsAction.SignOutFailed) {
+        authRepository.signOut()
+        _action.value = SettingsAction.SignedOut
+    }
+
+    fun consumeAction() { _action.value = null }
+
+    private fun perform(busy: SettingsAction, error: SettingsAction, work: suspend () -> Unit) {
+        if (_action.value != null) return
+        _action.value = busy
+        viewModelScope.launch {
+            try {
+                work()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _action.value = error
+            }
+        }
     }
 
     companion object {
@@ -158,4 +227,12 @@ class SettingsViewModel(
             }
         }
     }
+}
+
+enum class NotificationPreferenceStatus { Loading, LoadFailed, Ready, Saving, SaveFailed }
+
+enum class SettingsAction {
+    ChangingLanguage, RecreateForLanguage, LanguageFailed,
+    SigningOut, SignedOut, SignOutFailed,
+    ClearingCache, CacheCleared, CacheFailed,
 }

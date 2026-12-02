@@ -316,7 +316,7 @@
     <string name="settings_section_connections">الرسائل والتواصل</string>
     <string name="settings_section_activity">نشاطك ومحتواك</string>
     <string name="settings_section_privacy">الجمهور والسلامة</string>
-    <string name="settings_notifications_device_summary">إظهار إشعارات نيكسا أو إخفاؤها على هذا الجهاز</string>
+    <string name="settings_notifications_device_summary">التحكم في ظهور الإشعارات داخل نيكسا. يتزامن هذا الخيار مع حسابك.</string>
     <string name="settings_feed_preference">تفضيلات الخلاصة</string>
     <string name="settings_feed_latest">أحدث المنشورات</string>
     <string name="settings_feed_engaging">الأكثر تفاعلًا</string>
@@ -581,7 +581,7 @@
     <string name="notif_type_system">النظام</string>
 
     <!-- Safety -->
-    <string name="safety_title">السلامة</string>
+    <string name="safety_title">الحظر والكتم والإخفاء</string>
     <string name="safety_local_notice">تُحفظ إعدادات السلامة على هذا الجهاز فقط.</string>
     <string name="safety_privacy_title">الخصوصية</string>
     <string name="safety_private_account">حساب خاص</string>
@@ -1041,7 +1041,7 @@
     <string name="privacy_who_can_react_desc">تحكم في من يمكنه التفاعل مع منشوراتك</string>
     <string name="privacy_who_can_mention">من يمكنه الإشارة إليك</string>
     <string name="privacy_who_can_mention_desc">تحكم في من يمكنه الإشارة إليك</string>
-    <string name="privacy_blocked_accounts">الحسابات المحظورة</string>
+    <string name="privacy_blocked_accounts">الحظر والكتم والإخفاء</string>
     <string name="privacy_blocked_accounts_desc">عرض وإدارة المستخدمين المحظورين</string>
     <string name="privacy_show_in_search">الظهور في البحث</string>
     <string name="privacy_show_in_search_desc">السماح بظهور ملفك الشخصي في نتائج البحث</string>
@@ -1197,4 +1197,17 @@
     <string name="worlds_new_badge">جديد</string>
     <string name="world_post_save_failed">تعذر نشر المنشور. تحقق من الاتصال وحاول مرة أخرى.</string>
     <string name="world_owner">مالك العالم</string>
+    <string name="settings_cache_cleared">تم مسح الملفات المؤقتة.</string>
+    <string name="settings_cache_failed">تعذّر حذف بعض الملفات المؤقتة.</string>
+    <string name="settings_language_failed">تعذّر تغيير اللغة. حاول مرة أخرى.</string>
+    <string name="settings_signout_failed">تعذّر تسجيل الخروج. حاول مرة أخرى.</string>
+    <string name="settings_notification_summary">اختيار أنواع التنبيهات داخل نيكسا وفتح إعدادات أندرويد</string>
+    <string name="settings_notif_load_failed">تعذّر تحميل إعدادات إشعارات حسابك.</string>
+    <string name="settings_notif_save_failed">طُبّقت على هذا الجهاز، لكن تعذّرت مزامنتها مع الحساب.</string>
+    <string name="settings_notif_syncing">جارٍ مزامنة إعدادات الإشعارات…</string>
+    <string name="settings_notif_os_failed">تعذّر فتح إعدادات إشعارات أندرويد.</string>
+    <string name="privacy_group_invites_from">من يمكنه دعوتك إلى المجموعات</string>
+    <string name="privacy_group_invites_summary">اختر ممن تقبل دعوات الانضمام إلى المجموعات.</string>
+    <string name="privacy_export_write_failed">تعذّر حفظ ملف البيانات. اختر مكانًا يسمح بالحفظ وحاول مرة أخرى.</string>
+    <string name="settings_notification_title">إعدادات الإشعارات</string>
 </resources>

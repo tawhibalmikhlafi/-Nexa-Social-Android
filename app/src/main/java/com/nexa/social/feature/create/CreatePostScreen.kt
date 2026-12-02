@@ -88,11 +88,14 @@ fun CreatePostScreen(
         }
     }
 
+    LaunchedEffect(viewModel) { viewModel.loadDefaultAudience() }
+
     LaunchedEffect(draft) {
         val current = draft
         if (!prefilled && current != null) {
             text = current.text
             imageUris = current.allImages()
+            viewModel.setAudience(current.audience)
             prefilled = true
         }
     }

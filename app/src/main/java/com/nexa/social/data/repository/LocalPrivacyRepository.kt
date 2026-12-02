@@ -20,7 +20,7 @@ class LocalPrivacyRepository(
     override suspend fun load(): Resource<PrivacySettings> =
         Resource.Success(prefs.privacySettings.first())
 
-    override suspend fun save(settings: PrivacySettings): Resource<PrivacySettings> {
+    override suspend fun save(previous: PrivacySettings, settings: PrivacySettings): Resource<PrivacySettings> {
         prefs.setPrivacySettings(settings)
         return Resource.Success(settings)
     }

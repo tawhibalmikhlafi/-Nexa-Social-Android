@@ -338,7 +338,7 @@ class SupabaseAuthDataSource(
     suspend fun signOut() {
         val session = tokens.currentSession()
         if (session != null) {
-            val request = http.authenticatedRequest("${config.authUrl}/logout", session.accessToken)
+            val request = http.authenticatedRequest("${config.authUrl}/logout?scope=local", session.accessToken)
                 .post(http.emptyJsonBody)
                 .build()
             http.execute(request)
