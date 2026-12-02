@@ -1,6 +1,10 @@
 package com.nexa.social.feature.pulse
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import coil.compose.AsyncImage
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -70,7 +74,7 @@ internal fun PulseLeagueScreen(
     onFriendChallenges: () -> Unit,
     onAI: () -> Unit
 ) {
-    if (section in setOf("radar","identity","shop","wallet","gifts","map")) {
+    if (section in setOf("radar","identity","shop","wallet","gifts","map","quiz")) {
         PulseCityExtras(section, repository, onBack, onSection)
         return
     }
@@ -101,6 +105,11 @@ internal fun PulseLeagueScreen(
     var kind by rememberSaveable { mutableStateOf("custom") }
     var hours by rememberSaveable { mutableStateOf(24L) }
     var body by rememberSaveable(selectedId) { mutableStateOf("") }
+    var entryImage by rememberSaveable(selectedId) { mutableStateOf<String?>(null) }
+    var entryVideo by rememberSaveable(selectedId) { mutableStateOf<String?>(null) }
+    var uploadProgress by remember { mutableFloatStateOf(0f) }
+    val imagePicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){entryImage=uri.toString();entryVideo=null}}
+    val videoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){entryVideo=uri.toString();entryImage=null}}
     var minutes by rememberSaveable { mutableStateOf(15L) }
     var invitePicker by rememberSaveable { mutableStateOf(false) }
     var inviteFriends by remember { mutableStateOf<List<PulseFriend>>(emptyList()) }
@@ -283,7 +292,31 @@ internal fun PulseLeagueScreen(
                             Text("✓ أنت مشارك", color = cyan)
                             if (ownEntry == null && open) {
                                 OutlinedTextField(value = body, onValueChange = { body = it.take(1000) }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("مشاركتك في المنافسة") })
-                                PulseActionButton(onClick = { action("entry",body) { body = "" } }, enabled = !busy && body.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("إرسال المشاركة") }
+                                if(event.str("kind")!="private"){
+                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                        TextButton(onClick={imagePicker.launch("image/*")},enabled=!busy){Text("📷 صورة")}
+                                        TextButton(onClick={videoPicker.launch("video/*")},enabled=!busy){Text("🎬 فيديو")}
+                                    }
+                                    entryImage?.let{AsyncImage(model=it,contentDescription="الصورة المختارة",modifier=Modifier.fillMaxWidth().heightIn(max=250.dp).clip(RoundedCornerShape(16.dp)))}
+                                    entryVideo?.let{PulseVideoPreview(it)}
+                                    if(entryImage!=null||entryVideo!=null)TextButton(onClick={entryImage=null;entryVideo=null},enabled=!busy){Text("إزالة الوسائط")}
+                                }
+                                PulseActionButton(onClick={
+                                    val repo=repository
+                                    if(repo!=null&&!busy){
+                                        busy=true;uploadProgress=0f;notice=""
+                                        scope.launch{
+                                            val ok=repo.leaguePublishMedia(selectedId,body,entryImage,entryVideo){p->uploadProgress=p}
+                                            busy=false
+                                            notice=if(ok)"تم نشر المشاركة" else "تعذر نشر المشاركة؛ تحقق من الاتصال وحجم الملف."
+                                            if(ok){body="";entryImage=null;entryVideo=null;revision++}
+                                        }
+                                    }
+                                }, enabled = !busy && !error && PulseInputRules.validEntry(body,entryImage,entryVideo), modifier = Modifier.fillMaxWidth()) { Text("إرسال المشاركة") }
+                                if(busy&&(entryImage!=null||entryVideo!=null)){
+                                    LinearProgressIndicator(progress={uploadProgress.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())
+                                    Text("الرفع: ${(uploadProgress*100).toInt()}%")
+                                }
                             } else if (ownEntry != null) Text("تم نشر مشاركتك", color = cyan)
                         }
                     }
@@ -320,6 +353,10 @@ internal fun PulseLeagueScreen(
                     PulseGlassCard(accent = if (vote == e.str("id")) gold else cyan) {
                         TextButton(onClick = { onProfile(e.str("user_id")) }) { Text(e.str("display_name")) }
                         Text(e.str("body"))
+                        if(repository!=null){
+                            e.str("image_path").takeIf{it.isNotBlank()}?.let{AsyncImage(model=repository.leagueMediaUrl(it,false),contentDescription="صورة المنافسة",modifier=Modifier.fillMaxWidth().heightIn(max=300.dp).clip(RoundedCornerShape(16.dp)))}
+                            e.str("video_path").takeIf{it.isNotBlank()}?.let{PulseVideoPreview(repository.leagueMediaUrl(it,true))}
+                        }
                         Text("${e.num("votes")} صوت", color = gold)
                         if (open && e.str("user_id") != uid) {
                             if (vote == e.str("id")) TextButton(onClick = { action("unvote") }, enabled = !busy) { Text("إلغاء تصويتي") }
