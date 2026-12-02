@@ -312,12 +312,14 @@ class PulseViewModel(
     fun reactToComment(commentId: String, emoji: String) {
         val state = _commentsState.value
         val comment = state.comments.firstOrNull { it.id == commentId } ?: return
+        val activeEntryId = state.entryId
         if (commentId in state.reactingIds || emoji.isBlank()) return
         viewModelScope.launch {
             _commentsState.update { it.copy(reactingIds = it.reactingIds + commentId) }
             val ok = dailyRepository?.toggleCommentReaction(commentId, emoji, comment.myReaction) == true
             _commentsState.update { current ->
-                if (!ok) current.copy(reactingIds = current.reactingIds - commentId,
+                if (current.entryId != activeEntryId) current
+                else if (!ok) current.copy(reactingIds = current.reactingIds - commentId,
                     message = "تعذر حفظ التفاعل. أعد المحاولة.")
                 else current.copy(reactingIds = current.reactingIds - commentId,
                     comments = current.comments.map { existing ->
@@ -339,13 +341,15 @@ class PulseViewModel(
 
     fun deleteComment(commentId: String) {
         val state = _commentsState.value
+        val activeEntryId = state.entryId
         if (state.comments.none { it.id == commentId && it.isMine }
             || commentId in state.deletingIds) return
         viewModelScope.launch {
             _commentsState.update { it.copy(deletingIds = it.deletingIds + commentId) }
             val ok = dailyRepository?.deleteComment(commentId) == true
             _commentsState.update { current ->
-                if (ok) current.copy(
+                if (current.entryId != activeEntryId) current
+                else if (ok) current.copy(
                     deletingIds = current.deletingIds - commentId,
                     comments = current.comments.filterNot { it.id == commentId }, message = null
                 ) else current.copy(
