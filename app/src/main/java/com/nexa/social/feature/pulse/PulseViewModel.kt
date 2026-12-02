@@ -108,6 +108,52 @@ class PulseViewModel(
         .map { worlds -> worlds.filter { it.privacy == WorldPrivacy.PUBLIC_LISTED } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    data class ArchiveState(
+        val prompts: List<DailyPulsePrompt> = emptyList(),
+        val selected: DailyPulsePrompt? = null,
+        val entries: List<DailyPulseEntry> = emptyList(),
+        val loading: Boolean = false,
+        val failed: Boolean = false,
+        val hasMore: Boolean = false
+    )
+
+    private val _archiveState = MutableStateFlow(ArchiveState())
+    val archiveState = _archiveState.asStateFlow()
+    private var archiveGeneration = 0
+
+    fun loadArchive(more: Boolean = false) {
+        val previous = _archiveState.value
+        if (more && (previous.loading || !previous.hasMore || previous.selected != null)) return
+        val generation = ++archiveGeneration
+        val existing = if (more) previous.prompts else emptyList()
+        _archiveState.value = ArchiveState(prompts = existing, loading = true)
+        viewModelScope.launch {
+            val page = dailyRepository?.loadArchive(pageOffset = existing.size)
+            if (generation != archiveGeneration) return@launch
+            _archiveState.value = ArchiveState(
+                prompts = (existing + page.orEmpty()).distinctBy { it.id },
+                failed = page == null,
+                hasMore = page?.size == 40
+            )
+        }
+    }
+
+    fun openArchivedPrompt(prompt: DailyPulsePrompt, more: Boolean = false) {
+        val previous = _archiveState.value
+        if (more && (previous.loading || !previous.hasMore || previous.selected?.id != prompt.id)) return
+        val generation = ++archiveGeneration
+        val existing = if (more) previous.entries else emptyList()
+        _archiveState.update { it.copy(selected = prompt, entries = existing, loading = true, failed = false, hasMore = false) }
+        viewModelScope.launch {
+            val page = dailyRepository?.load(pageOffset = existing.size, archivedPromptId = prompt.id)
+            if (generation != archiveGeneration) return@launch
+            _archiveState.update { it.copy(
+                entries = (existing + page?.entries.orEmpty()).distinctBy { entry -> entry.id },
+                loading = false, failed = page?.prompt == null, hasMore = page?.hasMoreEntries == true
+            ) }
+        }
+    }
+
     private var dailyGeneration = 0
     private var commentsGeneration = 0
     init { refreshDaily() }
