@@ -291,7 +291,7 @@ fun PulseScreen(
                             Text("🏅 إنجازاتك في نبض", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                             Text("${daily.badges.count { it.isEarned }} / ${daily.badges.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         }
-                        Text("أنجز المهام التالية لفتح الشارات والحصول على التقدير داخل المجتمع.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("إنجازات حقيقية تُفتح مع نشاطك في المجتمع.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         daily.badges.forEach { badge ->
                             Column(modifier = Modifier.fillMaxWidth().padding(top = NexaSpacing.md)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -315,7 +315,7 @@ fun PulseScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("🤝 تحديات الأصدقاء", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                            Text("تحدَّ صديقاً بينكما متابعة متبادلة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("تحدَّ أصدقاء المتابعة المتبادلة وتابع الدعوات والنتائج.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         }
                         TextButton(onClick = { showFriendChallengeDialog = true }) { Text("تحدَّ صديقاً") }
                     }
@@ -334,43 +334,71 @@ fun PulseScreen(
                             Text("الحالة: ${when (challenge.status) { "pending" -> "بانتظار الرد"; "accepted" -> "مقبول"; "declined" -> "مرفوض"; else -> challenge.status }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (challenge.isIncoming && challenge.status == "pending") {
                                 Row(horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
-                                    TextButton(onClick = { viewModel.respondToFriendChallenge(challenge.id, true) }) { Text("قبول") }
-                                    TextButton(onClick = { viewModel.respondToFriendChallenge(challenge.id, false) }) { Text("رفض") }
+                                    TextButton(
+                                        enabled = challenge.id !in friendsState.respondingIds,
+                                        onClick = { viewModel.respondToFriendChallenge(challenge.id, true) }
+                                    ) { Text("✓ قبول") }
+                                    TextButton(
+                                        enabled = challenge.id !in friendsState.respondingIds,
+                                        onClick = { viewModel.respondToFriendChallenge(challenge.id, false) }
+                                    ) { Text("رفض") }
                                 }
                             }
                         }
                     }
-                    friendsState.message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                }
-            }
-            item {
-                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.lg), verticalAlignment = Alignment.CenterVertically) {
-                    Text("مشاركات المجتمع", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { popularFirst = !popularFirst }) {
-                        Text(if (popularFirst) "الأحدث أولًا" else "الأكثر تفاعلًا")
+                    friendsState.message?.let {
+                        Text(
+                            it,
+                            color = if (friendsState.successMessage) NexaEngagementColors.Aurora
+                                else MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
                     }
                 }
             }
+            item {
+                Column(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
+                    Text(
+                        "مشاركات المجتمع",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    NexaEngagementSortChips(
+                        labels = listOf("الأحدث أولاً", "الأكثر تفاعلاً"),
+                        selectedIndex = if (popularFirst) 1 else 0,
+                        onSelect = { popularFirst = it == 1 }
+                    )
+                }
+            }
             items(if (popularFirst) daily.entries.sortedWith(compareByDescending<DailyPulseEntry> { it.reactions }.thenByDescending { it.createdAt }) else daily.entries, key = { it.id }) { entry ->
-                NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg).clickable { selectedEntryId = entry.id }) {
+                NexaCard(
+                    modifier = Modifier.padding(horizontal = NexaSpacing.lg),
+                    onClick = { selectedEntryId = entry.id },
+                    emphasized = true
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(entry.displayName, style = MaterialTheme.typography.titleSmall)
+                            Text(entry.displayName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                             Text("@${entry.username}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { viewModel.toggleReaction(entry) }) {
+                        IconButton(
+                            onClick = { viewModel.toggleReaction(entry) },
+                            enabled = entry.id !in daily.pendingEntryReactions
+                        ) {
                             Icon(
                                 if (entry.likedByMe) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = "إعجاب"
+                                contentDescription = "إعجاب",
+                                tint = if (entry.likedByMe) NexaEngagementColors.Aurora
+                                    else MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        Text(entry.reactions.toString(), style = MaterialTheme.typography.labelMedium)
+                        Text(entry.reactions.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                     }
                     if (entry.body.isNotBlank()) Text(entry.body, style = MaterialTheme.typography.bodyMedium)
                     entry.worldName?.let {
                         Text("في عالم $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
-                    Text("عرض التفاصيل", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text("💬 افتح التعليقات والردود", style = MaterialTheme.typography.labelLarge, color = NexaEngagementColors.Aurora)
                     entry.imageUrl?.let { image ->
                         AsyncImage(
                             model = image,
@@ -381,11 +409,31 @@ fun PulseScreen(
                     entry.videoUrl?.let { video -> PulseVideoPreview(video) }
                 }
             }
+            if (daily.hasMoreEntries || daily.loadingMore) {
+                item {
+                    Button(
+                        enabled = !daily.loadingMore && !daily.loading,
+                        onClick = { viewModel.loadMoreEntries() },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.lg)
+                    ) {
+                        Text(if (daily.loadingMore) "جارٍ تحميل المشاركات..." else "تحميل المزيد من المشاركات")
+                    }
+                }
+            }
+            if (!daily.loading && daily.prompt != null && daily.entries.isEmpty()) {
+                item {
+                    NexaEmptyState(
+                        icon = Icons.Filled.Bolt,
+                        title = "ابدأ نبض المجتمع",
+                        body = "كن أول من يشارك في تحدي اليوم."
+                    )
+                }
+            }
             item {
                 Column(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
                     SectionHeader(title = "نبض المجتمع")
                     Text(
-                        "أرقام ونشاط مستمدّان من مشاركات تحدي نبض الحالي، لمساعدتك على اكتشاف المواضيع والمبدعين والعوالم النشطة.",
+                        "الإحصاءات أدناه لمشاركات نبض المحمّلة حالياً، وتزداد عند عرض المزيد. اكتشف أفضل الوسوم والمبدعين والعوالم.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -552,9 +600,12 @@ fun PulseScreen(
                         else -> friendsState.friends.forEach { friend ->
                             TextButton(
                                 onClick = {
-                                    viewModel.sendFriendChallenge(friend.id, friendChallengeMessage)
-                                    showFriendChallengeDialog = false
-                                    friendChallengeMessage = ""
+                                    viewModel.sendFriendChallenge(friend.id, friendChallengeMessage) { ok ->
+                                        if (ok) {
+                                            showFriendChallengeDialog = false
+                                            friendChallengeMessage = ""
+                                        }
+                                    }
                                 },
                                 enabled = !friendsState.submitting,
                                 modifier = Modifier.fillMaxWidth()
