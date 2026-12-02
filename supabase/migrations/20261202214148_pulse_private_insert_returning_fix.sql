@@ -1,0 +1,1 @@
+alter policy league_events_read on public.pulse_league_events using(auth.uid() is not null and (kind<>'private' or creator_id=auth.uid() or pulse_internal.can_read_event(id)));
