@@ -115,12 +115,13 @@ class SupabaseStorageDataSource(
         localUri: String,
         bucket: MediaBucket,
         path: String,
-        maxBytes: Long
+        maxBytes: Long,
+        onProgress: (Float) -> Unit
     ): Resource<String> {
         val info = readFileInfo(localUri) ?: return Resource.Failure(FailureReason.UNSUPPORTED_FILE)
         if (!info.mimeType.startsWith("video/")) return Resource.Failure(FailureReason.UNSUPPORTED_FILE)
         if (info.size <= 0L || info.size > maxBytes) return Resource.Failure(FailureReason.FILE_TOO_LARGE)
-        return when (val result = upload(localUri, bucket, path, info, {}, upsert = false)) {
+        return when (val result = upload(localUri, bucket, path, info, onProgress, upsert = false)) {
             is Resource.Success -> uploadedUrl(bucket, path, config.normalizedUrl + "/storage/v1/object/public/${bucket.id}/${encodePath(path)}")
             is Resource.Failure -> result
             Resource.Loading -> Resource.Loading

@@ -1,5 +1,6 @@
 package com.nexa.social.feature.pulse
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.nexa.social.core.supabase.SupabaseConfig
@@ -38,12 +39,13 @@ data class DailyPulseEntry(
     val createdAt: String,
     val reactions: Int,
     val likedByMe: Boolean
-)
+) : java.io.Serializable
 
 data class DailyPulseFeed(
     val prompt: DailyPulsePrompt?,
     val entries: List<DailyPulseEntry>,
-    val myEntryId: String?
+    val myEntryId: String?,
+    val hasMoreEntries: Boolean = false
 )
 
 data class PulseFriend(
@@ -73,8 +75,14 @@ data class PulseComment(
     val body: String,
     val imageUrl: String?,
     val videoUrl: String?,
-    val createdAt: String
+    val createdAt: String,
+    val parentId: String? = null,
+    val reactionCount: Int = 0,
+    val myReaction: String? = null,
+    val isMine: Boolean = false
 )
+
+data class PulseCommentsPage(val comments: List<PulseComment>, val hasMore: Boolean)
 
 data class PulseBadge(
     val id: String,
@@ -119,7 +127,9 @@ class SupabaseDailyPulseRepository(
 ) {
     private val rest get() = config.restUrl
 
-    suspend fun load(): DailyPulseFeed? = withContext(Dispatchers.IO) {
+    suspend fun load(pageOffset: Int = 0, pageSize: Int = 40): DailyPulseFeed? = withContext(Dispatchers.IO) {
+        val size = pageSize.coerceIn(1, 100)
+        val offset = pageOffset.coerceAtLeast(0)
         val token = accessToken() ?: return@withContext null
         val uid = currentUid() ?: return@withContext null
         val now = URLEncoder.encode(Instant.now().toString(), StandardCharsets.UTF_8.name())
@@ -135,11 +145,14 @@ class SupabaseDailyPulseRepository(
             startsAt = promptRow.string("starts_at").orEmpty(),
             endsAt = promptRow.string("ends_at").orEmpty()
         )
+        val ownEntryId = getRows(
+            "pulse_entries?select=id&prompt_id=eq.${enc(prompt.id)}&user_id=eq.${enc(uid)}&limit=1", token
+        )?.firstOrNull()?.string("id")
         val entries = getRows(
-            "pulse_entries?select=id,user_id,body,image_path,video_path,world_id,world_name,created_at&prompt_id=eq.${enc(prompt.id)}&order=created_at.desc&limit=100",
+            "pulse_entries?select=id,user_id,body,image_path,video_path,world_id,world_name,created_at&prompt_id=eq.${enc(prompt.id)}&order=created_at.desc,id.desc&limit=$size&offset=$offset",
             token
         ) ?: return@withContext null
-        if (entries.isEmpty()) return@withContext DailyPulseFeed(prompt, emptyList(), null)
+        if (entries.isEmpty()) return@withContext DailyPulseFeed(prompt, emptyList(), ownEntryId)
 
         val userIds = entries.mapNotNull { it.string("user_id") }.distinct()
         val entryIds = entries.mapNotNull { it.string("id") }
@@ -175,7 +188,8 @@ class SupabaseDailyPulseRepository(
                 likedByMe = rowReactions.any { it.string("user_id") == uid }
             )
         }
-        DailyPulseFeed(prompt, mapped, mapped.firstOrNull { it.userId == uid }?.id)
+        DailyPulseFeed(prompt, mapped, ownEntryId ?: mapped.firstOrNull { it.userId == uid }?.id,
+            hasMoreEntries = entries.size >= size)
     }
 
     suspend fun publish(
@@ -184,7 +198,8 @@ class SupabaseDailyPulseRepository(
         imageUri: String? = null,
         videoUri: String? = null,
         worldId: String? = null,
-        worldName: String? = null
+        worldName: String? = null,
+        onUploadProgress: (Float) -> Unit = {}
     ): Boolean {
         val uid = currentUid() ?: return false
         val token = accessToken() ?: return false
@@ -200,7 +215,7 @@ class SupabaseDailyPulseRepository(
                 else -> "jpg"
             }
             val path = "$uid/${UUID.randomUUID()}.$extension"
-            when (storage?.uploadImage(imageUri, MediaBucket.PULSE, path)) {
+            when (storage?.uploadImage(imageUri, MediaBucket.PULSE, path, onUploadProgress)) {
                 is Resource.Success -> imagePath = path
                 else -> return false
             }
@@ -209,7 +224,7 @@ class SupabaseDailyPulseRepository(
             val mime = runCatching { Uri.parse(videoUri).lastPathSegment?.substringAfterLast('.', "")?.lowercase() }.getOrNull()
             val extension = when (mime) { "mov" -> "mov"; "webm" -> "webm"; "3gp" -> "3gp"; else -> "mp4" }
             val path = "$uid/${UUID.randomUUID()}.$extension"
-            when (storage?.uploadVideoToBucket(videoUri, MediaBucket.PULSE_VIDEO, path, 50L * 1024L * 1024L)) {
+            when (storage?.uploadVideoToBucket(videoUri, MediaBucket.PULSE_VIDEO, path, 50L * 1024L * 1024L, onUploadProgress)) {
                 is Resource.Success -> videoPath = path
                 else -> return false
             }
@@ -244,24 +259,33 @@ class SupabaseDailyPulseRepository(
         config.normalizedUrl + "/storage/v1/object/public/nexa-pulse-video/" +
             path.split('/').joinToString("/") { Uri.encode(it) }
 
-    suspend fun loadComments(entryId: String): List<PulseComment>? = withContext(Dispatchers.IO) {
+    suspend fun loadComments(
+        entryId: String, pageOffset: Int = 0, pageSize: Int = 40
+    ): PulseCommentsPage? = withContext(Dispatchers.IO) {
         val token = accessToken() ?: return@withContext null
+        val uid = currentUid()
+        val size = pageSize.coerceIn(1, 100)
+        val offset = pageOffset.coerceAtLeast(0)
         val rows = getRows(
-            "pulse_comments?select=id,user_id,body,image_path,video_path,created_at&entry_id=eq.${enc(entryId)}&order=created_at.asc&limit=100",
+            "pulse_comments?select=id,user_id,body,image_path,video_path,created_at,parent_id&entry_id=eq.${enc(entryId)}&order=created_at.desc,id.desc&limit=$size&offset=$offset",
             token
         ) ?: return@withContext null
-        if (rows.isEmpty()) return@withContext emptyList()
+        if (rows.isEmpty()) return@withContext PulseCommentsPage(emptyList(), false)
         val ids = rows.mapNotNull { it.string("user_id") }.distinct()
         val profiles = getRows(
             "profiles?select=id,username,display_name&id=in.(${ids.joinToString(",") { enc(it) }})",
             token
-        ) ?: return@withContext null
+        ).orEmpty()
         val byId = profiles.associateBy { it.string("id").orEmpty() }
-        rows.mapNotNull { row ->
+        val reactionById = getCommentReactionSummaries(
+            rows.mapNotNull { it.string("id") }, token
+        )
+        PulseCommentsPage(rows.mapNotNull { row ->
             val id = row.string("id") ?: return@mapNotNull null
             val userId = row.string("user_id") ?: return@mapNotNull null
             val profile = byId[userId]
             val username = profile?.string("username") ?: "user"
+            val summary = reactionById[id]
             PulseComment(
                 id = id,
                 userId = userId,
@@ -270,16 +294,92 @@ class SupabaseDailyPulseRepository(
                 body = row.string("body").orEmpty(),
                 imageUrl = row.string("image_path")?.let { publicImageUrl(it) },
                 videoUrl = row.string("video_path")?.let { publicVideoUrl(it) },
-                createdAt = row.string("created_at").orEmpty()
+                createdAt = row.string("created_at").orEmpty(),
+                parentId = row.string("parent_id"),
+                reactionCount = summary?.first ?: 0,
+                myReaction = summary?.second,
+                isMine = uid == userId
             )
+        }, hasMore = rows.size >= size)
+    }
+
+    private suspend fun getCommentReactionSummaries(
+        commentIds: List<String>, token: String
+    ): Map<String, Pair<Int, String?>> {
+        if (commentIds.isEmpty()) return emptyMap()
+        val payload = JsonObject().apply {
+            add("p_comment_ids", JsonArray().apply { commentIds.forEach { add(it) } })
         }
+        val response = http.execute(
+            http.authenticatedRequest("$rest/rpc/pulse_comment_reaction_summaries", token)
+                .post(http.jsonBody(payload)).build()
+        ).getOrNull() ?: return emptyMap()
+        if (!response.successful) return emptyMap()
+        val rows = runCatching {
+            JsonParser.parseString(response.body).asJsonArray
+        }.getOrNull() ?: return emptyMap()
+        return rows.mapNotNull { item ->
+            val row = item.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val id = row.string("comment_id") ?: return@mapNotNull null
+            id to (runCatching {
+                row.get("reaction_count")?.asInt ?: 0
+            }.getOrDefault(0) to row.string("my_reaction"))
+        }.toMap()
+    }
+
+    suspend fun toggleCommentReaction(
+        commentId: String, emoji: String, currentEmoji: String?
+    ): Boolean = withContext(Dispatchers.IO) {
+        val uid = currentUid() ?: return@withContext false
+        val token = accessToken() ?: return@withContext false
+        if (emoji.isBlank() || emoji.length > 12) return@withContext false
+        val request = if (emoji == currentEmoji) {
+            http.authenticatedRequest(
+                "$rest/pulse_comment_reactions?comment_id=eq.${enc(commentId)}&user_id=eq.${enc(uid)}",
+                token
+            ).delete().build()
+        } else {
+            val payload = JsonObject().apply {
+                addProperty("comment_id", commentId)
+                addProperty("user_id", uid)
+                addProperty("emoji", emoji)
+            }
+            http.authenticatedRequest("$rest/pulse_comment_reactions", token)
+                .header("Prefer", "resolution=merge-duplicates,return=minimal")
+                .post(http.jsonBody(payload)).build()
+        }
+        http.execute(request).getOrNull()?.successful == true
+    }
+
+    suspend fun deleteComment(commentId: String): Boolean = withContext(Dispatchers.IO) {
+        val uid = currentUid() ?: return@withContext false
+        val token = accessToken() ?: return@withContext false
+        val row = getRows(
+            "pulse_comments?select=image_path,video_path&id=eq.${enc(commentId)}&user_id=eq.${enc(uid)}&limit=1",
+            token
+        )?.firstOrNull() ?: return@withContext false
+        val response = http.execute(
+            http.authenticatedRequest(
+                "$rest/pulse_comments?id=eq.${enc(commentId)}&user_id=eq.${enc(uid)}", token
+            ).header("Prefer", "return=representation").delete().build()
+        ).getOrNull() ?: return@withContext false
+        val deleted = response.successful && runCatching {
+            JsonParser.parseString(response.body).asJsonArray.size() > 0
+        }.getOrDefault(false)
+        if (deleted) {
+            row.string("image_path")?.let { mediaStorage?.deleteObject(MediaBucket.PULSE, it) }
+            row.string("video_path")?.let { mediaStorage?.deleteObject(MediaBucket.PULSE_VIDEO, it) }
+        }
+        deleted
     }
 
     suspend fun addComment(
         entryId: String,
         bodyText: String,
         imageUri: String? = null,
-        videoUri: String? = null
+        videoUri: String? = null,
+        parentId: String? = null,
+        onUploadProgress: (Float) -> Unit = {}
     ): Boolean = withContext(Dispatchers.IO) {
         val uid = currentUid() ?: return@withContext false
         val token = accessToken() ?: return@withContext false
@@ -295,7 +395,7 @@ class SupabaseDailyPulseRepository(
                 else -> "jpg"
             }
             val path = "$uid/comments/${UUID.randomUUID()}.$extension"
-            when (storage?.uploadImage(imageUri, MediaBucket.PULSE, path)) {
+            when (storage?.uploadImage(imageUri, MediaBucket.PULSE, path, onUploadProgress)) {
                 is Resource.Success -> imagePath = path
                 else -> return@withContext false
             }
@@ -308,7 +408,7 @@ class SupabaseDailyPulseRepository(
                 else -> "mp4"
             }
             val path = "$uid/comments/${UUID.randomUUID()}.$extension"
-            when (storage?.uploadVideoToBucket(videoUri, MediaBucket.PULSE_VIDEO, path, 50L * 1024L * 1024L)) {
+            when (storage?.uploadVideoToBucket(videoUri, MediaBucket.PULSE_VIDEO, path, 50L * 1024L * 1024L, onUploadProgress)) {
                 is Resource.Success -> videoPath = path
                 else -> return@withContext false
             }
@@ -317,6 +417,7 @@ class SupabaseDailyPulseRepository(
             addProperty("entry_id", entryId)
             addProperty("user_id", uid)
             addProperty("body", clean)
+            if (parentId != null) addProperty("parent_id", parentId)
             if (imagePath != null) addProperty("image_path", imagePath)
             if (videoPath != null) addProperty("video_path", videoPath)
         }
@@ -409,7 +510,7 @@ class SupabaseDailyPulseRepository(
         val uid = currentUid() ?: return@withContext null
         val token = accessToken() ?: return@withContext null
         val rows = getRows(
-            "pulse_friend_challenges?select=id,challenger_id,challenged_user_id,message,status,created_at&prompt_id=eq.${enc(promptId)}&status=eq.pending&or=(challenger_id.eq.${enc(uid)},challenged_user_id.eq.${enc(uid)})&order=created_at.desc&limit=100",
+            "pulse_friend_challenges?select=id,challenger_id,challenged_user_id,message,status,created_at&prompt_id=eq.${enc(promptId)}&or=(challenger_id.eq.${enc(uid)},challenged_user_id.eq.${enc(uid)})&order=created_at.desc&limit=100",
             token
         ) ?: return@withContext null
         if (rows.isEmpty()) return@withContext emptyList()

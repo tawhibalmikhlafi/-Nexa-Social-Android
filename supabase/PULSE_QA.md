@@ -35,3 +35,26 @@ Run the automated suite before manual verification:
 - [ ] Verify the scheduled challenge advances at its cron time and does not create duplicate active prompts.
 
 Manual integration items require two real authenticated accounts and a device; they are not represented as passed by unit tests.
+
+
+## Pulse 2050 regression checks
+
+### Automated
+- `PulseCommentThreadsTest` verifies newest roots, popular roots, chronological nested replies, orphan comments and cycle safety.
+- `PulseInputRulesTest` verifies permitted media combinations and text limits.
+- Android CI compiles the new `PulseDiscussionSheet`, media upload callback implementation, and Pulse repository/viewmodel contracts.
+
+### Device and integration (not yet manually executed)
+- [ ] Rotate the phone with an unfinished entry draft or reply, close/reopen the discussion sheet, and confirm drafts remain.
+- [ ] Publish a text-only entry, then an image-only or video-only entry on separate active prompts; clear the draft **only** after confirmed success.
+- [ ] Attach an image, switch to video, remove it, and publish; confirm media exclusivity on client and server.
+- [ ] On two authenticated accounts, reply to a comment, switch between newest/popular, react with two different emoji, toggle off the selected reaction, and verify counts after reload.
+- [ ] Verify same-entry parent checks reject a reply pointing at a comment of a different entry, and that deleted parent replies remain visible.
+- [ ] Delete one's own comment, confirm its media removal, and ensure another account cannot delete it.
+- [ ] Create more than 40 comments and entries to verify pagination, stable identities, complete navigation, and retry on network failure.
+- [ ] Open an older entry's comments and refresh the feed; the discussion must stay visible.
+- [ ] Upload video and image using throttled mobile internet; check **byte-based** percentage and failure behavior without spurious success.
+- [ ] Scroll a feed with five videos; no simultaneous videos should auto-play or allocate an ExoPlayer until requested.
+- [ ] Send, accept, and decline friend challenges; confirm their history remains visible, buttons disable while responding, and failed sends preserve the draft.
+- [ ] Test narrow 320dp displays, large Android font scaling, keyboard resize, RTL layouts, talkback labels, and screen reader navigation.
+- [ ] Confirm a signed-out client cannot read the reaction table or call the reaction summary RPC.
