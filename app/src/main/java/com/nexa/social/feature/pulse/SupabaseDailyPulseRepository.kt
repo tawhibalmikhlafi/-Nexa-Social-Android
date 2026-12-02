@@ -127,14 +127,30 @@ class SupabaseDailyPulseRepository(
 ) {
     private val rest get() = config.restUrl
 
-    suspend fun load(pageOffset: Int = 0, pageSize: Int = 40): DailyPulseFeed? = withContext(Dispatchers.IO) {
+    suspend fun loadArchive(pageOffset: Int = 0, pageSize: Int = 40): List<DailyPulsePrompt>? = withContext(Dispatchers.IO) {
+        val token = accessToken() ?: return@withContext null
+        val now = enc(Instant.now().toString())
+        getRows(
+            "pulse_prompts?select=id,title,description,starts_at,ends_at&is_published=eq.true&ends_at=lte.$now&order=ends_at.desc,id.desc&limit=${pageSize.coerceIn(1, 100)}&offset=${pageOffset.coerceAtLeast(0)}",
+            token
+        )?.mapNotNull { row ->
+            val id = row.string("id") ?: return@mapNotNull null
+            DailyPulsePrompt(id, row.string("title").orEmpty(), row.string("description").orEmpty(),
+                row.string("starts_at").orEmpty(), row.string("ends_at").orEmpty())
+        }
+    }
+
+    suspend fun load(pageOffset: Int = 0, pageSize: Int = 40, archivedPromptId: String? = null): DailyPulseFeed? = withContext(Dispatchers.IO) {
         val size = pageSize.coerceIn(1, 100)
         val offset = pageOffset.coerceAtLeast(0)
         val token = accessToken() ?: return@withContext null
         val uid = currentUid() ?: return@withContext null
         val now = URLEncoder.encode(Instant.now().toString(), StandardCharsets.UTF_8.name())
+        val promptFilter = if (archivedPromptId == null)
+            "starts_at=lte.$now&ends_at=gt.$now"
+        else "id=eq.${enc(archivedPromptId)}&ends_at=lte.$now"
         val prompts = getRows(
-            "pulse_prompts?select=id,title,description,starts_at,ends_at&is_published=eq.true&starts_at=lte.$now&ends_at=gt.$now&order=starts_at.desc&limit=1",
+            "pulse_prompts?select=id,title,description,starts_at,ends_at&is_published=eq.true&$promptFilter&order=starts_at.desc&limit=1",
             token
         ) ?: return@withContext null
         val promptRow = prompts.firstOrNull() ?: return@withContext DailyPulseFeed(null, emptyList(), null)
