@@ -50,3 +50,13 @@ Only database administrators should edit the challenge bank. The bank has no gra
 - Comments support text, one image, or one video and are limited to the latest 100 comments per entry.
 - The feed is limited to the latest 100 entries for the active challenge.
 - The Android workflow runs unit tests, including input-boundary and connection-refused handling, before building the debug APK. CI results must pass before release.
+
+
+## Pulse 2050 improvements
+- `20261202180756_nexa_pulse_2050_threaded_replies_reactions.sql` adds `parent_id` to comments, validates same-entry parent links, and creates RLS-protected `pulse_comment_reactions` with an authenticated, invoker-rights aggregate RPC.
+- Android loads Pulse entries and comments in pages of 40; the "load more" controls fetch further real Supabase rows.
+- Comment authors can delete their own comments and any attached media; nested responses remain when a parent is deleted.
+- The comments view has real emoji likes, a reply-to composer and preserved drafts. Comments are cleared only on a confirmed successful insert.
+- Image and video uploads report actual transfer progress; video previews allocate a playback instance only when opened.
+- Daily challenge refresh is possible manually and periodically while the first feed page is idle. Analytics are labeled for currently loaded entries to avoid showing partial totals as global.
+- Friend challenge history includes pending, accepted and declined states. The mutual-follow and participant-only permissions remain server-enforced.
