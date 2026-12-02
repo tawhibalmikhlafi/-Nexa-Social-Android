@@ -56,6 +56,7 @@ import com.nexa.social.ui.components.NexaEngagementHeader
 import com.nexa.social.ui.components.NexaEngagementSortChips
 import com.nexa.social.ui.components.NexaEngagementQuickReplies
 import com.nexa.social.ui.components.NexaEngagementBubble
+import com.nexa.social.ui.components.NexaEngagementReactionButton
 import com.nexa.social.ui.components.NexaTopBar
 import com.nexa.social.ui.theme.NexaRadius
 import com.nexa.social.ui.theme.NexaSpacing
@@ -144,6 +145,7 @@ fun GroupCommentsScreen(
                                 text = when (state.error) {
                                     "comment_failed" -> stringResource(R.string.groups_comment_failed)
                                     "delete_failed" -> stringResource(R.string.groups_delete_failed)
+                                    "reaction_failed" -> "تعذر حفظ الإعجاب. تحقق من الاتصال."
                                     else -> stringResource(R.string.groups_comments_failed)
                                 }
                             )
@@ -156,6 +158,7 @@ fun GroupCommentsScreen(
                             depth = entry.depth,
                             canDelete = comment.isAuthor || state.canManage,
                             onOpenProfile = { onOpenProfile(comment.authorId) },
+                            onReact = { emoji -> viewModel.react(comment.id, emoji) },
                             onReply = {
                                 replyToId = comment.id
                                 replyToName = comment.authorName
@@ -279,6 +282,7 @@ private fun CommentItem(
     canDelete: Boolean,
     onOpenProfile: () -> Unit,
     onReply: () -> Unit,
+    onReact: (String) -> Unit,
     onDelete: () -> Unit,
 ) {
     val isReply = depth > 0
@@ -337,6 +341,12 @@ private fun CommentItem(
                         .padding(horizontal = NexaSpacing.sm, vertical = 2.dp),
                 )
                 Spacer(Modifier.weight(1f))
+                NexaEngagementReactionButton(
+                    count = comment.reactionCount,
+                    myReaction = comment.myReaction,
+                    onReact = onReact,
+                    enabled = !comment.pendingSync
+                )
                 if (canDelete) {
                     Box(
                         modifier = Modifier

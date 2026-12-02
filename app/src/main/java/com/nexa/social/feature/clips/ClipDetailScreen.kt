@@ -104,6 +104,7 @@ import com.nexa.social.ui.components.NexaEngagementHeader
 import com.nexa.social.ui.components.NexaEngagementSortChips
 import com.nexa.social.ui.components.NexaEngagementQuickReplies
 import com.nexa.social.ui.components.NexaEngagementBubble
+import com.nexa.social.ui.components.NexaEngagementReactionButton
 import com.nexa.social.ui.components.NexaEngagementColors
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -512,6 +513,13 @@ fun ClipDetailScreen(
                                             Text("بانتظار إرسال التعليق", style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.primary)
                                         }
+                                        Spacer(Modifier.height(7.dp))
+                                        NexaEngagementReactionButton(
+                                            count = comment.reactionCount,
+                                            myReaction = comment.myReaction,
+                                            onReact = { emoji -> viewModel.reactToComment(comment.id, emoji) },
+                                            enabled = !comment.pendingSync
+                                        )
                                         if (comment.isAuthor) TextButton(onClick = { viewModel.deleteComment(comment.id) }) {
                                             Text("حذف", color = MaterialTheme.colorScheme.error)
                                         }
