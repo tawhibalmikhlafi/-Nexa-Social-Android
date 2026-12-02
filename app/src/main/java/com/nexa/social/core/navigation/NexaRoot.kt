@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -120,6 +119,7 @@ fun NexaRoot() {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = BottomNavItem.entries.any { it.route == currentRoute }
+    val isPulse = currentRoute == NexaDestinations.PULSE
     val notificationTarget by NotificationRouter.target.collectAsStateWithLifecycle()
     val deepLinkTarget by DeepLinkRouter.target.collectAsStateWithLifecycle()
 
@@ -166,12 +166,12 @@ fun NexaRoot() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
-                                MaterialTheme.colorScheme.surface,
+                                if (isPulse) Color(0xFF17152F) else MaterialTheme.colorScheme.surface,
                                 RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
                             )
                             .border(
                                 width = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant,
+                                color = if (isPulse) Color(0xFF7050C3) else MaterialTheme.colorScheme.outlineVariant,
                                 shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
                             )
                     ) {
@@ -212,11 +212,11 @@ fun NexaRoot() {
                                     },
                                     alwaysShowLabel = false,
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primary,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurface,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurface
+                                        selectedIconColor = if (isPulse) Color.White else MaterialTheme.colorScheme.onPrimary,
+                                        selectedTextColor = if (isPulse) Color(0xFFE0C5FF) else MaterialTheme.colorScheme.primary,
+                                        indicatorColor = if (isPulse) Color(0xFF7132D9) else MaterialTheme.colorScheme.primary,
+                                        unselectedIconColor = if (isPulse) Color(0xFFD9D5ED) else MaterialTheme.colorScheme.onSurface,
+                                        unselectedTextColor = if (isPulse) Color(0xFFD9D5ED) else MaterialTheme.colorScheme.onSurface
                                     )
                                 )
                             }
@@ -770,7 +770,10 @@ fun NexaRoot() {
                     PulseScreen(
                         onBack = { navController.popBackStack() },
                         onOpenProfile = { id -> navController.navigate(NexaDestinations.user(id)) },
-                        onOpenWorld = { id -> navController.navigate(NexaDestinations.community(id)) }
+                        onOpenWorld = { id -> navController.navigate(NexaDestinations.community(id)) },
+                        onSearch = { navController.navigate(NexaDestinations.SEARCH) },
+                        onNotifications = { navController.navigate(NexaDestinations.NOTIFICATIONS) },
+                        onMyProfile = { navController.navigateTab(NexaDestinations.PROFILE) }
                     )
                 }
 
