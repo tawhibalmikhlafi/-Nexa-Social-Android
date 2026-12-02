@@ -131,6 +131,24 @@ fun StoryViewerScreen(
         Animatable(0f)
     }
 
+    // Emoji reactions use the existing authenticated story-reply channel; no fake local counts.
+    val sendStoryReply: (String) -> Unit = { message ->
+        val story = currentStory
+        val clean = message.trim()
+        if (story != null && !story.isMine && !sendingReply && clean.isNotEmpty()) {
+            sendingReply = true
+            replyFailure = null
+            viewModel.replyToStory(story = story, text = clean) { failure ->
+                sendingReply = false
+                replyFailure = failure
+                if (failure == null) {
+                    reply = ""
+                    replyFocused = false
+                }
+            }
+        }
+    }
+
     // Mark other people's stories as viewed, and load the audience for my own stories.
     LaunchedEffect(currentStory?.id, currentStory?.isMine) {
         currentStory?.let { story ->
@@ -156,14 +174,16 @@ fun StoryViewerScreen(
         replyFocused,
         paused,
         deletingStory,
-        showViewersSheet
+        showViewersSheet,
+        sendingReply
     ) {
         if (
             currentStory == null ||
             replyFocused ||
             paused ||
             deletingStory ||
-            showViewersSheet
+            showViewersSheet ||
+            sendingReply
         ) {
             return@LaunchedEffect
         }
@@ -578,6 +598,12 @@ fun StoryViewerScreen(
                     )
                 }
 
+                NexaEngagementQuickReplies(
+                    onSelect = sendStoryReply,
+                    enabled = !sendingReply,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -633,33 +659,8 @@ fun StoryViewerScreen(
                         )
                     } else {
                         IconButton(
-                            enabled = reply.isNotBlank(),
-                            onClick = {
-                                val story = currentStory
-                                if (
-                                    story.isMine ||
-                                    sendingReply ||
-                                    reply.isBlank()
-                                ) {
-                                    return@IconButton
-                                }
-
-                                sendingReply = true
-                                replyFailure = null
-
-                                viewModel.replyToStory(
-                                    story = story,
-                                    text = reply.trim()
-                                ) { failure ->
-                                    sendingReply = false
-                                    replyFailure = failure
-
-                                    if (failure == null) {
-                                        reply = ""
-                                        replyFocused = false
-                                    }
-                                }
-                            }
+                            enabled = reply.isNotBlank() && !sendingReply,
+                            onClick = { sendStoryReply(reply) }
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Send,
