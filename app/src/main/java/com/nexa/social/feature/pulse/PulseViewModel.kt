@@ -154,6 +154,8 @@ class PulseViewModel(
         }
     }
 
+    internal val leagueRepository: SupabaseDailyPulseRepository? get() = dailyRepository
+
     private var dailyGeneration = 0
     private var commentsGeneration = 0
     init { refreshDaily() }
