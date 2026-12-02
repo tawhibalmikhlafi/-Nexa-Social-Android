@@ -29,7 +29,7 @@ internal val pulseCitySections = listOf(
     Triple("lightning","⚡","تحديات البرق"), Triple("private","🔒","تحديات خاصة"),
     Triple("charity","🤝","نبض الخير"), Triple("talent","🎭","نبض المواهب"),
     Triple("creative","🎨","تحديات الإبداع"), Triple("collab","🧩","نبض التعاون"),
-    Triple("country","🌐","نبض الثقافات"), Triple("opinion","🗳️","نبض الرأي"), Triple("quiz","🧠","معركة العقول")
+    Triple("country","🌐","نبض الثقافات"), Triple("opinion","🗳️","نبض الرأي"), Triple("quiz","🧠","معركة العقول"), Triple("polls","📊","استطلاعات النبض"), Triple("anon","🎭","النبض المجهول")
 )
 private val cityGold = Color(0xFFFFD27C)
 private val cityCyan = Color(0xFF75E5FF)
@@ -67,12 +67,24 @@ internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseReposi
     var quiz by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var quizBoard by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var showQuizBoard by rememberSaveable { mutableStateOf(false) }
+    var socialRows by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var pollId by rememberSaveable { mutableStateOf("") }
+    var pollTotals by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var pollMine by remember { mutableStateOf<Int?>(null) }
+    var socialText by rememberSaveable(section) { mutableStateOf("") }
+    var optionA by rememberSaveable { mutableStateOf("") }
+    var optionB by rememberSaveable { mutableStateOf("") }
+    var optionC by rememberSaveable { mutableStateOf("") }
+    var optionD by rememberSaveable { mutableStateOf("") }
+    var reportId by rememberSaveable { mutableStateOf("") }
+    var reportReason by rememberSaveable { mutableStateOf("") }
     var recipient by rememberSaveable { mutableStateOf("") }
     var countryPicker by rememberSaveable { mutableStateOf(false) }
     var pendingItem by rememberSaveable { mutableStateOf("") }
     val scope=rememberCoroutineScope()
-    BackHandler(onBack=onBack)
-    LaunchedEffect(section,revision) {
+    val back:()->Unit={if(pollId.isNotBlank()){pollId=""}else onBack()}
+    BackHandler(onBack=back)
+    LaunchedEffect(section,revision,pollId) {
         loading=true; error=false
         val repo=repository
         if(repo==null){ error=true; loading=false; return@LaunchedEffect }
@@ -94,6 +106,17 @@ internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseReposi
                         if(section=="gifts"){val f=repo.loadMutualFriends(); if(f==null)failed=true; friends=f.orEmpty()}
                     }
                     "radar" -> radar=read("radar")
+                    "polls","anon" -> {
+                        val list=repo.citySocialRows(section)
+                        if(list==null)failed=true
+                        socialRows=list.orEmpty()
+                        if(section=="polls" && pollId.isNotBlank()){
+                            val totals=repo.citySocialRows("poll_results",pollId)
+                            val own=repo.citySocialRows("poll_mine",pollId)
+                            if(totals==null||own==null)failed=true
+                            pollTotals=totals.orEmpty();pollMine=own?.firstOrNull()?.number("choice")?.toInt()
+                        }
+                    }
                     "quiz" -> {
                         val questions=repo.cityQuizRows(false)
                         val leaderboard=repo.cityQuizRows(true)
@@ -118,8 +141,19 @@ internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseReposi
             if(ok){pendingItem=""; revision++}
         }
     }
+    fun socialAction(action:String,id:String="",text:String="",options:List<String> = emptyList(),choice:Int=0,done:()->Unit={}){
+        val repo=repository?:return
+        if(busy)return
+        busy=true;message=""
+        scope.launch{
+            val ok=repo.citySocialWrite(action,id,text,options,choice)
+            busy=false
+            message=if(ok)"تم تنفيذ العملية" else "تعذر التنفيذ؛ تحقق من الاتصال والشروط."
+            if(ok){done();revision++}
+        }
+    }
     Column(Modifier.fillMaxSize().background(Color(0xFF0B0B22))){
-        NexaTopBar(title=pulseCitySections.firstOrNull{it.first==section}?.third?:"مدينة النبض",onBack=onBack,
+        NexaTopBar(title=pulseCitySections.firstOrNull{it.first==section}?.third?:"مدينة النبض",onBack=back,
             actions={TextButton(onClick={revision++},enabled=!busy){Text("تحديث")}})
         LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
             if(loading||busy)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
@@ -201,6 +235,55 @@ internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseReposi
                     Text("🎁 "+(catalog.firstOrNull{it.txt("id")==o.txt("item_id")}?.txt("title")?:"هدية"))
                     Text(o.txt("created_at").take(10),color=cityCyan)
                 }}
+            }
+            if(section=="anon"){
+                item{PulseGlassCard(accent=cityPink){
+                    Text("🎭 شارك دون إظهار اسمك",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                    Text("هويتك مخفية عن المستخدمين، وليست مخفية عن إدارة المنصة. لا تنشر معلومات شخصية أو إساءات. 3 مشاركات يوميًا.")
+                    OutlinedTextField(value=socialText,onValueChange={socialText=it.take(500)},label={Text("اكتب فكرتك")},modifier=Modifier.fillMaxWidth(),minLines=3)
+                    PulseActionButton(onClick={socialAction("anon_publish",text=socialText){socialText=""}},enabled=!busy&&!error&&socialText.trim().length>=3,modifier=Modifier.fillMaxWidth()){Text("نشر دون اسم")}
+                }}
+                items(socialRows,key={it.txt("id")}){post->PulseGlassCard(accent=cityCyan){
+                    Text("🎭 مشارك مجهول",fontWeight=FontWeight.Bold)
+                    Text(post.txt("body"));Text(post.txt("created_at").take(10),color=cityCyan)
+                    if(post.txt("is_mine")=="true")TextButton(onClick={socialAction("anon_remove",post.txt("id"))},enabled=!busy){Text("حذف مشاركتي")}
+                    else TextButton(onClick={reportId=post.txt("id")},enabled=!busy&&post.txt("reported")!="true"){Text(if(post.txt("reported")=="true")"تم الإبلاغ" else "إبلاغ")}
+                }}
+            }
+            if(section=="polls"){
+                val selectedPoll=socialRows.firstOrNull{it.txt("id")==pollId}
+                if(pollId.isBlank()){
+                    item{PulseGlassCard(accent=cityGold){
+                        Text("📊 أنشئ استطلاعًا لمدة 24 ساعة",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                        OutlinedTextField(value=socialText,onValueChange={socialText=it.take(160)},label={Text("السؤال")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(value=optionA,onValueChange={optionA=it.take(80)},label={Text("الخيار الأول")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(value=optionB,onValueChange={optionB=it.take(80)},label={Text("الخيار الثاني")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(value=optionC,onValueChange={optionC=it.take(80)},label={Text("الخيار الثالث (اختياري)")},modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(value=optionD,onValueChange={optionD=it.take(80)},label={Text("الخيار الرابع (اختياري)")},modifier=Modifier.fillMaxWidth())
+                        val choices=listOf(optionA,optionB,optionC,optionD).map{it.trim()}.filter{it.isNotBlank()}
+                        PulseActionButton(onClick={socialAction("poll_create",text=socialText,options=choices){socialText="";optionA="";optionB="";optionC="";optionD=""}},enabled=!busy&&!error&&socialText.trim().length>=5&&choices.size>=2&&choices.distinctBy{it.lowercase()}.size==choices.size,modifier=Modifier.fillMaxWidth()){Text("نشر الاستطلاع")}
+                    }}
+                    items(socialRows,key={it.txt("id")}){poll->PulseGlassCard(onClick={pollId=poll.txt("id");pollTotals=emptyList();pollMine=null},accent=cityPink){
+                        Text(poll.txt("question"),fontWeight=FontWeight.Bold);Text("عرض التصويت والنتائج ←",color=cityCyan)
+                    }}
+                }else if(selectedPoll!=null){
+                    item{PulseGlassCard(accent=cityGold){
+                        Text(selectedPoll.txt("question"),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                        val open=runCatching{java.time.Instant.parse(selectedPoll.txt("ends_at")).isAfter(java.time.Instant.now())}.getOrDefault(false)
+                        Text(if(open)"مفتوح للتصويت" else "انتهى التصويت",color=cityCyan)
+                        val choices=runCatching{selectedPoll.getAsJsonArray("options").map{it.asString}}.getOrDefault(emptyList())
+                        val total=pollTotals.sumOf{it.number("votes")}
+                        choices.forEachIndexed{index,choice->
+                            val votes=pollTotals.firstOrNull{it.number("choice")==index.toLong()}?.number("votes")?:0
+                            val fraction=if(total>0)votes.toFloat()/total else 0f
+                            Text(choice+" • "+votes+" صوت"+if(pollMine==index)" ✓" else "",fontWeight=FontWeight.Bold)
+                            LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth())
+                            if(open&&pollMine==null)OutlinedButton(onClick={socialAction("poll_vote",pollId,choice=index)},enabled=!busy&&!error&&!loading,modifier=Modifier.fillMaxWidth()){Text("تصويت")}
+                        }
+                        Text("إجمالي الأصوات: "+total)
+                        if(open&&pollMine!=null)TextButton(onClick={socialAction("poll_remove",pollId)},enabled=!busy){Text("إلغاء تصويتي")}
+                    }}
+                }else if(!loading)item{Text("لم يعد الاستطلاع متاحًا.")}
             }
             if(section=="quiz"){
                 item{PulseGlassCard(accent=cityGold){
@@ -296,4 +379,8 @@ internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseReposi
             confirmButton={TextButton(onClick={perform(if(section=="gifts")"gift" else "buy",pendingItem,recipient)},enabled=!busy){Text("تأكيد")}},
             dismissButton={TextButton(onClick={pendingItem=""},enabled=!busy){Text("إلغاء")}})
     }
+    if(reportId.isNotBlank())AlertDialog(onDismissRequest={reportId=""},title={Text("إبلاغ عن المحتوى")},text={OutlinedTextField(value=reportReason,onValueChange={reportReason=it.take(300)},label={Text("سبب الإبلاغ")})},
+        confirmButton={TextButton(onClick={socialAction("anon_report",reportId,reportReason){reportId="";reportReason=""}},enabled=!busy&&reportReason.trim().length>=3){Text("إرسال البلاغ")}},
+        dismissButton={TextButton(onClick={reportId=""}){Text("إلغاء")}})
+
 }
