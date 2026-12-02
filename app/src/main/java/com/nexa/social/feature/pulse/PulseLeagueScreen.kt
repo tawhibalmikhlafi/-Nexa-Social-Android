@@ -74,7 +74,7 @@ internal fun PulseLeagueScreen(
     onFriendChallenges: () -> Unit,
     onAI: () -> Unit
 ) {
-    if (section in setOf("radar","identity","shop","wallet","gifts","map","quiz","polls","anon")) {
+    if (section in setOf("radar","identity","shop","wallet","gifts","map","quiz","polls","anon","cup_bracket","world_league")) {
         PulseCityExtras(section, repository, onBack, onSection)
         return
     }
@@ -117,10 +117,11 @@ internal fun PulseLeagueScreen(
     val selected = events.firstOrNull { it.str("id") == selectedId }
     val eventKinds = when(section) {
         "season" -> setOf("weekly","monthly")
+        "cup" -> setOf("cup","cup_qualifier")
         "live","duel","world","team","custom","lightning","private","charity","talent","creative","collab","country","opinion" -> setOf(section)
         else -> setOf("custom","live","duel","team","world","weekly","monthly","lightning","private","charity","talent","creative","collab","country","opinion")
     }
-    val isEventSection = section in setOf("live","duel","world","team","season","custom","votes","lightning","private","charity","talent","creative","collab","country","opinion")
+    val isEventSection = section in setOf("live","duel","world","team","season","custom","votes","lightning","private","charity","talent","creative","collab","country","opinion","cup")
     val back: () -> Unit = { if (selectedId.isNotBlank()) { selectedId = ""; offset = 0 } else onBack() }
     BackHandler(onBack = back)
 
@@ -218,6 +219,8 @@ internal fun PulseLeagueScreen(
                             FilterChip(selected = !archived, onClick = { archived = false }, label = { Text("الجارية") })
                             FilterChip(selected = archived, onClick = { archived = true }, label = { Text("الأرشيف") })
                         }
+                        if(section=="cup") TextButton(onClick={onSection("cup_bracket")}){Text("شجرة البطولة")}
+                        if(section=="world") TextButton(onClick={onSection("world_league")}){Text("ترتيب دوري العوالم")}
                         if (section == "duel") PulseActionButton(onClick = onFriendChallenges, modifier = Modifier.fillMaxWidth()) { Text("تحدَّ صديقًا") }
                         if (section in setOf("duel","team","live","custom","lightning","private","charity","talent","creative","collab","country","opinion")) {
                             TextButton(onClick = { kind = section; onSection("create") }) { Text("إنشاء منافسة") }
@@ -285,7 +288,7 @@ internal fun PulseLeagueScreen(
                                     }
                                     if (worlds.isEmpty()) Text("انضم إلى عالم عام مدرج أولًا.")
                                 }
-                                else -> PulseActionButton(onClick = { action("join") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("انضم الآن") }
+                                else -> PulseActionButton(onClick = { action("join") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if(event.str("kind")=="cup")"انضم إذا كنت متأهلًا" else "انضم الآن") }
                             }
                         }
                         if (mine != null) {
