@@ -29,7 +29,7 @@ internal val pulseCitySections = listOf(
     Triple("lightning","⚡","تحديات البرق"), Triple("private","🔒","تحديات خاصة"),
     Triple("charity","🤝","نبض الخير"), Triple("talent","🎭","نبض المواهب"),
     Triple("creative","🎨","تحديات الإبداع"), Triple("collab","🧩","نبض التعاون"),
-    Triple("country","🌐","نبض الثقافات"), Triple("opinion","🗳️","نبض الرأي")
+    Triple("country","🌐","نبض الثقافات"), Triple("opinion","🗳️","نبض الرأي"), Triple("quiz","🧠","معركة العقول")
 )
 private val cityGold = Color(0xFFFFD27C)
 private val cityCyan = Color(0xFF75E5FF)
@@ -64,6 +64,9 @@ internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseReposi
     var country by remember { mutableStateOf("") }
     var uid by remember { mutableStateOf("") }
     var friends by remember { mutableStateOf<List<PulseFriend>>(emptyList()) }
+    var quiz by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var quizBoard by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var showQuizBoard by rememberSaveable { mutableStateOf(false) }
     var recipient by rememberSaveable { mutableStateOf("") }
     var countryPicker by rememberSaveable { mutableStateOf(false) }
     var pendingItem by rememberSaveable { mutableStateOf("") }
@@ -91,6 +94,12 @@ internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseReposi
                         if(section=="gifts"){val f=repo.loadMutualFriends(); if(f==null)failed=true; friends=f.orEmpty()}
                     }
                     "radar" -> radar=read("radar")
+                    "quiz" -> {
+                        val questions=repo.cityQuizRows(false)
+                        val leaderboard=repo.cityQuizRows(true)
+                        if(questions==null||leaderboard==null)failed=true
+                        quiz=questions.orEmpty();quizBoard=leaderboard.orEmpty()
+                    }
                     "map" -> {countries=read("countries"); country=read("country").firstOrNull()?.txt("country").orEmpty()}
                 }
                 error=failed; loading=false
@@ -192,6 +201,50 @@ internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseReposi
                     Text("🎁 "+(catalog.firstOrNull{it.txt("id")==o.txt("item_id")}?.txt("title")?:"هدية"))
                     Text(o.txt("created_at").take(10),color=cityCyan)
                 }}
+            }
+            if(section=="quiz"){
+                item{PulseGlassCard(accent=cityGold){
+                    Text("🧠 معركة العقول",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                    Text("خمسة أسئلة يومية بتوقيت UTC. محاولة واحدة لكل سؤال؛ النتيجة تُحتسب على الخادم.")
+                    Text("أجبت عن "+quiz.count{it.txt("answered")=="true"}+" / "+quiz.size+" سؤال",color=cityCyan)
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        FilterChip(selected=!showQuizBoard,onClick={showQuizBoard=false},label={Text("الأسئلة")})
+                        FilterChip(selected=showQuizBoard,onClick={showQuizBoard=true},label={Text("المتصدرون")})
+                    }
+                }}
+                if(!showQuizBoard){
+                    items(quiz,key={it.txt("id")}){q->
+                        val answered=q.txt("answered")=="true"
+                        val choices=runCatching{q.getAsJsonArray("options").map{it.asString}}.getOrDefault(emptyList())
+                        PulseGlassCard(accent=cityCyan){
+                            Text(q.txt("question"),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                            if(answered)Text("✓ تمت الإجابة",color=cityGold)
+                            else choices.forEachIndexed{index,choice->
+                                OutlinedButton(onClick={
+                                    val repo=repository
+                                    if(repo!=null&&!busy){
+                                        busy=true
+                                        scope.launch{
+                                            val result=repo.cityQuizAnswer(q.number("id").toInt(),index)
+                                            busy=false
+                                            message=when(result){true->"إجابة صحيحة!";false->"إجابة غير صحيحة.";null->"تعذر تسجيل الإجابة أو سبق إرسالها."}
+                                            revision++
+                                        }
+                                    }
+                                },enabled=!busy&&!loading&&!error,modifier=Modifier.fillMaxWidth()){Text(choice)}
+                            }
+                        }
+                    }
+                }else{
+                    items(quizBoard.size){index->
+                        val row=quizBoard[index]
+                        PulseGlassCard(accent=cityGold){
+                            Text("#${index+1}  "+row.txt("display_name"),fontWeight=FontWeight.Bold)
+                            Text("${row.number("score")} صحيحة من ${row.number("answered")} إجابات",color=cityCyan)
+                        }
+                    }
+                    if(quizBoard.isEmpty()&&!loading)item{Text("لا توجد نتائج عامة اليوم.")}
+                }
             }
             if(section=="radar"){
                 item{PulseGlassCard(accent=cityCyan){
