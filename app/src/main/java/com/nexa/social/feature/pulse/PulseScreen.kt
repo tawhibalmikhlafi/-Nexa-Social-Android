@@ -12,6 +12,12 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.ui.graphics.vector.ImageVector
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -106,9 +112,15 @@ fun PulseScreen(
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenWorld: (String) -> Unit,
-    viewModel: PulseViewModel = viewModel(factory = PulseViewModel.Factory)
+    viewModel: PulseViewModel = viewModel(factory = PulseViewModel.Factory),
+    onSearch: () -> Unit = {},
+    onNotifications: () -> Unit = {},
+    onMyProfile: () -> Unit = {}
 ) {
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
+    val archive by viewModel.archiveState.collectAsStateWithLifecycle()
+    var showArchive by rememberSaveable { mutableStateOf(false) }
+    val openArchive: () -> Unit = { viewModel.loadArchive(); showArchive = true }
     val daily by viewModel.dailyState.collectAsStateWithLifecycle()
     val commentsState by viewModel.commentsState.collectAsStateWithLifecycle()
     val friendsState by viewModel.friendsState.collectAsStateWithLifecycle()
@@ -160,6 +172,8 @@ fun PulseScreen(
         (if (!daily.loading && daily.prompt != null && daily.entries.isEmpty()) 1 else 0)
     val friendsIndex = badgesIndex + if (daily.badges.isNotEmpty()) 1 else 0
     val rankingsIndex = friendsIndex + 1
+    val creatorIndex = rankingsIndex + 2 + (if (snapshot.tags.isNotEmpty()) 2 else 0)
+    val worldIndex = creatorIndex + (if (snapshot.creators.isNotEmpty()) 1 + snapshot.creators.size else 0)
     val jump: (Int) -> Unit = { index ->
         scope.launch { listState.animateScrollToItem(index) }
     }
@@ -172,6 +186,9 @@ fun PulseScreen(
             title = stringResource(R.string.pulse_title),
             onBack = onBack,
             actions = {
+                IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, contentDescription = pulseText("بحث", "Search")) }
+                IconButton(onClick = onNotifications) { Icon(Icons.Filled.Notifications, contentDescription = pulseText("الإشعارات", "Notifications")) }
+                IconButton(onClick = onMyProfile) { Icon(Icons.Filled.Person, contentDescription = pulseText("ملفي الشخصي", "My profile")) }
                 IconButton(onClick = { viewModel.refreshDaily() }, enabled = !daily.loading) {
                     Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.pulse_refresh))
                 }
@@ -188,7 +205,8 @@ fun PulseScreen(
                     title = stringResource(R.string.pulse_title),
                     description = stringResource(R.string.pulse_today_description),
                     onFeed = { jump(feedIndex) },
-                    onChallenge = { jump(1) }
+                    onChallenge = { jump(1) },
+                    onArchive = openArchive
                 )
             }
             item {
@@ -214,6 +232,7 @@ fun PulseScreen(
                                 Text("🏆", fontSize = 38.sp)
                                 Column(Modifier.weight(1f)) {
                                     Text(pulseText("تحدي اليوم", "Today's challenge"), color = PulsePalette.Gold, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                    Text(pulseDate(activePrompt.startsAt), color = PulsePalette.Muted, style = MaterialTheme.typography.labelMedium)
                                     Text(activePrompt.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
                                 }
                             }
@@ -387,9 +406,14 @@ fun PulseScreen(
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PulseShortcut("👥", pulseText("الأصدقاء", "Friends"), Modifier.weight(1f)) { jump(friendsIndex) }
-                        PulseShortcut("👑", pulseText("المبدعون", "Creators"), Modifier.weight(1f)) { jump(rankingsIndex) }
-                        PulseShortcut("🌐", pulseText("العوالم", "Worlds"), Modifier.weight(1f)) { jump(rankingsIndex) }
+                        PulseShortcut("👑", pulseText("المبدعون", "Creators"), Modifier.weight(1f)) { jump(if (snapshot.creators.isNotEmpty()) creatorIndex else rankingsIndex) }
+                        PulseShortcut("🌐", pulseText("العوالم", "Worlds"), Modifier.weight(1f)) { jump(if (snapshot.worlds.isNotEmpty()) worldIndex else rankingsIndex) }
                         PulseShortcut("🏅", pulseText("الأوسمة", "Badges"), Modifier.weight(1f)) { jump(if (daily.badges.isNotEmpty()) badgesIndex else friendsIndex) }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PulseShortcut("#", pulseText("الوسوم", "Trending tags"), Modifier.weight(1f)) { jump(if (snapshot.tags.isNotEmpty()) rankingsIndex + 2 else rankingsIndex) }
+                        PulseShortcut("📊", pulseText("الإحصائيات", "Statistics"), Modifier.weight(1f)) { jump(rankingsIndex) }
+                        PulseShortcut("📅", pulseText("التحديات السابقة", "Past challenges"), Modifier.weight(1f), openArchive)
                     }
                 }
             }
@@ -665,6 +689,63 @@ fun PulseScreen(
 
         }
     }
+    if (showArchive) {
+        AlertDialog(
+            onDismissRequest = { showArchive = false },
+            title = { Text(archive.selected?.title ?: pulseText("التحديات السابقة", "Past challenges"), color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val archived = archive.selected
+                    if (archived == null) {
+                        items(archive.prompts, key = { it.id }) { item ->
+                            PulseGlassCard(onClick = { viewModel.openArchivedPrompt(item) }, padding = 12) {
+                                Text(item.title, fontWeight = FontWeight.Bold)
+                                Text(pulseDate(item.startsAt), color = PulsePalette.Gold, style = MaterialTheme.typography.labelMedium)
+                                if (item.description.isNotBlank()) Text(item.description, color = PulsePalette.Muted)
+                                Text(pulseText("عرض المشاركات", "View entries"), color = PulsePalette.Lilac)
+                            }
+                        }
+                    } else {
+                        item {
+                            Text(pulseDate(archived.startsAt), color = PulsePalette.Gold)
+                            Text(archived.description, color = PulsePalette.Muted)
+                            Text(pulseText("أرشيف للقراءة فقط", "Read-only archive"), color = PulsePalette.Muted, style = MaterialTheme.typography.labelSmall)
+                        }
+                        items(archive.entries, key = { it.id }) { entry ->
+                            PulseGlassCard(padding = 12) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    NexaAvatar(displayName = entry.displayName, avatarUri = entry.avatarUrl, size = 36.dp, modifier = Modifier.clickable { showArchive = false; onOpenProfile(entry.userId) })
+                                    Column(Modifier.weight(1f)) {
+                                        Text(entry.displayName, fontWeight = FontWeight.Bold)
+                                        Text("@${entry.username}", color = PulsePalette.Muted, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Text("♥ ${entry.reactions}", color = PulsePalette.Pink)
+                                }
+                                if (entry.body.isNotBlank()) Text(entry.body)
+                                entry.imageUrl?.let { AsyncImage(model = it, contentDescription = stringResource(R.string.pulse_labs_entry_image), modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))) }
+                                entry.videoUrl?.let { PulseVideoPreview(it) }
+                            }
+                        }
+                    }
+                    if (archive.loading) item { CircularProgressIndicator(Modifier.size(28.dp)) }
+                    if (archive.failed) item {
+                        Text(pulseText("تعذر تحميل الأرشيف. تحقق من الاتصال.", "Unable to load archive. Check your connection."), color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = { if (archived == null) viewModel.loadArchive() else viewModel.openArchivedPrompt(archived) }) { Text(stringResource(R.string.action_retry)) }
+                    }
+                    if (!archive.loading && !archive.failed && (if (archived == null) archive.prompts.isEmpty() else archive.entries.isEmpty())) item {
+                        Text(pulseText("لا توجد عناصر حتى الآن", "Nothing here yet"), color = PulsePalette.Muted)
+                    }
+                    if (archive.hasMore && !archive.loading) item {
+                        PulseActionButton(onClick = { if (archived == null) viewModel.loadArchive(true) else viewModel.openArchivedPrompt(archived, true) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.pulse_labs_load_more))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showArchive = false }) { Text(stringResource(R.string.action_close)) } },
+            dismissButton = { if (archive.selected != null) TextButton(onClick = { viewModel.loadArchive() }) { Text(pulseText("رجوع للأرشيف", "Back to archive")) } }
+        )
+    }
     if (showWorldPicker) {
         AlertDialog(
             onDismissRequest = { showWorldPicker = false },
@@ -918,7 +999,7 @@ private fun PulseActionButton(
 }
 
 @Composable
-private fun PulseHero(title: String, description: String, onFeed: () -> Unit, onChallenge: () -> Unit) {
+private fun PulseHero(title: String, description: String, onFeed: () -> Unit, onChallenge: () -> Unit, onArchive: () -> Unit) {
     PulseGlassCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg), emphasized = true, accent = PulsePalette.Pink) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.size(84.dp).clip(RoundedCornerShape(25.dp)).background(
@@ -949,6 +1030,7 @@ private fun PulseHero(title: String, description: String, onFeed: () -> Unit, on
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PulseShortcut("⚡", pulseText("تحدي اليوم", "Daily challenge"), Modifier.weight(1f), onChallenge)
             PulseShortcut("💬", pulseText("المشاركات", "Community feed"), Modifier.weight(1f), onFeed)
+            PulseShortcut("📅", pulseText("الأرشيف", "Archive"), Modifier.weight(1f), onArchive)
         }
     }
 }
@@ -968,4 +1050,13 @@ private fun PulseShortcut(icon: String, label: String, modifier: Modifier, onCli
         Text(icon, fontSize = 23.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), maxLines = 2)
     }
+}
+
+@Composable
+private fun pulseDate(timestamp: String): String {
+    val locale = LocalConfiguration.current.locales[0]
+    return runCatching {
+        DateTimeFormatter.ofPattern("EEEE، d MMMM yyyy", locale)
+            .withZone(ZoneId.systemDefault()).format(Instant.parse(timestamp))
+    }.getOrDefault(timestamp.take(10))
 }
