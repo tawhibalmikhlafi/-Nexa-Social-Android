@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import java.util.UUID
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -28,6 +29,11 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
+/** Only one Pulse video is active across feed and discussion sheet. */
+private object PulseVideoPlayback {
+    var activeInstance by mutableStateOf<String?>(null)
+}
+
 /** Play on demand: a scrolling feed no longer creates an ExoPlayer for every preview. */
 @Composable
 internal fun PulseVideoPreview(
@@ -35,7 +41,15 @@ internal fun PulseVideoPreview(
     modifier: Modifier = Modifier,
     height: Dp = 200.dp
 ) {
-    var playing by remember(url) { mutableStateOf(false) }
+    val instanceId = remember(url) { UUID.randomUUID().toString() }
+    val playing = PulseVideoPlayback.activeInstance == instanceId
+    DisposableEffect(instanceId) {
+        onDispose {
+            if (PulseVideoPlayback.activeInstance == instanceId) {
+                PulseVideoPlayback.activeInstance = null
+            }
+        }
+    }
     val shape = RoundedCornerShape(18.dp)
     if (!playing) {
         Box(
@@ -46,7 +60,7 @@ internal fun PulseVideoPreview(
                         listOf(Color(0xFF201238), Color(0xFF4C2887), Color(0xFF171325))
                     )
                 )
-                .clickable { playing = true },
+                .clickable { PulseVideoPlayback.activeInstance = instanceId },
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -56,7 +70,7 @@ internal fun PulseVideoPreview(
             )
         }
     } else {
-        BackHandler { playing = false }
+        BackHandler { PulseVideoPlayback.activeInstance = null }
         val context = LocalContext.current
         val player = remember(url) {
             ExoPlayer.Builder(context).build().apply {
