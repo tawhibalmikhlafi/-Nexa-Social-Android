@@ -92,6 +92,17 @@ class MainActivity : ComponentActivity() {
                                 Text(stringResource(R.string.action_ok))
                             }
                         },
+                        dismissButton = {
+                            TextButton(onClick = {
+                                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE)
+                                    as? android.content.ClipboardManager
+                                clipboard?.setPrimaryClip(
+                                    android.content.ClipData.newPlainText("Nexa crash report", report)
+                                )
+                            }) {
+                                Text(stringResource(R.string.crash_dialog_copy))
+                            }
+                        },
                         title = { Text(stringResource(R.string.crash_dialog_title)) },
                         text = {
                             Column(
