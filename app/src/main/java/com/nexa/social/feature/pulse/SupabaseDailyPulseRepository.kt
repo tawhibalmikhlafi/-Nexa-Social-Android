@@ -605,7 +605,7 @@ class SupabaseDailyPulseRepository(
             "groups" -> "pulse_league_group_scores?event_id=eq.${enc(id.orEmpty())}&order=votes.desc,group_id.asc&limit=40&offset=$page"
             "board" -> "pulse_league_board?period=eq.${enc(period.takeIf { it in setOf("day","week","month","all") } ?: "week")}&order=xp.desc,user_id.asc&limit=40&offset=$page"
             "rewards" -> "pulse_league_rewards?select=reward,claimed_at"
-            "worlds" -> "nexa_world_members?select=world_id,nexa_worlds(name)&user_id=eq.${enc(currentUid().orEmpty())}&limit=100"
+            "worlds" -> "nexa_world_members?select=world_id,nexa_worlds!inner(name,privacy)&nexa_worlds.privacy=eq.PUBLIC_LISTED&user_id=eq.${enc(currentUid().orEmpty())}&limit=100"
             "duels" -> "pulse_league_duel_results?order=ends_at.desc&limit=40&offset=$page"
             else -> return@withContext null
         }
