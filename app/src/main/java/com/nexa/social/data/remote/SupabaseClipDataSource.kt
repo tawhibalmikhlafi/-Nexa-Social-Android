@@ -181,7 +181,7 @@ class SupabaseClipDataSource(
         val token = accessToken() ?: return null
         val path = "clip_comments?select=*,author:profiles!author_id(id,display_name,username,avatar_url)&clip_id=eq." + encode(clipId) + "&is_deleted=eq.false&order=created_at.asc"
         val rows = fetchRows(path, token) ?: return null
-        return rows.mapNotNull { row ->
+        val loaded = rows.mapNotNull { row ->
             val commentId = row.string("id") ?: return@mapNotNull null
             val authorId = row.string("author_id") ?: return@mapNotNull null
             // Never discard a real DB comment just because its author profile is unavailable.
@@ -191,6 +191,11 @@ class SupabaseClipDataSource(
                 ?: authorId.take(8)
             ClipComment(commentId, clipId, authorId, name, author?.string("avatar_url"),
                 row.string("content").orEmpty(), parseMillis(row.string("created_at")), authorId == uid)
+        }
+        val summary = NexaCommentReactions(http).load(ReactionTarget.CLIP, loaded.map { it.id }, token, uid)
+        return loaded.map { comment ->
+            val item = summary[comment.id]
+            comment.copy(reactionCount = item?.count ?: 0, myReaction = item?.mine)
         }
     }
     suspend fun addComment(clipId: String, content: String, commentId: String = Ids.newId()): ClipComment? {
@@ -207,6 +212,14 @@ class SupabaseClipDataSource(
         val profile = fetchRows("profiles?select=id,display_name,username,avatar_url&id=eq." + encode(uid) + "&limit=1", token)?.firstOrNull()
         val username = profile?.string("username") ?: "user"
         return ClipComment(commentId, clipId, uid, profile?.string("display_name") ?: username, profile?.string("avatar_url"), clean, System.currentTimeMillis(), true)
+    }
+
+    suspend fun toggleCommentReaction(commentId: String, emoji: String, currentEmoji: String?): Boolean {
+        val token = accessToken() ?: return false
+        val uid = currentUid() ?: return false
+        return NexaCommentReactions(http).toggle(
+            ReactionTarget.CLIP, commentId, emoji, currentEmoji, token, uid
+        )
     }
 
     suspend fun deleteComment(commentId: String): Boolean {

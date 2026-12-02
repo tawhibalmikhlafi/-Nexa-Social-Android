@@ -398,6 +398,13 @@ class ClipRepositoryImpl(
         }
     }
 
+    override suspend fun toggleCommentReaction(
+        commentId: String, emoji: String, currentEmoji: String?
+    ): Boolean {
+        if (sessionFlow.first() !is SessionState.RemoteAccount) return false
+        return remote?.toggleCommentReaction(commentId, emoji, currentEmoji) == true
+    }
+
     override suspend fun deleteComment(commentId: String): Boolean {
         val session = sessionFlow.first()
         if (session !is SessionState.RemoteAccount || remote == null) return false

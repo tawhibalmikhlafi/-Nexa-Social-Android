@@ -17,6 +17,8 @@ import com.nexa.social.core.supabase.boolean
 import com.nexa.social.core.supabase.string
 import com.nexa.social.data.media.MediaBucket
 import com.nexa.social.data.media.MediaStorage
+import com.nexa.social.data.remote.NexaCommentReactions
+import com.nexa.social.data.remote.ReactionTarget
 import com.nexa.social.domain.model.Group
 import com.nexa.social.domain.model.GroupComment
 import com.nexa.social.domain.model.GroupInvite
@@ -1170,7 +1172,8 @@ class GroupRepositoryImpl(
                 "(id,display_name,username,avatar_url)&order=created_at.asc,id.asc$afterFilter$pageLimit"
             val request = http.authenticatedRequest(url, token).get().build()
             when (val result = executeJsonArray(request)) {
-                is Resource.Success -> Resource.Success(result.data.map { element ->
+                is Resource.Success -> {
+                    val loaded = result.data.map { element ->
                     val row = element.asJsonObject
                     val author = row.getAsJsonObject("author")
                     val authorId = row.string("author_id").orEmpty()
@@ -1203,11 +1206,30 @@ class GroupRepositoryImpl(
                         isAuthor = true,
                         pendingSync = true
                     )
-                })
+                }
+                    val summary = NexaCommentReactions(http).load(
+                        ReactionTarget.GROUP, loaded.map { it.id }, token, uid
+                    )
+                    Resource.Success(loaded.map { comment ->
+                        val reaction = summary[comment.id]
+                        comment.copy(reactionCount = reaction?.count ?: 0, myReaction = reaction?.mine)
+                    })
+                }
                 is Resource.Failure -> Resource.Failure(result.reason)
                 Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
             }
         }
+
+    override suspend fun toggleCommentReaction(
+        commentId: String, emoji: String, currentEmoji: String?
+    ): Resource<Unit> = withContext(Dispatchers.IO) {
+        val token = accessToken.token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+        val uid = currentUid.uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+        val success = NexaCommentReactions(http).toggle(
+            ReactionTarget.GROUP, commentId, emoji, currentEmoji, token, uid
+        )
+        if (success) Resource.Success(Unit) else Resource.Failure(FailureReason.NETWORK)
+    }
 
     override suspend fun addComment(
         postId: String,
