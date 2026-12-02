@@ -28,7 +28,6 @@ import com.nexa.social.domain.model.HiddenContent
 import com.nexa.social.domain.model.Message
 import com.nexa.social.domain.model.MutedUser
 import com.nexa.social.domain.model.NexaNotification
-import com.nexa.social.domain.model.NotificationType
 import com.nexa.social.domain.model.Post
 import com.nexa.social.domain.model.PostComment
 import com.nexa.social.domain.model.PostDraft
@@ -423,8 +422,6 @@ interface NotificationRepository {
     suspend fun markAllRead()
     suspend fun delete(id: String)
     suspend fun clearAll()
-    fun observeTypeEnabled(): Flow<Map<NotificationType, Boolean>>
-    suspend fun setTypeEnabled(type: NotificationType, enabled: Boolean)
 
     /** Pulls the signed-in account's notification preferences onto this device. */
     suspend fun syncPreferences(): Boolean = false

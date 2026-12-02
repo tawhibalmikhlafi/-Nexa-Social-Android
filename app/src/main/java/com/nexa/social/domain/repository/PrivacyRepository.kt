@@ -7,5 +7,5 @@ import kotlinx.coroutines.flow.Flow
 interface PrivacyRepository {
     fun observe(): Flow<PrivacySettings>
     suspend fun load(): Resource<PrivacySettings>
-    suspend fun save(settings: PrivacySettings): Resource<PrivacySettings>
+    suspend fun save(previous: PrivacySettings, settings: PrivacySettings): Resource<PrivacySettings>
 }

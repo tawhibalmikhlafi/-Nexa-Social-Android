@@ -357,26 +357,20 @@ class PreferenceStorage(private val context: Context) {
     ) {
         context.nexaDataStore.edit { prefs ->
             prefs[Keys.notificationsEnabled] = notificationsEnabled
-            categories.forEach { (type, enabled) ->
-                val key = when (type) {
-                    NotificationType.LIKE, NotificationType.COMMENT_LIKE -> Keys.notifLike
-                    NotificationType.COMMENT -> Keys.notifComment
-                    NotificationType.REPLY -> Keys.notifReply
-                    NotificationType.FOLLOW,
-                    NotificationType.FOLLOW_REQUEST_ACCEPTED -> Keys.notifFollow
-                    NotificationType.COMMUNITY -> Keys.notifCommunity
-                    NotificationType.SPACE -> Keys.notifSpace
-                    NotificationType.MESSAGE -> Keys.notifMessages
-                    NotificationType.GROUP_JOIN_REQUEST,
-                    NotificationType.GROUP_JOIN_APPROVED,
-                    NotificationType.GROUP_JOIN_REJECTED,
-                    NotificationType.GROUP_POST_REPORT -> Keys.notifGroups
-                    NotificationType.STORY_REPLY -> Keys.notifStories
-                    NotificationType.MENTION -> Keys.notifMentions
-                    NotificationType.WELCOME, NotificationType.SYSTEM -> Keys.notifSystem
-                }
-                prefs[key] = enabled
-            }
+            prefs[Keys.notifLike] = categories[NotificationType.LIKE] ?: categories[NotificationType.COMMENT_LIKE] ?: true
+            prefs[Keys.notifComment] = categories[NotificationType.COMMENT] ?: true
+            prefs[Keys.notifReply] = categories[NotificationType.REPLY] ?: true
+            prefs[Keys.notifFollow] = categories[NotificationType.FOLLOW] ?: categories[NotificationType.FOLLOW_REQUEST_ACCEPTED] ?: true
+            prefs[Keys.notifCommunity] = categories[NotificationType.COMMUNITY] ?: true
+            prefs[Keys.notifSpace] = categories[NotificationType.SPACE] ?: true
+            prefs[Keys.notifMessages] = categories[NotificationType.MESSAGE] ?: true
+            prefs[Keys.notifGroups] = categories[NotificationType.GROUP_JOIN_REQUEST]
+                ?: categories[NotificationType.GROUP_JOIN_APPROVED]
+                ?: categories[NotificationType.GROUP_JOIN_REJECTED]
+                ?: categories[NotificationType.GROUP_POST_REPORT] ?: true
+            prefs[Keys.notifStories] = categories[NotificationType.STORY_REPLY] ?: true
+            prefs[Keys.notifMentions] = categories[NotificationType.MENTION] ?: true
+            prefs[Keys.notifSystem] = categories[NotificationType.SYSTEM] ?: categories[NotificationType.WELCOME] ?: true
         }
     }
 

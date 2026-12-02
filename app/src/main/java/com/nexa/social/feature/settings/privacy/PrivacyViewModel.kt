@@ -12,6 +12,11 @@ import com.nexa.social.domain.model.PrivacySettings
 import com.nexa.social.domain.model.SessionState
 import com.nexa.social.domain.repository.AuthRepository
 import com.nexa.social.domain.repository.PrivacyRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,7 +37,10 @@ data class PrivacyUiState(
     val error: PrivacyError? = null,
     val successNonce: Long? = null,
     val isRemote: Boolean = false,
-)
+    val loaded: Boolean = false,
+) {
+    val canEdit: Boolean get() = isRemote && loaded && !isLoading && savingKeys.isEmpty()
+}
 
 class PrivacyViewModel(
     private val repository: PrivacyRepository,
@@ -42,78 +50,81 @@ class PrivacyViewModel(
     private val _state = MutableStateFlow(PrivacyUiState())
     val state: StateFlow<PrivacyUiState> = _state.asStateFlow()
 
-    private val inFlight: MutableSet<String> = mutableSetOf()
+    private var accountId: String? = null
+    private var work: Job? = null
 
     init {
         viewModelScope.launch {
-            authRepository.session.collect { session ->
-                val remote = session is SessionState.RemoteAccount
-                _state.update { it.copy(isRemote = remote) }
-                if (remote) reload()
-                else _state.update { it.copy(isLoading = false) }
-            }
+            authRepository.session.map { (it as? SessionState.RemoteAccount)?.userId }
+                .distinctUntilChanged().collectLatest { id ->
+                    work?.cancel()
+                    accountId = id
+                    _state.value = PrivacyUiState(isRemote = id != null, isLoading = id != null)
+                    if (id != null) reload(id)
+                }
         }
     }
 
-    fun retry() = viewModelScope.launch { reload() }
+    fun retry() {
+        val id = accountId ?: return
+        if (_state.value.isLoading || work?.isActive == true) return
+        work = viewModelScope.launch { reload(id) }
+    }
 
     fun clearTransientMessages() = _state.update {
-        it.copy(error = null, successNonce = null)
+        it.copy(error = if (it.loaded) null else it.error, successNonce = null)
     }
 
     fun updateSettings(key: String, transform: (PrivacySettings) -> PrivacySettings) {
+        val id = accountId ?: return
         val current = _state.value
-        if (!current.isRemote) return
-        if (!inFlight.add(key)) return
-
+        if (!current.canEdit) return
         val previous = current.settings
         val next = transform(previous)
-        if (next == previous) {
-            inFlight.remove(key)
-            return
-        }
+        if (next == previous) return
 
-        _state.update {
-            it.copy(
-                settings = next,
-                savingKeys = it.savingKeys + key,
-                error = null,
-                successNonce = null,
-            )
-        }
-
-        viewModelScope.launch {
-            when (val result = repository.save(next)) {
+        _state.update { it.copy(savingKeys = setOf(key), error = null, successNonce = null) }
+        work = viewModelScope.launch {
+            val result = try {
+                repository.save(previous, next)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                Resource.Failure(FailureReason.GENERIC)
+            }
+            if (accountId != id) return@launch
+            when (result) {
                 is Resource.Success -> _state.update {
-                    it.copy(
-                        savingKeys = it.savingKeys - key,
-                        settings = result.data,
-                        successNonce = System.currentTimeMillis(),
-                    )
+                    it.copy(savingKeys = emptySet(), settings = result.data, successNonce = System.currentTimeMillis())
                 }
                 is Resource.Failure -> _state.update {
-                    it.copy(
-                        savingKeys = it.savingKeys - key,
-                        settings = previous,
-                        error = result.reason.toPrivacyError(),
-                    )
+                    it.copy(savingKeys = emptySet(), error = result.reason.toPrivacyError())
                 }
-                Resource.Loading -> Unit
+                Resource.Loading -> _state.update {
+                    it.copy(savingKeys = emptySet(), error = PrivacyError.Generic())
+                }
             }
-            inFlight.remove(key)
         }
     }
 
-    private suspend fun reload() {
-        _state.update { it.copy(isLoading = true, error = null) }
-        when (val result = repository.load()) {
+    private suspend fun reload(id: String) {
+        _state.update { it.copy(isLoading = true, loaded = false, error = null) }
+        val result = try {
+            repository.load()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            Resource.Failure(FailureReason.GENERIC)
+        }
+        if (accountId != id) return
+        when (result) {
             is Resource.Success -> _state.update {
-                it.copy(isLoading = false, settings = result.data)
+                it.copy(isLoading = false, loaded = true, settings = result.data)
             }
             is Resource.Failure -> _state.update {
                 it.copy(isLoading = false, error = result.reason.toPrivacyError())
             }
-            Resource.Loading -> Unit
+            Resource.Loading -> _state.update { it.copy(isLoading = false, error = PrivacyError.Generic()) }
         }
     }
 

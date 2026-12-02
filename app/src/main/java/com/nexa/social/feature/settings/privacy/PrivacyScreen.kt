@@ -65,6 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nexa.social.R
 import com.nexa.social.domain.model.AudienceType
+import com.nexa.social.domain.model.GroupInvitePolicy
 import com.nexa.social.domain.model.MessagePolicy
 import com.nexa.social.domain.model.SessionDeviceKind
 import com.nexa.social.domain.model.UserSession
@@ -76,7 +77,10 @@ import com.nexa.social.ui.components.NexaCard
 import com.nexa.social.ui.components.NexaPrimaryButton
 import com.nexa.social.ui.components.NexaSecondaryButton
 import com.nexa.social.ui.theme.NexaSpacing
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun PrivacyScreen(
@@ -97,25 +101,38 @@ fun PrivacyScreen(
     var showDevicesSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
+    var exportWriteFailed by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
         val payload = actions.exportPayload
-        if (uri != null && payload != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { stream ->
-                    stream.write(payload.toByteArray())
+        if (uri == null || payload == null) {
+            actionsViewModel.consumeExport()
+        } else {
+            scope.launch {
+                exportWriteFailed = !withContext(Dispatchers.IO) {
+                    runCatching {
+                        val output = context.contentResolver.openOutputStream(uri)
+                            ?: return@runCatching false
+                        output.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                        true
+                    }.getOrDefault(false)
                 }
+                actionsViewModel.consumeExport()
             }
         }
-        actionsViewModel.consumeExport()
     }
 
     LaunchedEffect(actions.exportPayload) {
-        val payload = actions.exportPayload ?: return@LaunchedEffect
-        exportLauncher.launch("nexa-data-${System.currentTimeMillis()}.json")
-        // payload stays until the launcher result consumes it
-        if (payload.isEmpty()) actionsViewModel.consumeExport()
+        if (actions.exportPayload != null) {
+            try {
+                exportLauncher.launch("nexa-data-${System.currentTimeMillis()}.json")
+            } catch (_: android.content.ActivityNotFoundException) {
+                exportWriteFailed = true
+                actionsViewModel.consumeExport()
+            }
+        }
     }
 
     LaunchedEffect(actions.accountDeleted) {
@@ -163,9 +180,15 @@ fun PrivacyScreen(
             }
 
             state.error?.let { ErrorBanner(it.toMessage(), onRetry = viewModel::retry) }
+            if (exportWriteFailed) {
+                ErrorBanner(stringResource(R.string.privacy_export_write_failed), onRetry = {
+                    exportWriteFailed = false
+                    actionsViewModel.exportData()
+                })
+            }
             state.successNonce?.let { SuccessBanner(stringResource(R.string.privacy_saved)) }
             actions.error?.let {
-                ErrorBanner(actionErrorMessage(it), onRetry = { actionsViewModel.clearError() })
+                ErrorBanner(actionErrorMessage(it), onRetry = { actionsViewModel.clearError() }, actionLabel = R.string.action_close)
             }
             if (actions.passwordUpdated) {
                 SuccessBanner(stringResource(R.string.privacy_password_updated))
@@ -174,7 +197,7 @@ fun PrivacyScreen(
                 SuccessBanner(stringResource(R.string.privacy_sessions_revoked))
             }
 
-            val locked = !state.isRemote
+            val locked = !state.canEdit
 
             // ── 1. Account ────────────────────────────────────────────────
             SectionHeader(
@@ -195,6 +218,23 @@ fun PrivacyScreen(
                 },
             )
 
+            ChoiceItem(
+                title = stringResource(R.string.privacy_default_post_audience),
+                subtitle = stringResource(R.string.privacy_default_post_audience_desc),
+                current = audienceLabel(
+                    state.settings.defaultPostAudience.takeUnless { it == AudienceType.MUTUALS } ?: AudienceType.ONLY_ME
+                ),
+                enabled = !locked,
+                saving = "defaultPostAudience" in state.savingKeys,
+                onClick = {
+                    pendingChoice = PendingChoice.Audience(
+                        key = "defaultPostAudience",
+                        current = state.settings.defaultPostAudience.takeUnless { it == AudienceType.MUTUALS } ?: AudienceType.ONLY_ME,
+                        title = R.string.privacy_default_post_audience,
+                    )
+                },
+            )
+
             SectionDivider()
 
             // ── 2. Posts ──────────────────────────────────────────────────
@@ -203,20 +243,6 @@ fun PrivacyScreen(
                 title = stringResource(R.string.privacy_section_posts),
                 subtitle = stringResource(R.string.privacy_section_posts_desc),
             )
-            ChoiceItem(
-                title = stringResource(R.string.privacy_default_post_audience),
-                subtitle = stringResource(R.string.privacy_default_post_audience_desc),
-                current = audienceLabel(state.settings.defaultPostAudience),
-                enabled = !locked,
-                saving = "defaultPostAudience" in state.savingKeys,
-                onClick = {
-                    pendingChoice = PendingChoice.Audience(
-                        key = "defaultPostAudience",
-                        current = state.settings.defaultPostAudience,
-                    )
-                },
-            )
-
             SectionDivider()
 
             // ── 3. Stories ────────────────────────────────────────────────
@@ -235,35 +261,10 @@ fun PrivacyScreen(
                     pendingChoice = PendingChoice.Audience(
                         key = "storyAudience",
                         current = state.settings.storyAudience,
+                        title = R.string.privacy_story_audience,
                     )
                 },
             )
-            ChoiceItem(
-                title = stringResource(R.string.privacy_story_replies),
-                subtitle = stringResource(R.string.privacy_story_replies_desc),
-                current = audienceLabel(state.settings.storyRepliesFrom),
-                enabled = !locked,
-                saving = "storyRepliesFrom" in state.savingKeys,
-                onClick = {
-                    pendingChoice = PendingChoice.Audience(
-                        key = "storyRepliesFrom",
-                        current = state.settings.storyRepliesFrom,
-                    )
-                },
-            )
-            SwitchItem(
-                title = stringResource(R.string.privacy_story_sharing),
-                subtitle = stringResource(R.string.privacy_story_sharing_desc),
-                checked = state.settings.storySharingEnabled,
-                enabled = !locked,
-                saving = "storySharingEnabled" in state.savingKeys,
-                onChange = {
-                    viewModel.updateSettings("storySharingEnabled") {
-                        it.copy(storySharingEnabled = !it.storySharingEnabled)
-                    }
-                },
-            )
-
             SectionDivider()
 
             // ── 4. Profile ────────────────────────────────────────────────
@@ -330,29 +331,13 @@ fun PrivacyScreen(
                     )
                 },
             )
-            SwitchItem(
-                title = stringResource(R.string.privacy_read_receipts),
-                subtitle = stringResource(R.string.privacy_read_receipts_desc),
-                checked = state.settings.showReadReceipts,
+            ChoiceItem(
+                title = stringResource(R.string.privacy_group_invites_from),
+                subtitle = stringResource(R.string.privacy_group_invites_summary),
+                current = groupInviteLabel(state.settings.groupInvitesFrom),
                 enabled = !locked,
-                saving = "showReadReceipts" in state.savingKeys,
-                onChange = {
-                    viewModel.updateSettings("showReadReceipts") {
-                        it.copy(showReadReceipts = !it.showReadReceipts)
-                    }
-                },
-            )
-            SwitchItem(
-                title = stringResource(R.string.privacy_hide_notification_content),
-                subtitle = stringResource(R.string.privacy_hide_notification_content_desc),
-                checked = state.settings.hideNotificationContent,
-                enabled = !locked,
-                saving = "hideNotificationContent" in state.savingKeys,
-                onChange = {
-                    viewModel.updateSettings("hideNotificationContent") {
-                        it.copy(hideNotificationContent = !it.hideNotificationContent)
-                    }
-                },
+                saving = "groupInvitesFrom" in state.savingKeys,
+                onClick = { pendingChoice = PendingChoice.GroupInvites(state.settings.groupInvitesFrom) },
             )
 
             SectionDivider()
@@ -364,19 +349,6 @@ fun PrivacyScreen(
                 subtitle = stringResource(R.string.privacy_section_interactions_desc),
             )
             ChoiceItem(
-                title = stringResource(R.string.privacy_who_can_comment),
-                subtitle = stringResource(R.string.privacy_who_can_comment_desc),
-                current = audienceLabel(state.settings.whoCanComment),
-                enabled = !locked,
-                saving = "whoCanComment" in state.savingKeys,
-                onClick = {
-                    pendingChoice = PendingChoice.Audience(
-                        key = "whoCanComment",
-                        current = state.settings.whoCanComment,
-                    )
-                },
-            )
-            ChoiceItem(
                 title = stringResource(R.string.privacy_who_can_react),
                 subtitle = stringResource(R.string.privacy_who_can_react_desc),
                 current = audienceLabel(state.settings.whoCanReact),
@@ -386,23 +358,10 @@ fun PrivacyScreen(
                     pendingChoice = PendingChoice.Audience(
                         key = "whoCanReact",
                         current = state.settings.whoCanReact,
+                        title = R.string.privacy_who_can_react,
                     )
                 },
             )
-            ChoiceItem(
-                title = stringResource(R.string.privacy_who_can_mention),
-                subtitle = stringResource(R.string.privacy_who_can_mention_desc),
-                current = audienceLabel(state.settings.whoCanMention),
-                enabled = !locked,
-                saving = "whoCanMention" in state.savingKeys,
-                onClick = {
-                    pendingChoice = PendingChoice.Audience(
-                        key = "whoCanMention",
-                        current = state.settings.whoCanMention,
-                    )
-                },
-            )
-
             SectionDivider()
 
             // ── 7. Blocking & Restrictions ────────────────────────────────
@@ -437,19 +396,6 @@ fun PrivacyScreen(
                     }
                 },
             )
-            SwitchItem(
-                title = stringResource(R.string.privacy_allow_suggestions),
-                subtitle = stringResource(R.string.privacy_allow_suggestions_desc),
-                checked = state.settings.allowSuggestions,
-                enabled = !locked,
-                saving = "allowSuggestions" in state.savingKeys,
-                onChange = {
-                    viewModel.updateSettings("allowSuggestions") {
-                        it.copy(allowSuggestions = !it.allowSuggestions)
-                    }
-                },
-            )
-
             SectionDivider()
 
             // ── 9. Security ───────────────────────────────────────────────
@@ -505,21 +451,18 @@ fun PrivacyScreen(
             AudienceType.FOLLOWERS to stringResource(R.string.privacy_audience_followers),
             AudienceType.MUTUALS to stringResource(R.string.privacy_audience_mutuals),
             AudienceType.ONLY_ME to stringResource(R.string.privacy_audience_only_me),
-        )
+        ).filterNot { (value, _) -> choice.key == "defaultPostAudience" && value == AudienceType.MUTUALS }
         ChoiceDialog(
-            title = audienceLabel(choice.current),
+            title = stringResource(choice.title),
             current = choice.current,
             options = options,
             onDismiss = { pendingChoice = null },
             onSelect = { value ->
                 viewModel.updateSettings(choice.key) { s ->
                     when (choice.key) {
-                        "defaultPostAudience" -> s.copy(defaultPostAudience = value)
                         "storyAudience" -> s.copy(storyAudience = value)
-                        "storyRepliesFrom" -> s.copy(storyRepliesFrom = value)
-                        "whoCanComment" -> s.copy(whoCanComment = value)
+                        "defaultPostAudience" -> s.copy(defaultPostAudience = value)
                         "whoCanReact" -> s.copy(whoCanReact = value)
-                        "whoCanMention" -> s.copy(whoCanMention = value)
                         else -> s
                     }
                 }
@@ -542,6 +485,19 @@ fun PrivacyScreen(
             onDismiss = { pendingChoice = null },
             onSelect = { value ->
                 viewModel.updateSettings("messagesFrom") { it.copy(messagesFrom = value) }
+                pendingChoice = null
+            },
+        )
+    }
+
+    (pendingChoice as? PendingChoice.GroupInvites)?.let { choice ->
+        ChoiceDialog(
+            title = stringResource(R.string.privacy_group_invites_from),
+            current = choice.current,
+            options = GroupInvitePolicy.entries.map { it to groupInviteLabel(it) },
+            onDismiss = { pendingChoice = null },
+            onSelect = { value ->
+                viewModel.updateSettings("groupInvitesFrom") { it.copy(groupInvitesFrom = value) }
                 pendingChoice = null
             },
         )
@@ -964,9 +920,12 @@ private fun relativeSessionTime(millis: Long?): String {
 
 // ── Internal state types ───────────────────────────────────────────────
 private sealed interface PendingChoice {
+    data class GroupInvites(val current: GroupInvitePolicy) : PendingChoice
+
     data class Audience(
         val key: String,
         val current: AudienceType,
+        val title: Int,
     ) : PendingChoice
 
     data class MessageChoice(
@@ -1148,7 +1107,7 @@ private fun <T> ChoiceDialog(
 }
 
 @Composable
-private fun ErrorBanner(message: String, onRetry: () -> Unit) {
+private fun ErrorBanner(message: String, onRetry: () -> Unit, actionLabel: Int = R.string.action_retry) {
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
         modifier = Modifier.fillMaxWidth(),
@@ -1173,7 +1132,7 @@ private fun ErrorBanner(message: String, onRetry: () -> Unit) {
             )
             TextButton(onClick = onRetry) {
                 Icon(Icons.Filled.Refresh, contentDescription = null)
-                Text(stringResource(R.string.action_retry))
+                Text(stringResource(actionLabel))
             }
         }
     }
@@ -1211,6 +1170,13 @@ private fun audienceLabel(value: AudienceType): String = when (value) {
     AudienceType.FOLLOWERS -> stringResource(R.string.privacy_audience_followers)
     AudienceType.MUTUALS -> stringResource(R.string.privacy_audience_mutuals)
     AudienceType.ONLY_ME -> stringResource(R.string.privacy_audience_only_me)
+}
+
+@Composable
+private fun groupInviteLabel(value: GroupInvitePolicy): String = when (value) {
+    GroupInvitePolicy.EVERYONE -> stringResource(R.string.privacy_audience_everyone)
+    GroupInvitePolicy.FOLLOWERS -> stringResource(R.string.privacy_audience_followers)
+    GroupInvitePolicy.NOBODY -> stringResource(R.string.privacy_audience_nobody)
 }
 
 @Composable

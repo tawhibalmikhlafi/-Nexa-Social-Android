@@ -119,19 +119,11 @@ class NotificationRepositoryImpl(
         persist()
     }
 
-    override fun observeTypeEnabled(): Flow<Map<NotificationType, Boolean>> = prefs.notificationTypeEnabled
-
-    override suspend fun setTypeEnabled(type: NotificationType, enabled: Boolean) {
-        prefs.setNotificationTypeEnabled(type, enabled)
-    }
-
     override suspend fun syncPreferences(): Boolean {
         val remoteStore = remote ?: return false
         val uid = (prefs.session.first() as? SessionState.RemoteAccount)?.userId ?: return false
         val remotePreferences = remoteStore.loadPreferences(uid) ?: return false
-        if (remotePreferences.second.isEmpty()) {
-            return persistPreferences()
-        }
+        if ((prefs.session.first() as? SessionState.RemoteAccount)?.userId != uid) return false
         prefs.applyNotificationPreferences(remotePreferences.first, remotePreferences.second)
         return true
     }

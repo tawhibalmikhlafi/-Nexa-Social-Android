@@ -93,6 +93,8 @@ import com.nexa.social.feature.safety.SafetyScreen
 import com.nexa.social.feature.settings.privacy.PrivacyScreen
 import com.nexa.social.feature.search.SearchScreen
 import com.nexa.social.feature.settings.SettingsScreen
+import com.nexa.social.feature.settings.SettingsViewModel
+import com.nexa.social.feature.settings.NotificationSettingsScreen
 import com.nexa.social.feature.spaces.CreateSpaceScreen
 import com.nexa.social.feature.spaces.SpaceDetailScreen
 import com.nexa.social.feature.spaces.SpacesScreen
@@ -109,6 +111,8 @@ import com.nexa.social.ui.components.rememberNexaRefresh
 @Composable
 fun NexaRoot() {
     val navController = rememberNavController()
+    val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory)
+    LaunchedEffect(settingsViewModel) { settingsViewModel.activateNotificationSettings() }
     val messagesViewModel: MessagesViewModel = viewModel(factory = MessagesViewModel.Factory)
     val conversations by messagesViewModel.conversations.collectAsStateWithLifecycle()
     val unreadMessagesCount = conversations.sumOf { it.unreadCount }.coerceAtLeast(0)
@@ -351,6 +355,7 @@ fun NexaRoot() {
 
                 composable(NexaDestinations.MESSAGES) {
                     MessagesScreen(
+                        onNotificationSettings = { navController.navigate(NexaDestinations.NOTIFICATION_SETTINGS) },
                         onOpenConversation = { id -> navController.navigate(NexaDestinations.conversation(id)) },
                         onOpenProfile = { navController.navigate(NexaDestinations.PROFILE) },
                         onNotifications = { navController.navigate(NexaDestinations.NOTIFICATIONS) },
@@ -405,6 +410,7 @@ fun NexaRoot() {
 
                 composable(NexaDestinations.NOTIFICATIONS) {
                     NotificationsScreen(
+                        onNotificationSettings = { navController.navigate(NexaDestinations.NOTIFICATION_SETTINGS) },
                         onBack = { navController.popBackStack() },
                         onOpenProfile = { id -> navController.navigate(NexaDestinations.user(id)) },
                         onOpen = { notification ->
@@ -428,19 +434,16 @@ fun NexaRoot() {
                     SettingsScreen(
                         onBack = { navController.popBackStack() },
                         onAppearance = { navController.navigate(NexaDestinations.APPEARANCE) },
+                        onNotificationSettings = { navController.navigate(NexaDestinations.NOTIFICATION_SETTINGS) },
                         onSignedOut = { navController.enterWelcome() },
-                        onSaved = { navController.navigate(NexaDestinations.SAVED) },
-                        onClips = { navController.navigate(NexaDestinations.CLIPS) },
-                        onAchievements = { navController.navigate(NexaDestinations.ACHIEVEMENTS) },
-                        onSafety = { navController.navigate(NexaDestinations.SAFETY) },
                         onPrivacy = { navController.navigate(NexaDestinations.PRIVACY) },
-                        onAi = { navController.navigate(NexaDestinations.AI) },
-                        onLabs = { navController.navigate(NexaDestinations.LABS) },
                         onEditProfile = { navController.navigate(NexaDestinations.EDIT_PROFILE) },
-                        onMessages = { navController.navigate(NexaDestinations.MESSAGES) },
-                        onGroups = { navController.navigate(NexaDestinations.GROUPS) },
-                        onFriends = { navController.navigate(NexaDestinations.FRIENDS) }
+                        viewModel = settingsViewModel,
                     )
+                }
+
+                composable(NexaDestinations.NOTIFICATION_SETTINGS) {
+                    NotificationSettingsScreen(onBack = { navController.popBackStack() }, viewModel = settingsViewModel)
                 }
 
                 composable(NexaDestinations.APPEARANCE) {
