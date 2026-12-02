@@ -666,6 +666,7 @@
     <string name="error_unsupported_file">نوع الملف غير مدعوم. اختر صورة.</string>
 
     <!-- Startup diagnostics -->
+    <string name="crash_dialog_copy">نسخ التقرير كاملًا</string>
     <string name="crash_dialog_title">أُغلق التطبيق بشكل غير متوقع</string>
     <string name="crash_dialog_body">توقّف التشغيل السابق بشكل غير متوقع. تساعد التفاصيل التقنية التالية في إصلاح المشكلة.</string>
 
