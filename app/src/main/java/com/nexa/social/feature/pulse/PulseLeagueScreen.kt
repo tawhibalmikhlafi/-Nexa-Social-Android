@@ -107,9 +107,11 @@ internal fun PulseLeagueScreen(
     var body by rememberSaveable(selectedId) { mutableStateOf("") }
     var entryImage by rememberSaveable(selectedId) { mutableStateOf<String?>(null) }
     var entryVideo by rememberSaveable(selectedId) { mutableStateOf<String?>(null) }
+    var entryAudio by rememberSaveable(selectedId) { mutableStateOf<String?>(null) }
     var uploadProgress by remember { mutableFloatStateOf(0f) }
-    val imagePicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){entryImage=uri.toString();entryVideo=null}}
-    val videoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){entryVideo=uri.toString();entryImage=null}}
+    val imagePicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){entryImage=uri.toString();entryVideo=null;entryAudio=null}}
+    val videoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){entryVideo=uri.toString();entryImage=null;entryAudio=null}}
+    val audioPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){entryAudio=uri.toString();entryVideo=null;entryImage=null}}
     var minutes by rememberSaveable { mutableStateOf(15L) }
     var invitePicker by rememberSaveable { mutableStateOf(false) }
     var inviteFriends by remember { mutableStateOf<List<PulseFriend>>(emptyList()) }
@@ -299,24 +301,26 @@ internal fun PulseLeagueScreen(
                                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                         TextButton(onClick={imagePicker.launch("image/*")},enabled=!busy){Text("📷 صورة")}
                                         TextButton(onClick={videoPicker.launch("video/*")},enabled=!busy){Text("🎬 فيديو")}
+                                        TextButton(onClick={audioPicker.launch("audio/*")},enabled=!busy){Text("🎙️ صوت")}
                                     }
                                     entryImage?.let{AsyncImage(model=it,contentDescription="الصورة المختارة",modifier=Modifier.fillMaxWidth().heightIn(max=250.dp).clip(RoundedCornerShape(16.dp)))}
                                     entryVideo?.let{PulseVideoPreview(it)}
-                                    if(entryImage!=null||entryVideo!=null)TextButton(onClick={entryImage=null;entryVideo=null},enabled=!busy){Text("إزالة الوسائط")}
+                                    entryAudio?.let{PulseAudioPreview(it)}
+                                    if(entryImage!=null||entryVideo!=null||entryAudio!=null)TextButton(onClick={entryImage=null;entryVideo=null;entryAudio=null},enabled=!busy){Text("إزالة الوسائط")}
                                 }
                                 PulseActionButton(onClick={
                                     val repo=repository
                                     if(repo!=null&&!busy){
                                         busy=true;uploadProgress=0f;notice=""
                                         scope.launch{
-                                            val ok=repo.leaguePublishMedia(selectedId,body,entryImage,entryVideo){p->uploadProgress=p}
+                                            val ok=repo.leaguePublishMedia(selectedId,body,entryImage,entryVideo,entryAudio){p->uploadProgress=p}
                                             busy=false
                                             notice=if(ok)"تم نشر المشاركة" else "تعذر نشر المشاركة؛ تحقق من الاتصال وحجم الملف."
-                                            if(ok){body="";entryImage=null;entryVideo=null;revision++}
+                                            if(ok){body="";entryImage=null;entryVideo=null;entryAudio=null;revision++}
                                         }
                                     }
-                                }, enabled = !busy && !error && PulseInputRules.validEntry(body,entryImage,entryVideo), modifier = Modifier.fillMaxWidth()) { Text("إرسال المشاركة") }
-                                if(busy&&(entryImage!=null||entryVideo!=null)){
+                                }, enabled = !busy && !error && (PulseInputRules.validEntry(body,entryImage,entryVideo)||(entryAudio!=null && body.trim().length<=1000)), modifier = Modifier.fillMaxWidth()) { Text("إرسال المشاركة") }
+                                if(busy&&(entryImage!=null||entryVideo!=null||entryAudio!=null)){
                                     LinearProgressIndicator(progress={uploadProgress.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())
                                     Text("الرفع: ${(uploadProgress*100).toInt()}%")
                                 }
@@ -359,6 +363,7 @@ internal fun PulseLeagueScreen(
                         if(repository!=null){
                             e.str("image_path").takeIf{it.isNotBlank()}?.let{AsyncImage(model=repository.leagueMediaUrl(it,false),contentDescription="صورة المنافسة",modifier=Modifier.fillMaxWidth().heightIn(max=300.dp).clip(RoundedCornerShape(16.dp)))}
                             e.str("video_path").takeIf{it.isNotBlank()}?.let{PulseVideoPreview(repository.leagueMediaUrl(it,true))}
+                            e.str("audio_path").takeIf{it.isNotBlank()}?.let{PulseAudioPreview(repository.leagueAudioUrl(it))}
                         }
                         Text("${e.num("votes")} صوت", color = gold)
                         if (open && e.str("user_id") != uid) {
