@@ -110,26 +110,47 @@ fun PulseScreen(
     val prompt = daily.prompt
 
     Column(modifier = Modifier.fillMaxSize()) {
-        NexaTopBar(title = stringResource(R.string.pulse_title), onBack = onBack)
+        NexaTopBar(
+            title = stringResource(R.string.pulse_title),
+            onBack = onBack,
+            actions = {
+                IconButton(onClick = { viewModel.refreshDaily() }, enabled = !daily.loading) {
+                    Icon(Icons.Filled.Refresh, contentDescription = "تحديث نبض")
+                }
+            }
+        )
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = NexaSpacing.xxxl),
             verticalArrangement = Arrangement.spacedBy(NexaSpacing.md)
         ) {
             item {
-                NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
-                    Text("⚡ نبض اليوم", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg), emphasized = true, padding = 18) {
+                    NexaEngagementHeader(
+                        title = "⚡ نبض اليوم",
+                        detail = "تحدٍّ جديد كل يوم · شارك بصورة أو فيديو أو كتابة",
+                        count = if (daily.loading) null else daily.entries.size
+                    )
                     when {
-                        daily.loading -> Text("جارٍ تحميل تحدي اليوم…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        prompt == null -> Text(
-                            daily.message ?: "لا يوجد تحدٍ منشور الآن. سيظهر التحدي هنا عندما ينشره فريق Nexa.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        daily.loading -> Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                            Text("جارٍ تحميل تحدي اليوم…", color = MaterialTheme.colorScheme.onSurface)
+                        }
+                        prompt == null -> Column {
+                            Text(
+                                daily.message ?: "لا يوجد تحدٍ منشور الآن. سيظهر عندما يُنشر التحدي القادم.",
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            TextButton(onClick = { viewModel.refreshDaily() }) { Text("إعادة المحاولة") }
+                        }
                         else -> {
                             val activePrompt = requireNotNull(prompt)
-                            Text(activePrompt.title, style = MaterialTheme.typography.titleMedium)
+                            Text(activePrompt.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                             if (activePrompt.description.isNotBlank()) {
-                                Text(activePrompt.description, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(activePrompt.description, color = MaterialTheme.colorScheme.onSurface)
                             }
                             val remaining = runCatching { Duration.between(Instant.now(), Instant.parse(activePrompt.endsAt)).toMinutes().coerceAtLeast(0) }.getOrNull()
                             Text(
@@ -137,10 +158,12 @@ fun PulseScreen(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
-                            Button(onClick = {
+                            TextButton(onClick = {
                                 val shareText = "⚡ نبض Nexa اليوم: ${activePrompt.title}\n${activePrompt.description}\nشاركنا إجابتك داخل تطبيق Nexa Social."
-                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, shareText) }, "مشاركة تحدّي نبض"))
-                            }, modifier = Modifier.fillMaxWidth()) { Text("شارك التحدّي خارج Nexa") }
+                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"; putExtra(Intent.EXTRA_TEXT, shareText)
+                                }, "مشاركة تحدّي نبض"))
+                            }) { Text("↗ مشاركة تحدي اليوم") }
                             Text(
                                 if (daily.myEntryId != null) "شاركت في تحدي اليوم — يمكنك استكشاف مشاركات المجتمع."
                                 else "شارك بإجابة واحدة، واجعل نبض Nexa يبدأ منك.",
@@ -156,16 +179,32 @@ fun PulseScreen(
                                     minLines = 2,
                                     maxLines = 4
                                 )
-                                Button(
-                                    onClick = { imagePicker.launch("image/*") },
-                                    enabled = !daily.submitting && selectedVideoUri == null,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) { Text(if (selectedImageUri == null) "إرفاق صورة (حتى 5MB)" else "تغيير الصورة") }
-                                Button(
-                                    onClick = { videoPicker.launch("video/*") },
-                                    enabled = !daily.submitting && selectedImageUri == null,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) { Text(if (selectedVideoUri == null) "إرفاق فيديو (حتى 50MB)" else "تغيير الفيديو") }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = { imagePicker.launch("image/*") },
+                                        enabled = !daily.submitting,
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text(if (selectedImageUri == null) "▧ صورة" else "تغيير الصورة") }
+                                    Button(
+                                        onClick = { videoPicker.launch("video/*") },
+                                        enabled = !daily.submitting,
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text(if (selectedVideoUri == null) "▶ فيديو" else "تغيير الفيديو") }
+                                }
+                                Text(
+                                    "صورة حتى 5MB أو فيديو حتى 50MB",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                if (selectedImageUri != null || selectedVideoUri != null) {
+                                    TextButton(
+                                        onClick = { selectedImageUri = null; selectedVideoUri = null },
+                                        enabled = !daily.submitting
+                                    ) { Text("✕ إزالة المرفق", color = MaterialTheme.colorScheme.error) }
+                                }
                                 TextButton(
                                     onClick = { showWorldPicker = true },
                                     enabled = !daily.submitting,
@@ -185,25 +224,50 @@ fun PulseScreen(
                                     Text("معاينة الفيديو", color = MaterialTheme.colorScheme.primary)
                                     PulseVideoPreview(uri.toString())
                                 }
+                                Text(
+                                    entryText.length.toString() + "/1000",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                                 Button(
                                     onClick = {
                                         viewModel.publish(
-                                            entryText,
-                                            selectedImageUri?.toString(),
-                                            selectedVideoUri?.toString(),
-                                            selectedWorldId,
-                                            selectedWorldName
-                                        )
+                                            entryText, selectedImageUri, selectedVideoUri,
+                                            selectedWorldId, selectedWorldName
+                                        ) { published ->
+                                            if (published) {
+                                                entryText = ""
+                                                selectedImageUri = null
+                                                selectedVideoUri = null
+                                                selectedWorldId = null
+                                                selectedWorldName = null
+                                            }
+                                        }
                                     },
-                                    enabled = (entryText.isNotBlank() || selectedImageUri != null || selectedVideoUri != null) && !daily.submitting,
+                                    enabled = PulseInputRules.validEntry(
+                                        entryText, selectedImageUri, selectedVideoUri
+                                    ) && !daily.submitting,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(if (daily.submitting) "جارٍ الرفع والنشر…" else "انشر مشاركتك")
+                                    Text(if (daily.submitting) "جارٍ الرفع والنشر…" else "⚡ انشر مشاركتك")
+                                }
+                                if (daily.submitting) {
+                                    daily.uploadProgress?.let { progress ->
+                                        LinearProgressIndicator(
+                                            progress = { progress.coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Text(
+                                            if (progress >= 1f) "تم تحميل الملف · جارٍ حفظ المشاركة"
+                                            else "رفع الملف: " + (progress * 100).toInt() + "%",
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    } ?: Text("جارٍ إعداد النشر...", color = MaterialTheme.colorScheme.onSurface)
                                 }
                             } else {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("مشاركتك منشورة", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
-                                    IconButton(onClick = { viewModel.deleteMyEntry() }) {
+                                    IconButton(onClick = { confirmingEntryDeletion = true }, enabled = !daily.submitting) {
                                         Icon(Icons.Filled.Delete, contentDescription = "حذف مشاركتي")
                                     }
                                 }
@@ -211,10 +275,9 @@ fun PulseScreen(
                         }
                     }
                     daily.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    friendsState.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                     if (!daily.loading && daily.prompt != null) {
                         Text(
-                            "المشاركات: ${daily.entries.size}",
+                            "المشاركات المعروضة: ${daily.entries.size}" + if (daily.hasMoreEntries) " · يتوفر المزيد" else "",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
