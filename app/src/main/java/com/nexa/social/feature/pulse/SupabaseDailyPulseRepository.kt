@@ -660,16 +660,19 @@ class SupabaseDailyPulseRepository(
 
 
 
+    fun leagueAudioUrl(path:String):String = config.normalizedUrl+"/storage/v1/object/public/"+MediaBucket.PULSE_AUDIO.id+"/"+path
+
     fun leagueMediaUrl(path: String, video: Boolean): String =
         if (video) publicVideoUrl(path) else publicImageUrl(path)
 
-    suspend fun leaguePublishMedia(eventId: String, text: String, imageUri: String?, videoUri: String?, progress: (Float)->Unit): Boolean = withContext(Dispatchers.IO) {
-        if (!PulseInputRules.validEntry(text,imageUri,videoUri)) return@withContext false
+    suspend fun leaguePublishMedia(eventId: String, text: String, imageUri: String?, videoUri: String?, audioUri:String?, progress: (Float)->Unit): Boolean = withContext(Dispatchers.IO) {
+        if(listOfNotNull(imageUri,videoUri,audioUri).size>1 || text.trim().length>1000 || (text.isBlank() && imageUri==null && videoUri==null && audioUri==null)) return@withContext false
         val uid = currentUid() ?: return@withContext false
         val token = accessToken() ?: return@withContext false
-        val storage = if (imageUri != null || videoUri != null) mediaStorage ?: return@withContext false else null
+        val storage = if (imageUri != null || videoUri != null || audioUri != null) mediaStorage ?: return@withContext false else null
         var imagePath: String? = null
         var videoPath: String? = null
+        var audioPath:String?=null
         if (imageUri != null) {
             val path = "$uid/${UUID.randomUUID()}.jpg"
             if (storage?.uploadImage(imageUri,MediaBucket.PULSE,path,progress) !is Resource.Success) return@withContext false
@@ -681,13 +684,20 @@ class SupabaseDailyPulseRepository(
             if(storage?.uploadVideoToBucket(videoUri,MediaBucket.PULSE_VIDEO,path,50L*1024*1024,progress) !is Resource.Success) return@withContext false
             videoPath=path
         }
+        if(audioUri!=null){
+            val extension=Uri.parse(audioUri).lastPathSegment?.substringAfterLast('.', "")?.lowercase().let{if(it in setOf("mp3","m4a","aac","ogg","wav","webm","flac","3gp"))it else "m4a"}
+            val path="$uid/${UUID.randomUUID()}.$extension"
+            if(storage?.uploadPulseAudio(audioUri,path,progress) !is Resource.Success)return@withContext false
+            audioPath=path
+        }
         val payload=JsonObject().apply{
             addProperty("event_id",eventId);addProperty("body",text.trim())
             imagePath?.let{addProperty("image_path",it)}
             videoPath?.let{addProperty("video_path",it)}
+            audioPath?.let{addProperty("audio_path",it)}
         }
         val ok=http.execute(http.authenticatedRequest("$rest/pulse_league_entries",token).header("Prefer","return=minimal").post(http.jsonBody(payload)).build()).getOrNull()?.successful==true
-        if(!ok){imagePath?.let{storage?.deleteObject(MediaBucket.PULSE,it)};videoPath?.let{storage?.deleteObject(MediaBucket.PULSE_VIDEO,it)}}
+        if(!ok){imagePath?.let{storage?.deleteObject(MediaBucket.PULSE,it)};videoPath?.let{storage?.deleteObject(MediaBucket.PULSE_VIDEO,it)};audioPath?.let{storage?.deleteObject(MediaBucket.PULSE_AUDIO,it)}}
         ok
     }
 
