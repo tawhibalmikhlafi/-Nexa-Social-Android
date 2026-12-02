@@ -38,22 +38,25 @@ internal val pulseLeagueSections = listOf(
     Triple("season","🏆","البطولات الموسمية"), Triple("board","📊","لوحة المتصدرين"),
     Triple("xp","💎","نقاط الخبرة"), Triple("streak","🔥","سلسلة النبض"),
     Triple("rewards","🎁","صندوق المكافآت"), Triple("hall","👑","قاعة المشاهير"),
-    Triple("smart","✨","النبض الذكي"), Triple("create","➕","إنشاء تحدٍّ"),
+    Triple("create","➕","إنشاء تحدٍّ"),
     Triple("votes","🗳️","التصويت المباشر"), Triple("custom","🎯","تحديات المجتمع")
-)
+) + pulseCitySections
 
 @Composable
 internal fun PulseLeagueLauncher(onOpen: (String) -> Unit) {
     PulseGlassCard(accent = cyan, emphasized = true) {
         Text("مدينة النبض", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
         Text("تحديات حية • منافسات • مكافآت", color = cyan, style = MaterialTheme.typography.bodySmall)
-        pulseLeagueSections.chunked(2).forEach { pair ->
+        var expanded by rememberSaveable { mutableStateOf(false) }
+        val featured = if (expanded) pulseLeagueSections else pulseLeagueSections.filter { it.first in setOf("live","duel","season","radar","identity","shop") }
+        featured.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { item ->
                     PulseShortcut(item.second, item.third, Modifier.weight(1f)) { onOpen(item.first) }
                 }
             }
         }
+        TextButton(onClick = { expanded = !expanded }) { Text(if(expanded) "عرض أقل" else "عرض جميع أقسام المدينة") }
     }
 }
 
@@ -67,6 +70,10 @@ internal fun PulseLeagueScreen(
     onFriendChallenges: () -> Unit,
     onAI: () -> Unit
 ) {
+    if (section in setOf("radar","identity","shop","wallet","gifts","map")) {
+        PulseCityExtras(section, repository, onBack, onSection)
+        return
+    }
     var selectedId by rememberSaveable(section) { mutableStateOf("") }
     var period by rememberSaveable(section) { mutableStateOf(if (section == "hall") "all" else "week") }
     var revision by remember { mutableIntStateOf(0) }
@@ -94,16 +101,17 @@ internal fun PulseLeagueScreen(
     var kind by rememberSaveable { mutableStateOf("custom") }
     var hours by rememberSaveable { mutableStateOf(24L) }
     var body by rememberSaveable(selectedId) { mutableStateOf("") }
-    var topic by rememberSaveable { mutableStateOf("") }
-    var suggestion by rememberSaveable { mutableStateOf("") }
+    var minutes by rememberSaveable { mutableStateOf(15L) }
+    var invitePicker by rememberSaveable { mutableStateOf(false) }
+    var inviteFriends by remember { mutableStateOf<List<PulseFriend>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val selected = events.firstOrNull { it.str("id") == selectedId }
     val eventKinds = when(section) {
         "season" -> setOf("weekly","monthly")
-        "live","duel","world","team","custom" -> setOf(section)
-        else -> setOf("custom","live","duel","team","world","weekly","monthly")
+        "live","duel","world","team","custom","lightning","private","charity","talent","creative","collab","country","opinion" -> setOf(section)
+        else -> setOf("custom","live","duel","team","world","weekly","monthly","lightning","private","charity","talent","creative","collab","country","opinion")
     }
-    val isEventSection = section in setOf("live","duel","world","team","season","custom","votes")
+    val isEventSection = section in setOf("live","duel","world","team","season","custom","votes","lightning","private","charity","talent","creative","collab","country","opinion")
     val back: () -> Unit = { if (selectedId.isNotBlank()) { selectedId = ""; offset = 0 } else onBack() }
     BackHandler(onBack = back)
 
@@ -170,7 +178,7 @@ internal fun PulseLeagueScreen(
         busy = true
         notice = ""
         scope.launch {
-            val ok = repository.leagueWrite(name, selectedId, value, extra, actionKind, hours)
+            val ok = repository.leagueWrite(name, selectedId, value, extra, actionKind, hours, if(actionKind=="lightning") minutes else null)
             busy = false
             notice = if (ok) "تم بنجاح" else "تعذر التنفيذ؛ تحقق من الاتصال أو شروط التحدي."
             if (ok) { done(); revision++ }
@@ -202,8 +210,8 @@ internal fun PulseLeagueScreen(
                             FilterChip(selected = archived, onClick = { archived = true }, label = { Text("الأرشيف") })
                         }
                         if (section == "duel") PulseActionButton(onClick = onFriendChallenges, modifier = Modifier.fillMaxWidth()) { Text("تحدَّ صديقًا") }
-                        if (section == "duel" || section == "team" || section == "live" || section == "custom") {
-                            TextButton(onClick = { onSection("create") }) { Text("إنشاء منافسة") }
+                        if (section in setOf("duel","team","live","custom","lightning","private","charity","talent","creative","collab","country","opinion")) {
+                            TextButton(onClick = { kind = section; onSection("create") }) { Text("إنشاء منافسة") }
                         }
                     }
                 }
@@ -239,7 +247,18 @@ internal fun PulseLeagueScreen(
                         Text(event.str("title"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Text(event.str("description"))
                         val left = event.endTime()?.let { Duration.between(Instant.now(), it).toHours().coerceAtLeast(0) } ?: 0
-                        Text(if (open) "متبقي تقريبًا: ${left} ساعة" else "انتهت المنافسة", color = gold)
+                        val remainingMinutes = event.endTime()?.let { Duration.between(Instant.now(),it).toMinutes().coerceAtLeast(0) } ?: 0
+                        Text(if (open) "متبقي: ${left} ساعة و${remainingMinutes%60} دقيقة" else "انتهت المنافسة", color = gold)
+                        if(open && event.str("kind")=="private" && event.str("creator_id")==uid){
+                            Text("هذا التحدي مرئي لك وللأصدقاء المدعوين فقط.",color=cyan)
+                            TextButton(onClick={
+                                scope.launch {
+                                    val friends=repository?.loadMutualFriends()
+                                    inviteFriends=friends.orEmpty()
+                                    invitePicker=true
+                                }
+                            },enabled=!busy){Text("دعوة أصدقاء")}
+                        }
                         if (open && mine == null && !loading && !error) {
                             when (event.str("kind")) {
                                 "team" -> {
@@ -357,33 +376,17 @@ internal fun PulseLeagueScreen(
                     }
                 }
             }
-            if (section == "smart") {
-                item { PulseGlassCard(accent = pink) {
-                    Text("✨ مختبر أفكار النبض", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("اقتراحات محلية حسب الموضوع؛ ليست نموذج ذكاء اصطناعي متصلًا.")
-                    OutlinedTextField(value = topic, onValueChange = { topic = it.take(60) }, label = { Text("اهتمامك: سفر، تقنية، فن...") }, modifier = Modifier.fillMaxWidth())
-                    PulseActionButton(onClick = {
-                        val t = topic.trim().ifBlank { "الإبداع" }
-                        suggestion = "تحدي " + t + ": شارك فكرة أو تجربة جديدة في هذا المجال، واذكر شيئًا تعلمته."
-                    }, modifier = Modifier.fillMaxWidth()) { Text("اقترح تحديًا") }
-                    if (suggestion.isNotBlank()) {
-                        Text(suggestion, color = gold)
-                        TextButton(onClick = { title = "تحدي " + topic.trim().ifBlank { "الإبداع" }; description = suggestion; onSection("create") }) { Text("استخدم الاقتراح") }
-                    }
-                    TextButton(onClick = onAI) { Text("فتح مساعد نيكسا الذكي") }
-                } }
-            }
             if (section == "create") item {
                 PulseGlassCard(accent = pink) {
-                    Text("أنشئ منافسة عامة", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("تظهر للمستخدمين المسجلين. اختر نوعها ومدتها. الحد الأقصى 5 تحديات خلال 24 ساعة.")
-                    listOf("custom" to "تحدٍّ عام","duel" to "مواجهة لشخصين","team" to "فرق","live" to "فعالية مباشرة").forEach { (k,l) ->
+                    Text("أنشئ منافسة", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("اختر نوع المنافسة ومدتها. التحدي الخاص يظهر للمدعوين فقط. الحد الأقصى 5 تحديات خلال 24 ساعة.")
+                    listOf("custom" to "تحدٍّ عام","duel" to "مواجهة لشخصين","team" to "فرق","live" to "فعالية مباشرة","lightning" to "برق","private" to "خاص بالدعوة","charity" to "خير","talent" to "مواهب","creative" to "إبداع","collab" to "تعاون","country" to "ثقافات","opinion" to "رأي").forEach { (k,l) ->
                         FilterChip(selected = kind == k, onClick = { kind=k }, label = { Text(l) })
                     }
                     OutlinedTextField(value=title,onValueChange={title=it.take(100)},label={Text("عنوان التحدي")},modifier=Modifier.fillMaxWidth())
                     OutlinedTextField(value=description,onValueChange={description=it.take(500)},label={Text("الوصف والقواعد")},modifier=Modifier.fillMaxWidth(),minLines=3)
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        listOf(1L to "ساعة",24L to "يوم",168L to "أسبوع").forEach { (h,l) -> FilterChip(selected=hours==h,onClick={hours=h},label={Text(l)}) }
+                        if(kind=="lightning") listOf(5L,15L,30L).forEach { m -> FilterChip(selected=minutes==m,onClick={minutes=m},label={Text("$m دقيقة")}) } else listOf(1L to "ساعة",24L to "يوم",168L to "أسبوع").forEach { (h,l) -> FilterChip(selected=hours==h,onClick={hours=h},label={Text(l)}) }
                     }
                     PulseActionButton(onClick={
                         action("create",title,description,kind) { title=""; description=""; onSection(if (kind=="custom") "custom" else kind) }
@@ -400,4 +403,24 @@ internal fun PulseLeagueScreen(
             item { Spacer(Modifier.height(32.dp)) }
         }
     }
+    if(invitePicker) AlertDialog(onDismissRequest={invitePicker=false},title={Text("دعوة الأصدقاء")},text={
+        LazyColumn(Modifier.heightIn(max=360.dp)) {
+            if(inviteFriends.isEmpty())item{Text("لا يوجد أصدقاء متبادلون متاحون.")}
+            items(inviteFriends,key={it.id}){friend->
+                TextButton(onClick={
+                    val repo=repository
+                    if(repo!=null&&!busy){
+                        busy=true
+                        scope.launch{
+                            val ok=repo.cityAction("invite",selectedId,friend.id)
+                            busy=false
+                            notice=if(ok)"تم إرسال الدعوة" else "تعذر إرسال الدعوة أو أنها موجودة مسبقًا"
+                            if(ok)invitePicker=false
+                        }
+                    }
+                },enabled=!busy){Text(friend.displayName)}
+            }
+        }
+    },confirmButton={TextButton(onClick={invitePicker=false}){Text("إغلاق")}})
+
 }
