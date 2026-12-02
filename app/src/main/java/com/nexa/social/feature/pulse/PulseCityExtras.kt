@@ -1,0 +1,246 @@
+package com.nexa.social.feature.pulse
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.gson.JsonObject
+import com.nexa.social.ui.components.NexaTopBar
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+
+internal val pulseCitySections = listOf(
+    Triple("radar","📡","رادار النبض"), Triple("identity","🪪","بصمة النبض"),
+    Triple("shop","🛍️","متجر النبض"), Triple("wallet","🪙","عملات نيكسا"),
+    Triple("gifts","🎁","الهدايا الرقمية"), Triple("map","🌍","نبض العالم"),
+    Triple("lightning","⚡","تحديات البرق"), Triple("private","🔒","تحديات خاصة"),
+    Triple("charity","🤝","نبض الخير"), Triple("talent","🎭","نبض المواهب"),
+    Triple("creative","🎨","تحديات الإبداع"), Triple("collab","🧩","نبض التعاون"),
+    Triple("country","🌐","نبض الثقافات"), Triple("opinion","🗳️","نبض الرأي")
+)
+private val cityGold = Color(0xFFFFD27C)
+private val cityCyan = Color(0xFF75E5FF)
+private val cityPink = Color(0xFFFF81D3)
+private fun JsonObject.txt(k:String)=runCatching { get(k)?.takeUnless { it.isJsonNull }?.asString.orEmpty() }.getOrDefault("")
+private fun JsonObject.number(k:String)=runCatching { get(k)?.asLong ?: 0L }.getOrDefault(0L)
+private fun rank(xp:Long)=when {
+    xp>=5000 -> "الأسطورة"
+    xp>=2000 -> "النخبة"
+    xp>=1000 -> "المحترف"
+    xp>=500 -> "المبدع"
+    xp>=100 -> "النشيط"
+    else -> "المبتدئ"
+}
+private val countryNames=linkedMapOf("YE" to "اليمن","SA" to "السعودية","AE" to "الإمارات","EG" to "مصر","JO" to "الأردن","OM" to "عُمان","IQ" to "العراق","MA" to "المغرب","DZ" to "الجزائر","TN" to "تونس","SD" to "السودان","PS" to "فلسطين","LB" to "لبنان","QA" to "قطر","KW" to "الكويت","BH" to "البحرين","OTHER" to "دولة أخرى")
+private fun eventSection(kind:String)=if(kind in setOf("weekly","monthly")) "season" else kind
+
+@Composable
+internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseRepository?, onBack:()->Unit, onSection:(String)->Unit) {
+    var revision by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var balance by remember { mutableStateOf<Long?>(null) }
+    var catalog by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var orders by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var equipped by remember { mutableStateOf<JsonObject?>(null) }
+    var progress by remember { mutableStateOf<JsonObject?>(null) }
+    var radar by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var countries by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var country by remember { mutableStateOf("") }
+    var uid by remember { mutableStateOf("") }
+    var friends by remember { mutableStateOf<List<PulseFriend>>(emptyList()) }
+    var recipient by rememberSaveable { mutableStateOf("") }
+    var countryPicker by rememberSaveable { mutableStateOf(false) }
+    var pendingItem by rememberSaveable { mutableStateOf("") }
+    val scope=rememberCoroutineScope()
+    BackHandler(onBack=onBack)
+    LaunchedEffect(section,revision) {
+        loading=true; error=false
+        val repo=repository
+        if(repo==null){ error=true; loading=false; return@LaunchedEffect }
+        uid=repo.leagueUid().orEmpty()
+        if(uid.isBlank()){ error=true; loading=false; return@LaunchedEffect }
+        do {
+            if(!busy){
+                var failed=false
+                suspend fun read(key:String):List<JsonObject>{
+                    val rows=repo.cityRows(key)
+                    if(rows==null)failed=true
+                    return rows.orEmpty()
+                }
+                when(section){
+                    "shop","wallet","gifts","identity" -> {
+                        val wallet=repo.cityWallet(); balance=wallet?.number("balance"); if(wallet==null)failed=true
+                        catalog=read("catalog"); orders=read("orders"); equipped=read("equipped").firstOrNull()
+                        if(section=="identity"){progress=repo.leagueProgress(); if(progress==null)failed=true}
+                        if(section=="gifts"){val f=repo.loadMutualFriends(); if(f==null)failed=true; friends=f.orEmpty()}
+                    }
+                    "radar" -> radar=read("radar")
+                    "map" -> {countries=read("countries"); country=read("country").firstOrNull()?.txt("country").orEmpty()}
+                }
+                error=failed; loading=false
+            }
+            if(section=="radar")delay(15000) else break
+        }while(true)
+    }
+    fun perform(action:String,value:String,extra:String=""){
+        val repo=repository?:return
+        if(busy)return
+        busy=true; message=""
+        scope.launch{
+            val ok=repo.cityAction(action,value,extra)
+            busy=false
+            message=if(ok)"تم تنفيذ العملية" else "لم تنجح العملية؛ تحقق من الرصيد والاتصال والشروط."
+            if(ok){pendingItem=""; revision++}
+        }
+    }
+    Column(Modifier.fillMaxSize().background(Color(0xFF0B0B22))){
+        NexaTopBar(title=pulseCitySections.firstOrNull{it.first==section}?.third?:"مدينة النبض",onBack=onBack,
+            actions={TextButton(onClick={revision++},enabled=!busy){Text("تحديث")}})
+        LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            if(loading||busy)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
+            if(error)item{PulseGlassCard(accent=cityPink){Text("تعذر تحميل بعض البيانات."); TextButton(onClick={revision++}){Text("إعادة المحاولة")}}}
+            if(message.isNotBlank())item{Text(message,color=cityCyan)}
+            if(section in setOf("shop","wallet","gifts","identity")){
+                item{PulseGlassCard(accent=cityGold){
+                    Text("🪙 رصيد عملات نيكسا",color=cityGold,fontWeight=FontWeight.Bold)
+                    Text(balance?.toString()?:"—",style=MaterialTheme.typography.headlineLarge,color=cityGold)
+                    Text("عملات رقمية تجميلية غير قابلة للتحويل إلى نقود. تحصل عليها باستلام مكافآت الإنجازات.")
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        TextButton(onClick={onSection("rewards")}){Text("المكافآت")}
+                        TextButton(onClick={onSection("shop")}){Text("المتجر")}
+                        TextButton(onClick={onSection("gifts")}){Text("الهدايا")}
+                    }
+                }}
+            }
+            if(section=="identity"){
+                item{PulseGlassCard(accent=cityCyan){
+                    val xp=progress?.number("xp")
+                    Text("🪪 بصمتي الشخصية",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                    if(xp!=null){
+                        Text(rank(xp),style=MaterialTheme.typography.headlineMedium,color=cityGold,fontWeight=FontWeight.ExtraBold)
+                        Text("المستوى ${xp/100+1} • ${xp} XP")
+                        Text("الانتصارات: ${progress?.number("wins")} • السلسلة: ${progress?.number("streak")} يوم")
+                        LinearProgressIndicator(progress={(xp%100).toFloat()/100f},modifier=Modifier.fillMaxWidth())
+                    }
+                    Text("المظهر المجهّز",color=cityCyan)
+                    listOf("frame_id" to "الإطار","theme_id" to "الثيم","badge_id" to "الشارة").forEach{(key,label)->
+                        val item=catalog.firstOrNull{it.txt("id")==equipped?.txt(key)}
+                        val tint=runCatching{Color(android.graphics.Color.parseColor(item?.txt("color")))}.getOrDefault(cityCyan)
+                        Text(label+": "+(item?.txt("title")?:"افتراضي"),color=tint,fontWeight=FontWeight.Bold)
+                    }
+                    TextButton(onClick={onSection("shop")}){Text("تخصيص الهوية")}
+                }}
+                item{PulseGlassCard{
+                    Text("سُلّم الرتب",fontWeight=FontWeight.Bold)
+                    listOf(0L,100L,500L,1000L,2000L,5000L).forEach{threshold->
+                        Text(rank(threshold)+" • "+threshold+" XP",color=if((progress?.number("xp")?:0)>=threshold)cityGold else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }}
+            }
+            if(section=="shop"){
+                items(catalog.filter{it.txt("category")!="gift"},key={it.txt("id")}){item->
+                    val id=item.txt("id")
+                    val owned=orders.any{it.txt("item_id")==id&&it.txt("buyer_id")==uid&&it.txt("recipient_id")==uid}
+                    val active=listOf("frame_id","theme_id","badge_id").any{equipped?.txt(it)==id}
+                    val accent=runCatching{Color(android.graphics.Color.parseColor(item.txt("color")))}.getOrDefault(cityCyan)
+                    PulseGlassCard(accent=accent){
+                        Text(when(item.txt("category")){"frame"->"🖼️";"theme"->"🎨";else->"🏅"}+"  "+item.txt("title"),style=MaterialTheme.typography.titleLarge,color=accent,fontWeight=FontWeight.Bold)
+                        Text("${item.number("price")} عملة")
+                        PulseActionButton(onClick={if(owned)perform("equip",id)else pendingItem=id},enabled=!busy&&!error&&!active&&(owned||(balance?:0)>=item.number("price")),modifier=Modifier.fillMaxWidth()){
+                            Text(if(active)"مجهّز" else if(owned)"تجهيز" else "شراء")
+                        }
+                    }
+                }
+            }
+            if(section=="wallet"){
+                item{Text("سجل العمليات",style=MaterialTheme.typography.titleLarge)}
+                if(orders.none{it.txt("buyer_id")==uid})item{Text("لا توجد عمليات شراء بعد.")}
+                items(orders.filter{it.txt("buyer_id")==uid},key={it.txt("id")}){o->PulseGlassCard{
+                    Text(catalog.firstOrNull{it.txt("id")==o.txt("item_id")}?.txt("title")?:o.txt("item_id"),fontWeight=FontWeight.Bold)
+                    Text("-${o.number("cost")} عملة • ${o.txt("created_at").take(10)}",color=cityGold)
+                }}
+            }
+            if(section=="gifts"){
+                item{PulseGlassCard{
+                    Text("اختر صديقًا من المتابعة المتبادلة",fontWeight=FontWeight.Bold)
+                    if(friends.isEmpty())Text("لا يوجد أصدقاء متبادلون متاحون.")
+                    friends.forEach{f->FilterChip(selected=recipient==f.id,onClick={recipient=f.id},label={Text(f.displayName)})}
+                }}
+                items(catalog.filter{it.txt("category")=="gift"},key={it.txt("id")}){item->PulseGlassCard(accent=cityPink){
+                    Text("🎁 "+item.txt("title"),style=MaterialTheme.typography.titleLarge)
+                    Text("${item.number("price")} عملة",color=cityGold)
+                    PulseActionButton(onClick={pendingItem=item.txt("id")},enabled=recipient.isNotBlank()&&!busy&&!error&&(balance?:0)>=item.number("price"),modifier=Modifier.fillMaxWidth()){Text("إرسال الهدية")}
+                }}
+                item{Text("الهدايا الواردة",style=MaterialTheme.typography.titleLarge)}
+                items(orders.filter{it.txt("recipient_id")==uid&&it.txt("buyer_id")!=uid},key={it.txt("id")}){o->PulseGlassCard{
+                    Text("🎁 "+(catalog.firstOrNull{it.txt("id")==o.txt("item_id")}?.txt("title")?:"هدية"))
+                    Text(o.txt("created_at").take(10),color=cityCyan)
+                }}
+            }
+            if(section=="radar"){
+                item{PulseGlassCard(accent=cityCyan){
+                    Text("📡 رادار الأنشطة",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                    Canvas(Modifier.fillMaxWidth().height(190.dp)){
+                        val center=Offset(size.width/2,size.height/2)
+                        val radius=size.height*.45f
+                        for(i in 1..4)drawCircle(cityCyan.copy(alpha=.35f),radius*i/4f,center,style=Stroke(2f))
+                        drawLine(cityCyan.copy(alpha=.4f),Offset(center.x-radius,center.y),Offset(center.x+radius,center.y))
+                        drawLine(cityCyan.copy(alpha=.4f),Offset(center.x,center.y-radius),Offset(center.x,center.y+radius))
+                        radar.take(12).forEachIndexed{i,_->
+                            val angle=i*2*Math.PI/12
+                            val r=radius*(.35f+(i%3)*.25f)
+                            val pt=Offset(center.x+(kotlin.math.cos(angle)*r).toFloat(),center.y+(kotlin.math.sin(angle)*r).toFloat())
+                            drawCircle(cityPink.copy(alpha=.25f),14f,pt);drawCircle(cityCyan,6f,pt)
+                        }
+                    }
+                    Text("${radar.size} نشاطًا محمّلًا • تحديث كل 15 ثانية",color=cityCyan)
+                    Text("رسم تخطيطي للأنشطة، وليس مواقع جغرافية.")
+                }}
+                items(radar,key={it.txt("id")}){e->PulseGlassCard(onClick={onSection(eventSection(e.txt("kind")))},accent=cityPink){
+                    Text(e.txt("title"),fontWeight=FontWeight.Bold);Text(e.txt("description"));Text("فتح قسم النشاط",color=cityCyan)
+                }}
+            }
+            if(section=="map"){
+                item{PulseGlassCard(accent=cityCyan){
+                    Text("🌍 نبض الدول",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                    Text("إحصاءات مجمعة لآخر 30 يومًا. اختيار الدولة اختياري، ولا نطلب الموقع الجغرافي. لا تظهر دولة بأقل من 5 مشاركين.")
+                    Text("اختيارك: "+(countryNames[country]?:"غير محدد"))
+                    TextButton(onClick={countryPicker=true}){Text("اختيار الدولة")}
+                    if(country.isNotBlank())TextButton(onClick={perform("country_clear","")},enabled=!busy){Text("إلغاء المشاركة في إحصاءات الدول")}
+                    TextButton(onClick={onSection("country")}){Text("فتح تحديات الثقافات")}
+                }}
+                if(countries.isEmpty()&&!loading)item{Text("لا توجد بيانات مجمعة كافية للعرض.")}
+                items(countries.sortedByDescending{it.number("entries")},key={it.txt("country")}){c->PulseGlassCard{
+                    Text(countryNames[c.txt("country")]?:c.txt("country"),style=MaterialTheme.typography.titleLarge)
+                    Text("${c.number("participants")} مشارك • ${c.number("entries")} نبضة",color=cityCyan)
+                }}
+            }
+            item{Spacer(Modifier.height(30.dp))}
+        }
+    }
+    if(countryPicker)AlertDialog(onDismissRequest={countryPicker=false},title={Text("اختر الدولة اختياريًا")},text={
+        LazyColumn(Modifier.heightIn(max=360.dp)){items(countryNames.entries.toList()){(key,label)->TextButton(onClick={countryPicker=false;perform("country",key)},enabled=!busy){Text(label)}}}
+    },confirmButton={TextButton(onClick={countryPicker=false}){Text("إغلاق")}})
+    if(pendingItem.isNotBlank()){
+        val item=catalog.firstOrNull{it.txt("id")==pendingItem}
+        if(item!=null)AlertDialog(onDismissRequest={pendingItem=""},title={Text("تأكيد العملية")},text={Text(item.txt("title")+" • "+item.number("price")+" عملة"+if(section=="gifts")" إلى "+(friends.firstOrNull{it.id==recipient}?.displayName?:"") else "")},
+            confirmButton={TextButton(onClick={perform(if(section=="gifts")"gift" else "buy",pendingItem,recipient)},enabled=!busy){Text("تأكيد")}},
+            dismissButton={TextButton(onClick={pendingItem=""},enabled=!busy){Text("إلغاء")}})
+    }
+}
