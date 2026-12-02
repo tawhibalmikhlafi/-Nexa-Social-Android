@@ -128,6 +128,17 @@ class SupabaseStorageDataSource(
         }
     }
 
+    override suspend fun uploadPulseAudio(localUri:String,path:String,onProgress:(Float)->Unit):Resource<String>{
+        val info=readFileInfo(localUri) ?: return Resource.Failure(FailureReason.UNSUPPORTED_FILE)
+        if(!info.mimeType.startsWith("audio/"))return Resource.Failure(FailureReason.UNSUPPORTED_FILE)
+        if(info.size<=0L||info.size>10L*1024*1024)return Resource.Failure(FailureReason.FILE_TOO_LARGE)
+        return when(val result=upload(localUri,MediaBucket.PULSE_AUDIO,path,info,onProgress,upsert=false)){
+            is Resource.Success -> uploadedUrl(MediaBucket.PULSE_AUDIO,path,config.normalizedUrl+"/storage/v1/object/public/${MediaBucket.PULSE_AUDIO.id}/${encodePath(path)}")
+            is Resource.Failure -> result
+            Resource.Loading -> Resource.Loading
+        }
+    }
+
     override suspend fun uploadVideoResumable(
         localUri: String,
         path: String,
