@@ -794,6 +794,35 @@
     <string name="pulse_labs_world_stats">مشاركات نبض: %1$d · التفاعلات: %2$d</string>
     <string name="pulse_labs_browse_entries">استكشف المشاركات</string>
 
+    <string name="pulse_labs_discussion_title">نقاش نبض نيكسا</string>
+    <string name="pulse_labs_discussion_summary">اقرأ التعليقات وردّ عليها أو تفاعل معها.</string>
+    <string name="pulse_labs_discussion_popular">الأكثر تفاعلًا</string>
+    <string name="pulse_labs_community_replies">ردود المجتمع</string>
+    <string name="pulse_labs_discussion_refresh">تحديث التعليقات</string>
+    <string name="pulse_labs_discussion_profile">الملف الشخصي</string>
+    <string name="pulse_labs_discussion_first_comment">كن أول من يعلّق على هذه المشاركة.</string>
+    <string name="pulse_labs_discussion_previous_comment">تعليق سابق</string>
+    <string name="pulse_labs_discussion_comment_photo">صورة التعليق</string>
+    <string name="pulse_labs_discussion_reply">رد</string>
+    <string name="pulse_labs_discussion_delete_comment">حذف التعليق</string>
+    <string name="pulse_labs_discussion_loading_comments">جارٍ تحميل التعليقات…</string>
+    <string name="pulse_labs_discussion_more_comments">عرض المزيد من التعليقات</string>
+    <string name="pulse_labs_discussion_cancel_reply">إلغاء الرد</string>
+    <string name="pulse_labs_discussion_comment_field">اكتب تعليقًا أو ردًا</string>
+    <string name="pulse_labs_discussion_send">إرسال التعليق</string>
+    <string name="pulse_labs_discussion_preview">معاينة مرفق التعليق</string>
+    <string name="pulse_labs_discussion_saving">جارٍ حفظ التعليق…</string>
+    <string name="pulse_labs_discussion_saving_upload">تم رفع الملف. جارٍ حفظ التعليق…</string>
+    <string name="pulse_labs_discussion_delete_title">حذف التعليق؟</string>
+    <string name="pulse_labs_discussion_delete_body">سيُحذف تعليقك نهائيًا. ستبقى الردود الأخرى عند وجودها.</string>
+    <string name="pulse_labs_discussion_entry_meta">@%1$s · %2$d تفاعل</string>
+    <string name="pulse_labs_discussion_reply_to">ردّ على %1$s</string>
+    <string name="pulse_labs_discussion_replying_to">تردّ على %1$s</string>
+    <string name="pulse_labs_discussion_share">مشاركة نبض</string>
+    <string name="pulse_labs_discussion_share_by">مشاركة في نبض نيكسا بواسطة %1$s</string>
+    <string name="pulse_labs_time_remaining_hours">%1$d س %2$d د</string>
+    <string name="pulse_labs_time_remaining_minutes">%1$d د</string>
+
     <!-- Nexa Pulse -->
     <string name="pulse_title">نبض نكسا</string>
     <string name="pulse_subtitle">الإشارة الحية لشبكتك، محسوبة محليًا من المنشورات على هذا الجهاز.</string>

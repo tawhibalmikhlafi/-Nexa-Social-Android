@@ -194,7 +194,11 @@ fun PulseScreen(
                                 remaining.toMinutes() == 0L -> stringResource(R.string.pulse_labs_less_than_minute)
                                 else -> stringResource(
                                     R.string.pulse_labs_ends_in,
-                                    android.text.format.DateUtils.formatElapsedTime(remaining.toMinutes() * 60)
+                                    if (remaining.toHours() > 0L) {
+                                        stringResource(R.string.pulse_labs_time_remaining_hours, remaining.toHours(), remaining.toMinutes() % 60)
+                                    } else {
+                                        stringResource(R.string.pulse_labs_time_remaining_minutes, remaining.toMinutes())
+                                    }
                                 )
                             }
                             Text(countdown, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)

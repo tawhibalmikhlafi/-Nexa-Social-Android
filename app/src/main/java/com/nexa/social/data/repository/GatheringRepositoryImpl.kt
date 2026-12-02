@@ -104,15 +104,15 @@ class GatheringRepositoryImpl(
         return@withLock true
     }
 
-    override suspend fun refresh() = lock.withLock {
-        val uid = sessionFlow.first().accountUserId ?: return@withLock
+    override suspend fun refresh(): Boolean = lock.withLock {
+        val uid = sessionFlow.first().accountUserId ?: return@withLock false
         refreshCloud(uid)
     }
 
-    private suspend fun refreshCloud(uid: String) {
-        val source = remote ?: return
-        val cloud = source.loadGatherings(uid) ?: return
-        if (sessionFlow.first().accountUserId != uid) return
+    private suspend fun refreshCloud(uid: String): Boolean {
+        val source = remote ?: return true
+        val cloud = source.loadGatherings(uid) ?: return false
+        if (sessionFlow.first().accountUserId != uid) return false
         val allLocal = withContext(Dispatchers.IO) { local.readGatherings() }
         val isOwned: (Gathering) -> Boolean = { it.hostId == uid && !it.id.startsWith("sample_") }
         val localOwned = allLocal.filter(isOwned)
@@ -123,6 +123,7 @@ class GatheringRepositoryImpl(
         localOnly.forEach { source.saveGathering(it) }
         _gatherings.value = (cloud + localOnly).sortedBy { it.startsAt }
         persist()
+        return true
     }
 
     private suspend fun persist() {

@@ -16,7 +16,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,6 +50,7 @@ import com.nexa.social.ui.components.NexaInfoBanner
 import com.nexa.social.ui.components.NexaPrimaryButton
 import com.nexa.social.ui.components.NexaSecondaryButton
 import com.nexa.social.ui.components.NexaTopBar
+import com.nexa.social.ui.components.rememberNexaRefresh
 import com.nexa.social.ui.theme.NexaSpacing
 
 private enum class GatheringFilter(val label: Int, val emptyBody: Int) {
@@ -69,6 +72,7 @@ fun GatheringsScreen(
     val busyId by viewModel.busyId.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(GatheringFilter.Upcoming) }
     val now by rememberLabsTime()
+    val refresh = rememberNexaRefresh(viewModel::refresh)
     val filtered = when (filter) {
         GatheringFilter.Upcoming -> gatherings.filter { it.endsAt() > now }
         GatheringFilter.Mine -> gatherings.filter { it.endsAt() > now && it.isAttending(userId) }
@@ -82,6 +86,16 @@ fun GatheringsScreen(
             onBack = onBack,
             actions = {
                 if (userId != null) {
+                    IconButton(
+                        onClick = refresh.refresh,
+                        enabled = !refresh.isRefreshing && busyId == null
+                    ) {
+                        if (refresh.isRefreshing) {
+                            CircularProgressIndicator(Modifier.size(NexaSpacing.lg))
+                        } else {
+                            Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.action_refresh))
+                        }
+                    }
                     IconButton(onClick = onCreate) {
                         Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.gatherings_create))
                     }

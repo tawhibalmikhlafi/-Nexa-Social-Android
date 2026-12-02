@@ -795,6 +795,35 @@
     <string name="pulse_labs_world_stats">Pulse entries: %1$d · Reactions: %2$d</string>
     <string name="pulse_labs_browse_entries">Explore entries</string>
 
+    <string name="pulse_labs_discussion_title">Pulse discussion</string>
+    <string name="pulse_labs_discussion_summary">Read, reply to or react to comments.</string>
+    <string name="pulse_labs_discussion_popular">Most reactions</string>
+    <string name="pulse_labs_community_replies">Community replies</string>
+    <string name="pulse_labs_discussion_refresh">Refresh comments</string>
+    <string name="pulse_labs_discussion_profile">View profile</string>
+    <string name="pulse_labs_discussion_first_comment">Be the first to comment on this entry.</string>
+    <string name="pulse_labs_discussion_previous_comment">An earlier comment</string>
+    <string name="pulse_labs_discussion_comment_photo">Comment photo</string>
+    <string name="pulse_labs_discussion_reply">Reply</string>
+    <string name="pulse_labs_discussion_delete_comment">Delete comment</string>
+    <string name="pulse_labs_discussion_loading_comments">Loading comments…</string>
+    <string name="pulse_labs_discussion_more_comments">Load more comments</string>
+    <string name="pulse_labs_discussion_cancel_reply">Cancel reply</string>
+    <string name="pulse_labs_discussion_comment_field">Write a comment or reply</string>
+    <string name="pulse_labs_discussion_send">Send comment</string>
+    <string name="pulse_labs_discussion_preview">Comment attachment preview</string>
+    <string name="pulse_labs_discussion_saving">Saving comment…</string>
+    <string name="pulse_labs_discussion_saving_upload">Upload complete. Saving comment…</string>
+    <string name="pulse_labs_discussion_delete_title">Delete comment?</string>
+    <string name="pulse_labs_discussion_delete_body">Your comment will be deleted permanently. Other replies will remain.</string>
+    <string name="pulse_labs_discussion_entry_meta">@%1$s · %2$d reactions</string>
+    <string name="pulse_labs_discussion_reply_to">In reply to %1$s</string>
+    <string name="pulse_labs_discussion_replying_to">Replying to %1$s</string>
+    <string name="pulse_labs_discussion_share">Share Pulse entry</string>
+    <string name="pulse_labs_discussion_share_by">Nexa Pulse entry by %1$s</string>
+    <string name="pulse_labs_time_remaining_hours">%1$d hr %2$d min</string>
+    <string name="pulse_labs_time_remaining_minutes">%1$d min</string>
+
     <!-- Nexa Pulse -->
     <string name="pulse_title">Nexa Pulse</string>
     <string name="pulse_subtitle">Your network\'s live signal, computed locally from the posts on this device.</string>

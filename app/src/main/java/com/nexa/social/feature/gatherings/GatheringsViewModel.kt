@@ -38,6 +38,10 @@ class GatheringsViewModel(
     private val _busyId = MutableStateFlow<String?>(null)
     val busyId = _busyId.asStateFlow()
 
+    suspend fun refresh() {
+        _failure.value = if (repository.refresh()) null else FailureReason.NETWORK
+    }
+
     fun toggleAttendance(id: String) {
         if (_busyId.value != null) return
         _busyId.value = id

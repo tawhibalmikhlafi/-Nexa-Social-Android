@@ -23,5 +23,5 @@ interface GatheringRepository {
 
     suspend fun toggleAttendance(id: String): Resource<Gathering>
     suspend fun deleteGathering(id: String): Boolean
-    suspend fun refresh() {}
+    suspend fun refresh(): Boolean = true
 }
