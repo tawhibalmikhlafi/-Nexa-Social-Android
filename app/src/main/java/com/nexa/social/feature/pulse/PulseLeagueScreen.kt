@@ -1,0 +1,378 @@
+package com.nexa.social.feature.pulse
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.gson.JsonObject
+import com.nexa.social.ui.components.NexaTopBar
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.Duration
+
+private fun JsonObject.str(key: String) = runCatching { get(key)?.takeUnless { it.isJsonNull }?.asString.orEmpty() }.getOrDefault("")
+private fun JsonObject.num(key: String) = runCatching { get(key)?.asLong ?: 0L }.getOrDefault(0L)
+private fun JsonObject.endTime() = runCatching { Instant.parse(str("ends_at")) }.getOrNull()
+private fun JsonObject.started() = runCatching { Instant.parse(str("starts_at")) <= Instant.now() }.getOrDefault(false)
+private fun JsonObject.open() = started() && endTime()?.isAfter(Instant.now()) == true
+private val gold = Color(0xFFFFD27C)
+private val cyan = Color(0xFF75E5FF)
+private val pink = Color(0xFFFF81D3)
+
+internal val pulseLeagueSections = listOf(
+    Triple("live","🔴","النبض المباشر"), Triple("duel","⚔️","المواجهات"),
+    Triple("world","🌐","بطولات العوالم"), Triple("team","👥","تحديات الفرق"),
+    Triple("season","🏆","البطولات الموسمية"), Triple("board","📊","لوحة المتصدرين"),
+    Triple("xp","💎","نقاط الخبرة"), Triple("streak","🔥","سلسلة النبض"),
+    Triple("rewards","🎁","صندوق المكافآت"), Triple("hall","👑","قاعة المشاهير"),
+    Triple("smart","✨","النبض الذكي"), Triple("create","➕","إنشاء تحدٍّ")
+)
+
+@Composable
+internal fun PulseLeagueLauncher(onOpen: (String) -> Unit) {
+    PulseGlassCard(accent = cyan, emphasized = true) {
+        Text("مدينة النبض", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
+        Text("تحديات حية • منافسات • مكافآت", color = cyan, style = MaterialTheme.typography.bodySmall)
+        pulseLeagueSections.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { item ->
+                    PulseShortcut(item.second, item.third, Modifier.weight(1f)) { onOpen(item.first) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PulseLeagueScreen(
+    section: String,
+    repository: SupabaseDailyPulseRepository?,
+    onBack: () -> Unit,
+    onSection: (String) -> Unit,
+    onProfile: (String) -> Unit,
+    onFriendChallenges: () -> Unit,
+    onAI: () -> Unit
+) {
+    var selectedId by rememberSaveable(section) { mutableStateOf("") }
+    var period by rememberSaveable(section) { mutableStateOf(if (section == "hall") "all" else "week") }
+    var revision by remember { mutableIntStateOf(0) }
+    var events by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var entries by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var groups by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var board by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var duels by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var progress by remember { mutableStateOf<JsonObject?>(null) }
+    var rewards by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var worlds by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var mine by remember { mutableStateOf<JsonObject?>(null) }
+    var ownEntry by remember { mutableStateOf<JsonObject?>(null) }
+    var vote by remember { mutableStateOf("") }
+    var uid by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("") }
+    var archived by rememberSaveable(section) { mutableStateOf(false) }
+    var offset by rememberSaveable(section, selectedId, period, archived) { mutableIntStateOf(0) }
+    var hasMore by remember { mutableStateOf(false) }
+    var title by rememberSaveable { mutableStateOf("") }
+    var description by rememberSaveable { mutableStateOf("") }
+    var kind by rememberSaveable { mutableStateOf("custom") }
+    var hours by rememberSaveable { mutableStateOf(24L) }
+    var body by rememberSaveable(selectedId) { mutableStateOf("") }
+    var topic by rememberSaveable { mutableStateOf("") }
+    var suggestion by rememberSaveable { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val selected = events.firstOrNull { it.str("id") == selectedId }
+    val eventKinds = when(section) {
+        "season" -> setOf("weekly","monthly")
+        "live","duel","world","team" -> setOf(section)
+        else -> setOf("custom","live","duel","team","world","weekly","monthly")
+    }
+    val isEventSection = section in setOf("live","duel","world","team","season","custom")
+    val back: () -> Unit = { if (selectedId.isNotBlank()) { selectedId = ""; offset = 0 } else onBack() }
+    BackHandler(onBack = back)
+
+    LaunchedEffect(section, selectedId, period, revision, offset, archived) {
+        loading = true
+        error = false
+        val repo = repository
+        if (repo == null) { error = true; loading = false; return@LaunchedEffect }
+        uid = repo.leagueUid().orEmpty()
+        if (uid.isBlank()) { error = true; loading = false; return@LaunchedEffect }
+        do {
+            if (!busy) {
+                var failed = false
+                suspend fun read(resource: String, id: String? = null, page: Int = 0): List<JsonObject> {
+                    val rows = repo.leagueRows(resource, id, period, page)
+                    if (rows == null) failed = true
+                    return rows.orEmpty()
+                }
+                when {
+                    isEventSection && selectedId.isBlank() -> {
+                        val list = read(if (archived) "events" else "active", page = offset)
+                        events = list
+                        hasMore = list.size == 40
+                        if (section == "duel") duels = read("duels")
+                    }
+                    isEventSection -> {
+                        entries = read("entries", selectedId, offset)
+                        hasMore = entries.size == 40
+                        mine = read("members", selectedId).firstOrNull()
+                        ownEntry = read("mine", selectedId).firstOrNull()
+                        vote = read("votes", selectedId).firstOrNull()?.str("entry_id").orEmpty()
+                        if (selected?.str("kind") in setOf("team","world")) groups = read("groups", selectedId)
+                        if (selected?.str("kind") == "world") worlds = read("worlds")
+                    }
+                    section in setOf("board","hall") -> { board = read("board", page = offset); hasMore = board.size == 40 }
+                    section in setOf("xp","streak","rewards") -> {
+                        progress = repo.leagueProgress()
+                        if (progress == null) failed = true
+                        if (section == "rewards") rewards = read("rewards")
+                    }
+                    else -> Unit
+                }
+                error = failed
+                loading = false
+            }
+            if (section == "live" || selectedId.isNotBlank()) delay(15000) else break
+        } while (true)
+    }
+    fun action(name: String, value: String = "", extra: String = "", actionKind: String = selected?.str("kind").orEmpty(), done: () -> Unit = {}) {
+        if (busy || repository == null) return
+        busy = true
+        notice = ""
+        scope.launch {
+            val ok = repository.leagueWrite(name, selectedId, value, extra, actionKind, hours)
+            busy = false
+            notice = if (ok) "تم بنجاح" else "تعذر التنفيذ؛ تحقق من الاتصال أو شروط التحدي."
+            if (ok) { done(); revision++ }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(Color(0xFF0B0B22))) {
+        NexaTopBar(title = selected?.str("title") ?: pulseLeagueSections.firstOrNull { it.first == section }?.third ?: "التحديات", onBack = back,
+            actions = { TextButton(onClick = { revision++ }, enabled = !busy) { Text("تحديث") } })
+        LazyRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(pulseLeagueSections, key = { it.first }) { item ->
+                FilterChip(selected = item.first == section, onClick = { onSection(item.first) }, label = { Text(item.second + " " + item.third) })
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (error) item { PulseGlassCard(accent = pink) {
+                Text("تعذر جلب بعض البيانات من الخادم.", color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { revision++ }) { Text("إعادة المحاولة") }
+            } }
+            if (notice.isNotBlank()) item { Text(notice, color = if (notice == "تم بنجاح") cyan else pink) }
+            if (isEventSection && selectedId.isBlank()) {
+                item {
+                    PulseGlassCard(accent = gold) {
+                        Text(if (section == "live") "● تحديث مباشر كل 15 ثانية" else "المنافسات الاجتماعية", color = gold, fontWeight = FontWeight.Bold)
+                        Text("انضم، قدّم مشاركتك، وصوّت لمشارك آخر. التصويت مرة واحدة لكل مسابقة، والنتائج تعتمد على الأصوات الفعلية.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = !archived, onClick = { archived = false }, label = { Text("الجارية") })
+                            FilterChip(selected = archived, onClick = { archived = true }, label = { Text("الأرشيف") })
+                        }
+                        if (section == "duel") PulseActionButton(onClick = onFriendChallenges, modifier = Modifier.fillMaxWidth()) { Text("تحدَّ صديقًا") }
+                        if (section == "duel" || section == "team" || section == "live" || section == "custom") {
+                            TextButton(onClick = { onSection("create") }) { Text("إنشاء منافسة") }
+                        }
+                    }
+                }
+                val filtered = events.filter { it.str("kind") in eventKinds && (!archived || !it.open()) }
+                items(filtered, key = { it.str("id") }) { e ->
+                    PulseGlassCard(onClick = { selectedId = e.str("id") }, accent = if (e.open()) cyan else gold) {
+                        Text(e.str("title"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(e.str("description"))
+                        Text(if (e.open()) "● مفتوحة للمشاركة" else "انتهت / لم تبدأ", color = cyan)
+                        Text("تنتهي: " + e.str("ends_at").take(10), color = gold)
+                        Text("عرض المنافسة والنتائج ←", color = cyan)
+                    }
+                }
+                if (!loading && filtered.isEmpty()) item { Text("لا توجد منافسات في هذه الصفحة.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (section == "duel" && duels.isNotEmpty()) {
+                    item { Text("نتائج تحديات أصدقائك المقبولة", style = MaterialTheme.typography.titleLarge) }
+                    items(duels, key = { "duel"+it.str("id") }) { d ->
+                        val a = d.num("challenger_votes")
+                        val b = d.num("challenged_votes")
+                        PulseGlassCard(accent = pink) {
+                            Text(d.str("title"), fontWeight = FontWeight.Bold)
+                            Text(d.str("challenger_name") + "  " + a + "  VS  " + b + "  " + d.str("challenged_name"), color = gold)
+                            Text(if (d.endTime()?.isAfter(Instant.now()) == true) "المنافسة مستمرة" else if (a == b) "تعادل" else "الفائز: " + if (a > b) d.str("challenger_name") else d.str("challenged_name"))
+                        }
+                    }
+                }
+            }
+            if (isEventSection && selected != null) {
+                val event = selected
+                val open = event.open()
+                item {
+                    PulseGlassCard(accent = gold) {
+                        Text(event.str("title"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(event.str("description"))
+                        val left = event.endTime()?.let { Duration.between(Instant.now(), it).toHours().coerceAtLeast(0) } ?: 0
+                        Text(if (open) "متبقي تقريبًا: ${left} ساعة" else "انتهت المنافسة", color = gold)
+                        if (open && mine == null && !loading && !error) {
+                            when (event.str("kind")) {
+                                "team" -> {
+                                    Text("اختر فريقًا واحدًا")
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(onClick = { action("join","aurora") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("أورورا") }
+                                        Button(onClick = { action("join","nova") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("نوفا") }
+                                    }
+                                }
+                                "world" -> {
+                                    Text("اختر عالمًا تنتمي إليه")
+                                    worlds.forEach { w ->
+                                        val name = runCatching { w.getAsJsonObject("nexa_worlds").str("name") }.getOrDefault("عالم")
+                                        TextButton(onClick = { action("join",w.str("world_id")) }, enabled = !busy) { Text(name) }
+                                    }
+                                    if (worlds.isEmpty()) Text("انضم إلى عالم أولًا.")
+                                }
+                                else -> PulseActionButton(onClick = { action("join") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("انضم الآن") }
+                            }
+                        }
+                        if (mine != null) {
+                            Text("✓ أنت مشارك", color = cyan)
+                            if (ownEntry == null && open) {
+                                OutlinedTextField(value = body, onValueChange = { body = it.take(1000) }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("مشاركتك في المنافسة") })
+                                PulseActionButton(onClick = { action("entry",body) { body = "" } }, enabled = !busy && body.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("إرسال المشاركة") }
+                            } else if (ownEntry != null) Text("تم نشر مشاركتك", color = cyan)
+                        }
+                    }
+                }
+                if (groups.isNotEmpty()) {
+                    item { Text("ترتيب الفرق والعوالم", style = MaterialTheme.typography.titleLarge) }
+                    items(groups, key = { "group"+it.str("group_id") }) { g ->
+                        PulseGlassCard(accent = cyan) {
+                            Text(g.str("group_name"), fontWeight = FontWeight.Bold)
+                            Text("${g.num("votes")} صوت • ${g.num("entries")} مشاركة")
+                        }
+                    }
+                }
+                item {
+                    val first = entries.firstOrNull()
+                    val tie = first != null && entries.getOrNull(1)?.num("votes") == first.num("votes")
+                    if (!open && offset == 0 && first != null) {
+                        Text(if (first.num("votes") == 0L) "لا فائز دون أصوات" else if (tie) "تعادل في المركز الأول" else "🏆 المتصدر: " + first.str("display_name"), color = gold, fontWeight = FontWeight.Bold)
+                    }
+                    Text("المشاركات والتصويت", style = MaterialTheme.typography.titleLarge)
+                }
+                items(entries, key = { it.str("id") }) { e ->
+                    PulseGlassCard(accent = if (vote == e.str("id")) gold else cyan) {
+                        TextButton(onClick = { onProfile(e.str("user_id")) }) { Text(e.str("display_name")) }
+                        Text(e.str("body"))
+                        Text("${e.num("votes")} صوت", color = gold)
+                        if (open && e.str("user_id") != uid) {
+                            if (vote == e.str("id")) TextButton(onClick = { action("unvote") }, enabled = !busy) { Text("إلغاء تصويتي") }
+                            else PulseActionButton(onClick = { action("vote",e.str("id")) }, enabled = !busy && vote.isBlank(), modifier = Modifier.fillMaxWidth()) { Text("صوّت لهذه المشاركة") }
+                        }
+                    }
+                }
+            }
+            if (section == "board" || section == "hall") {
+                item { PulseGlassCard(accent = gold) {
+                    Text(if (section == "hall") "👑 قاعة المشاهير • مجموع الخبرة" else "📊 ترتيب المتصدرين", style = MaterialTheme.typography.titleLarge, color = gold)
+                    if (section == "board") Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("day" to "يومي","week" to "أسبوعي","month" to "شهري","all" to "الكل").forEach { (key,label) ->
+                            FilterChip(selected = period == key, onClick = { period = key }, label = { Text(label) })
+                        }
+                    }
+                    Text("ترتيب حقيقي من الخادم بحسب الخبرة المكتسبة.")
+                } }
+                items(board.size) { index ->
+                    val b = board[index]
+                    PulseGlassCard(onClick = { onProfile(b.str("user_id")) }, accent = if (offset+index == 0) gold else cyan) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("#${offset+index+1}", color = gold, fontSize = 22.sp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(b.str("display_name"), modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                            Text("${b.num("xp")} XP", color = cyan)
+                        }
+                    }
+                }
+                if (!loading && board.isEmpty()) item { Text("لا توجد نتائج حتى الآن.") }
+            }
+            if (section in setOf("xp","streak","rewards") && progress != null) {
+                val p = progress!!
+                val xp = p.num("xp")
+                val streak = p.num("streak")
+                val best = p.num("best_streak")
+                val wins = p.num("wins")
+                item { PulseGlassCard(accent = gold) {
+                    Text(if (section == "streak") "🔥 ${streak} يوم متتالي" else "💎 ${xp} XP", style = MaterialTheme.typography.headlineLarge, color = gold, fontWeight = FontWeight.ExtraBold)
+                    Text("المستوى ${xp/100+1} • أفضل سلسلة: ${best} يوم • الانتصارات: ${wins}")
+                    LinearProgressIndicator(progress = { (xp % 100).toFloat()/100f }, modifier = Modifier.fillMaxWidth(), color = gold)
+                    Text("10 XP لكل نبضة يومية؛ 20 للمشاركة التنافسية و2 لكل صوت. السلسلة حسب أيام UTC.", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { onSection("rewards") }) { Text("عرض المكافآت") }
+                } }
+                if (section == "rewards") {
+                    val options = listOf(Triple("xp100","💎 مئة نقطة خبرة",xp>=100),Triple("streak3","🔥 ثلاثة أيام متتالية",best>=3),Triple("firstwin","🏆 أول انتصار",wins>=1))
+                    items(options, key = { it.first }) { reward ->
+                        val claimed = rewards.any { it.str("reward")==reward.first }
+                        PulseGlassCard(accent = if (claimed) gold else cyan) {
+                            Text(reward.second, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            Text(if (claimed) "تم الاستلام" else if (reward.third) "جاهزة للاستلام" else "مقفلة حتى تحقق الشرط")
+                            PulseActionButton(onClick = { action("reward",reward.first) }, enabled = reward.third && !claimed && !busy && !error, modifier = Modifier.fillMaxWidth()) { Text(if (claimed) "مستلمة" else "استلام المكافأة الرقمية") }
+                        }
+                    }
+                }
+            }
+            if (section == "smart") {
+                item { PulseGlassCard(accent = pink) {
+                    Text("✨ مختبر أفكار النبض", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("اقتراحات محلية حسب الموضوع؛ ليست نموذج ذكاء اصطناعي متصلًا.")
+                    OutlinedTextField(value = topic, onValueChange = { topic = it.take(60) }, label = { Text("اهتمامك: سفر، تقنية، فن...") }, modifier = Modifier.fillMaxWidth())
+                    PulseActionButton(onClick = {
+                        val t = topic.trim().ifBlank { "الإبداع" }
+                        suggestion = "تحدي " + t + ": شارك فكرة أو تجربة جديدة في هذا المجال، واذكر شيئًا تعلمته."
+                    }, modifier = Modifier.fillMaxWidth()) { Text("اقترح تحديًا") }
+                    if (suggestion.isNotBlank()) {
+                        Text(suggestion, color = gold)
+                        TextButton(onClick = { title = "تحدي " + topic.trim().ifBlank { "الإبداع" }; description = suggestion; onSection("create") }) { Text("استخدم الاقتراح") }
+                    }
+                    TextButton(onClick = onAI) { Text("فتح مساعد نيكسا الذكي") }
+                } }
+            }
+            if (section == "create") item {
+                PulseGlassCard(accent = pink) {
+                    Text("أنشئ منافسة عامة", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("تظهر للمستخدمين المسجلين. اختر نوعها ومدتها.")
+                    listOf("custom" to "تحدٍّ عام","duel" to "مواجهة لشخصين","team" to "فرق","live" to "فعالية مباشرة").forEach { (k,l) ->
+                        FilterChip(selected = kind == k, onClick = { kind=k }, label = { Text(l) })
+                    }
+                    OutlinedTextField(value=title,onValueChange={title=it.take(100)},label={Text("عنوان التحدي")},modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(value=description,onValueChange={description=it.take(500)},label={Text("الوصف والقواعد")},modifier=Modifier.fillMaxWidth(),minLines=3)
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        listOf(1L to "ساعة",24L to "يوم",168L to "أسبوع").forEach { (h,l) -> FilterChip(selected=hours==h,onClick={hours=h},label={Text(l)}) }
+                    }
+                    PulseActionButton(onClick={
+                        action("create",title,description,kind) { title=""; description=""; onSection(if (kind=="custom") "custom" else kind) }
+                    },enabled=!busy && title.trim().length>=3 && description.trim().length>=3,modifier=Modifier.fillMaxWidth()) { Text("نشر التحدي") }
+                    TextButton(onClick={onSection("custom")}) { Text("تصفح التحديات العامة") }
+                }
+            }
+            if (hasMore || offset > 0) item {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                    TextButton(onClick={offset=(offset-40).coerceAtLeast(0)},enabled=offset>0&&!loading){Text("السابق")}
+                    TextButton(onClick={offset+=40},enabled=hasMore&&!loading){Text("التالي")}
+                }
+            }
+            item { Spacer(Modifier.height(32.dp)) }
+        }
+    }
+}
