@@ -1,5 +1,6 @@
 package com.nexa.social.feature.home
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,13 +27,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Brush
 import coil.compose.AsyncImage
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Badge
@@ -40,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -51,12 +53,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -108,10 +116,11 @@ fun HomeScreen(
     val remoteMode = rememberRemoteMode()
     val shareFailedMessage = stringResource(R.string.post_share_failed)
     val listState = rememberLazyListState()
-    val shouldLoadMore by remember {
+    val shouldLoadMore by remember(listState) {
         derivedStateOf {
-            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-            feed.isNotEmpty() && last >= feed.size - 2
+            val layout = listState.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            layout.totalItemsCount > 0 && last >= layout.totalItemsCount - 3
         }
     }
 
@@ -120,20 +129,18 @@ fun HomeScreen(
     LaunchedEffect(viewModel) { viewModel.setFeedType(FeedType.LATEST) }
 
     LaunchedEffect(shouldLoadMore, feed.size) {
-        if (shouldLoadMore) viewModel.loadMore()
+        if (shouldLoadMore && feed.isNotEmpty()) viewModel.loadMore()
     }
 
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = NexaSpacing.xxxl),
-        verticalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
+        verticalArrangement = Arrangement.spacedBy(NexaSpacing.md)
     ) {
-        item {
+        item(key = "home_header") {
             HomeHeader(
                 unread = unread,
-                onCreatePost = onCreatePost,
-                onOpenGroups = onOpenGroups,
                 onOpenLabs = onOpenLabs,
                 onSearch = onSearch,
                 onNotifications = onNotifications
@@ -176,6 +183,10 @@ fun HomeScreen(
                     )
                 }
             }
+        }
+
+        item(key = "feed_section_title") {
+            FeedSectionTitle(Modifier.padding(horizontal = NexaSpacing.lg))
         }
 
         if (feed.isEmpty()) {
@@ -235,8 +246,6 @@ fun HomeScreen(
 @Composable
 private fun HomeHeader(
     unread: Int,
-    onCreatePost: () -> Unit,
-    onOpenGroups: () -> Unit,
     onOpenLabs: () -> Unit,
     onSearch: () -> Unit,
     onNotifications: () -> Unit
@@ -271,13 +280,13 @@ private fun HomeHeader(
 private fun NotificationButton(unread: Int, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(42.dp)
+            .size(48.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f))
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center
     ) {
-        IconButton(onClick = onClick, modifier = Modifier.size(42.dp)) {
+        IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
             if (unread > 0) {
                 BadgedBox(
                     badge = {
@@ -314,7 +323,7 @@ private fun CompactIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(42.dp)
+            .size(48.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(
                 if (emphasized) androidx.compose.ui.graphics.Brush.linearGradient(
@@ -328,7 +337,7 @@ private fun CompactIconButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        IconButton(onClick = onClick, modifier = Modifier.size(42.dp)) {
+        IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
@@ -528,59 +537,94 @@ private fun StoryPreviewTile(group: StoryGroup, onClick: () -> Unit) {
 @Composable
 private fun CreatePostCard(
     onCreatePost: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    NexaCard(modifier = modifier, onClick = onCreatePost, padding = 10) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(
-                        androidx.compose.ui.graphics.Brush.linearGradient(
-                            listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.Edit, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(26.dp)
+    Box(
+        modifier = modifier.fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.horizontalGradient(
+                    listOf(colors.primaryContainer, colors.primaryContainer, colors.secondaryContainer)
+                )
+            )
+            .border(1.dp, colors.primary.copy(alpha = 0.18f), shape)
+            .clickable(role = Role.Button, onClick = onCreatePost),
+    ) {
+        // Native vector detail: decorative only, scales with card height and layout width.
+        Canvas(Modifier.matchParentSize()) {
+            val color = colors.primary
+            val end = if (layoutDirection == LayoutDirection.Rtl) 0.10f else 0.90f
+            val point = Offset(size.width * end, -size.height * 0.04f)
+            listOf(34.dp, 56.dp, 82.dp).forEachIndexed { index, line ->
+                drawCircle(
+                    color = color.copy(alpha = 0.12f - index * 0.02f),
+                    radius = line.toPx(),
+                    center = point,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
             }
-            Text(
-                text = stringResource(R.string.home_create_hint),
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(
-                        1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.8f),
-                        RoundedCornerShape(18.dp)
-                    )
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            // Both options open the composer via the clickable card; only one pencil
-            // is retained so the affordance is not repeated on opposite sides.
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 98.dp).padding(NexaSpacing.lg),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NexaSpacing.md),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.primary,
+                contentColor = colors.onPrimary,
+            ) {
+                Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(22.dp))
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(NexaSpacing.xs),
+            ) {
+                Text(
+                    stringResource(R.string.feed_compose_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onPrimaryContainer,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    stringResource(R.string.home_create_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onPrimaryContainer,
+                )
+            }
             Icon(
-                Icons.Filled.Image,
-                contentDescription = stringResource(R.string.post_add_image),
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(23.dp)
-            )
-            Icon(
-                Icons.Filled.EmojiEmotions,
-                contentDescription = stringResource(R.string.post_feeling),
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(23.dp)
+                Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = colors.onPrimaryContainer,
+                modifier = Modifier.size(21.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun FeedSectionTitle(modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier.fillMaxWidth().padding(top = NexaSpacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm),
+    ) {
+        Box(
+            Modifier.size(width = 5.dp, height = 23.dp).clip(CircleShape)
+                .background(Brush.verticalGradient(listOf(colors.primary, colors.tertiary)))
+        )
+        Text(
+            text = stringResource(R.string.feed_posts_title),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = colors.onBackground,
+            modifier = Modifier.semantics { heading() },
+        )
     }
 }
 

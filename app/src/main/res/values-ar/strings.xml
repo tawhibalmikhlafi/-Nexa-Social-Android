@@ -1233,4 +1233,13 @@
     <string name="chat_voice_needs_permission">يلزم السماح بالميكروفون لتسجيل رسالة صوتية.</string>
     <string name="chat_message_actions">إظهار خيارات الرسالة</string>
     <string name="chat_search_pending">جارٍ البحث في الرسائل المحمّلة…</string>
+    <string name="feed_compose_title">أنشئ منشورًا</string>
+    <string name="feed_posts_title">أحدث المنشورات</string>
+    <string name="feed_open_post">فتح المنشور</string>
+    <string name="feed_open_media">فتح صور المنشور</string>
+    <string name="feed_more_photos">+%1$d</string>
+    <string name="feed_photo_count">%1$d صور</string>
+    <string name="feed_selected_reaction">التفاعل الحالي: %1$s</string>
+    <string name="feed_choose_reaction">اختيار تفاعل</string>
+    <string name="feed_likes_count">%1$d تفاعل</string>
 </resources>
