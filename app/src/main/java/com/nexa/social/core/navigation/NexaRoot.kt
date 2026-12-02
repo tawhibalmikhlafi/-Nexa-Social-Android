@@ -773,7 +773,8 @@ fun NexaRoot() {
                         onOpenWorld = { id -> navController.navigate(NexaDestinations.community(id)) },
                         onSearch = { navController.navigate(NexaDestinations.SEARCH) },
                         onNotifications = { navController.navigate(NexaDestinations.NOTIFICATIONS) },
-                        onMyProfile = { navController.navigateTab(NexaDestinations.PROFILE) }
+                        onMyProfile = { navController.navigateTab(NexaDestinations.PROFILE) },
+                        onAI = { navController.navigate(NexaDestinations.AI) }
                     )
                 }
 
