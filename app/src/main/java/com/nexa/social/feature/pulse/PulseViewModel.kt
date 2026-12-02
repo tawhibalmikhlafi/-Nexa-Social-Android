@@ -110,6 +110,13 @@ class PulseViewModel(
     private var commentsGeneration = 0
     init { refreshDaily() }
 
+    fun refreshDailyIfIdle() {
+        val state = _dailyState.value
+        if (!state.loading && !state.loadingMore && !state.submitting && state.entries.size <= 40) {
+            refreshDaily()
+        }
+    }
+
     fun refreshDaily() {
         val generation = ++dailyGeneration
         viewModelScope.launch {
@@ -161,7 +168,7 @@ class PulseViewModel(
 
     fun refreshFriends(promptId: String) {
         viewModelScope.launch {
-            _friendsState.update { it.copy(loading = true, message = null) }
+            _friendsState.update { it.copy(loading = true, message = if (it.successMessage) it.message else null) }
             val friends = dailyRepository?.loadMutualFriends()
             val challenges = dailyRepository?.loadFriendChallenges(promptId)
             if (_dailyState.value.prompt?.id != promptId) return@launch

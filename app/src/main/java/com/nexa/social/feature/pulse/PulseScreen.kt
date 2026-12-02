@@ -63,6 +63,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nexa.social.R
 import java.time.Duration
 import java.time.Instant
+import kotlinx.coroutines.delay
 import com.nexa.social.domain.model.UserSummary
 import com.nexa.social.ui.components.NexaAvatar
 import com.nexa.social.ui.components.NexaCard
@@ -108,6 +109,13 @@ fun PulseScreen(
     }
 
     val prompt = daily.prompt
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(120_000)
+            viewModel.refreshDailyIfIdle()
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         NexaTopBar(
@@ -555,7 +563,10 @@ fun PulseScreen(
             onDismissRequest = { showWorldPicker = false },
             title = { Text("اختر عالماً للمشاركة") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(NexaSpacing.xs)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
+                ) {
                     TextButton(
                         onClick = {
                             selectedWorldId = null
@@ -585,8 +596,14 @@ fun PulseScreen(
             onDismissRequest = { showFriendChallengeDialog = false },
             title = { Text("تحدَّ أحد أصدقائك") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
-                    Text("تظهر هنا الحسابات التي تتابعك وتتابعها.")
+                Column(
+                    modifier = Modifier.heightIn(max = 350.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+                ) {
+                    Text("تظهر هنا الحسابات التي تتابعك وتتابعها.", color = MaterialTheme.colorScheme.onSurface)
+                    friendsState.message?.takeIf { !friendsState.successMessage }?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error)
+                    }
                     OutlinedTextField(
                         value = friendChallengeMessage,
                         onValueChange = { if (it.length <= 240) friendChallengeMessage = it },
@@ -595,7 +612,7 @@ fun PulseScreen(
                         maxLines = 2
                     )
                     when {
-                        friendsState.loading -> Text("جارٍ تحميل الأصدقاء…")
+                        friendsState.loading -> Text("جارٍ تحميل الأصدقاء…", color = MaterialTheme.colorScheme.onSurface)
                         friendsState.friends.isEmpty() -> Text("لا يوجد أصدقاء بمتابعة متبادلة حالياً.")
                         else -> friendsState.friends.forEach { friend ->
                             TextButton(
