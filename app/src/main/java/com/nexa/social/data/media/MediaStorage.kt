@@ -48,7 +48,8 @@ interface MediaStorage {
         localUri: String,
         bucket: MediaBucket,
         path: String,
-        maxBytes: Long
+        maxBytes: Long,
+        onProgress: (Float) -> Unit = {}
     ): Resource<String> = uploadVideo(localUri, path)
 
     suspend fun uploadVideoResumable(
