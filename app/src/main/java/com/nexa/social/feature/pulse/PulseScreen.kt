@@ -297,11 +297,16 @@ fun PulseScreen(
             if (daily.badges.isNotEmpty()) {
                 item {
                     NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("🏅 إنجازاتك في نبض", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                            Text("${daily.badges.count { it.isEarned }} / ${daily.badges.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                        }
-                        Text("إنجازات حقيقية تُفتح مع نشاطك في المجتمع.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                        NexaEngagementHeader(
+                            title = "🏅 إنجازاتك في نبض",
+                            detail = "شارات حقيقية تُفتح مع نشاطك في المجتمع",
+                            count = daily.badges.count { it.isEarned }
+                        )
+                        Text(
+                            "المكتسبة: " + daily.badges.count { it.isEarned } + " من " + daily.badges.size,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         daily.badges.forEach { badge ->
                             Column(modifier = Modifier.fillMaxWidth().padding(top = NexaSpacing.md)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -671,12 +676,16 @@ fun PulseScreen(
 
 @Composable
 private fun PulseStat(value: String, label: String, modifier: Modifier = Modifier) {
-    NexaCard(modifier = modifier) {
-        Text(text = value, style = MaterialTheme.typography.headlineMedium)
+    NexaCard(modifier = modifier, emphasized = true) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.headlineLarge,
+            color = NexaEngagementColors.Aurora
+        )
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurface
         )
     }
 }
