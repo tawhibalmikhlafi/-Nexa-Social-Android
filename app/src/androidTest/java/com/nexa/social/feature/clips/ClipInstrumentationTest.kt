@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nexa.social.core.navigation.DeepLinkRouter
 import com.nexa.social.core.navigation.DeepLinkTarget
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,7 +24,7 @@ class ClipInstrumentationTest {
     }
 
     @Test
-    fun invalidVideoReturnsZeroDurationInsteadOfCrashing() {
+    fun invalidVideoReturnsZeroDurationInsteadOfCrashing() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assertEquals(0L, ClipVideoEditor.durationMs(context, "content://nexa.invalid/no-video"))
     }
