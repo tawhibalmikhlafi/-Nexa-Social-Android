@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -185,8 +187,8 @@ class PulseViewModel(
     fun sendFriendChallenge(friendId: String, message: String = "", onResult: (Boolean) -> Unit = {}) {
         val promptId = _dailyState.value.prompt?.id ?: return
         if (_friendsState.value.submitting) return
+        _friendsState.update { it.copy(submitting = true, message = null) }
         viewModelScope.launch {
-            _friendsState.update { it.copy(submitting = true, message = null) }
             val ok = dailyRepository?.sendFriendChallenge(promptId, friendId, message) == true
             onResult(ok)
             _friendsState.update {
@@ -200,8 +202,8 @@ class PulseViewModel(
     fun respondToFriendChallenge(challengeId: String, accepted: Boolean) {
         val promptId = _dailyState.value.prompt?.id ?: return
         if (challengeId in _friendsState.value.respondingIds) return
+        _friendsState.update { it.copy(respondingIds = it.respondingIds + challengeId) }
         viewModelScope.launch {
-            _friendsState.update { it.copy(respondingIds = it.respondingIds + challengeId) }
             val ok = dailyRepository?.respondToFriendChallenge(challengeId, accepted) == true
             _friendsState.update {
                 it.copy(respondingIds = it.respondingIds - challengeId, successMessage = ok,
@@ -226,9 +228,13 @@ class PulseViewModel(
             val progress: (Float) -> Unit = { fraction ->
                 _dailyState.update { if (it.submitting) it.copy(uploadProgress = fraction.coerceIn(0f, 1f)) else it }
             }
-            val ok = dailyRepository?.publish(
-                prompt.id, text, imageUri, videoUri, worldId, worldName, onUploadProgress = progress
-            ) == true
+            // Content providers and media metadata can perform blocking I/O.
+            val ok = withContext(Dispatchers.IO) {
+                dailyRepository?.publish(
+                    prompt.id, text, imageUri, videoUri, worldId, worldName,
+                    onUploadProgress = progress
+                ) == true
+            }
             onResult(ok)
             if (ok) refreshDaily()
             else _dailyState.update {
@@ -314,8 +320,8 @@ class PulseViewModel(
         val comment = state.comments.firstOrNull { it.id == commentId } ?: return
         val activeEntryId = state.entryId
         if (commentId in state.reactingIds || emoji.isBlank()) return
+        _commentsState.update { it.copy(reactingIds = it.reactingIds + commentId) }
         viewModelScope.launch {
-            _commentsState.update { it.copy(reactingIds = it.reactingIds + commentId) }
             val ok = dailyRepository?.toggleCommentReaction(commentId, emoji, comment.myReaction) == true
             _commentsState.update { current ->
                 if (current.entryId != activeEntryId) current
@@ -344,8 +350,8 @@ class PulseViewModel(
         val activeEntryId = state.entryId
         if (state.comments.none { it.id == commentId && it.isMine }
             || commentId in state.deletingIds) return
+        _commentsState.update { it.copy(deletingIds = it.deletingIds + commentId) }
         viewModelScope.launch {
-            _commentsState.update { it.copy(deletingIds = it.deletingIds + commentId) }
             val ok = dailyRepository?.deleteComment(commentId) == true
             _commentsState.update { current ->
                 if (current.entryId != activeEntryId) current
@@ -362,8 +368,8 @@ class PulseViewModel(
 
     fun toggleReaction(entry: DailyPulseEntry) {
         if (entry.id in _dailyState.value.pendingEntryReactions) return
+        _dailyState.update { it.copy(pendingEntryReactions = it.pendingEntryReactions + entry.id) }
         viewModelScope.launch {
-            _dailyState.update { it.copy(pendingEntryReactions = it.pendingEntryReactions + entry.id) }
             val ok = dailyRepository?.setReaction(entry.id, !entry.likedByMe) == true
             _dailyState.update { current ->
                 if (!ok) current.copy(
