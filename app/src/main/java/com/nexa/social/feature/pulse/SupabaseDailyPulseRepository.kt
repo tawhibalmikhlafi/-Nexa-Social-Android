@@ -259,24 +259,33 @@ class SupabaseDailyPulseRepository(
         config.normalizedUrl + "/storage/v1/object/public/nexa-pulse-video/" +
             path.split('/').joinToString("/") { Uri.encode(it) }
 
-    suspend fun loadComments(entryId: String): List<PulseComment>? = withContext(Dispatchers.IO) {
+    suspend fun loadComments(
+        entryId: String, pageOffset: Int = 0, pageSize: Int = 40
+    ): PulseCommentsPage? = withContext(Dispatchers.IO) {
         val token = accessToken() ?: return@withContext null
+        val uid = currentUid()
+        val size = pageSize.coerceIn(1, 100)
+        val offset = pageOffset.coerceAtLeast(0)
         val rows = getRows(
-            "pulse_comments?select=id,user_id,body,image_path,video_path,created_at&entry_id=eq.${enc(entryId)}&order=created_at.asc&limit=100",
+            "pulse_comments?select=id,user_id,body,image_path,video_path,created_at,parent_id&entry_id=eq.${enc(entryId)}&order=created_at.desc,id.desc&limit=$size&offset=$offset",
             token
         ) ?: return@withContext null
-        if (rows.isEmpty()) return@withContext emptyList()
+        if (rows.isEmpty()) return@withContext PulseCommentsPage(emptyList(), false)
         val ids = rows.mapNotNull { it.string("user_id") }.distinct()
         val profiles = getRows(
             "profiles?select=id,username,display_name&id=in.(${ids.joinToString(",") { enc(it) }})",
             token
-        ) ?: return@withContext null
+        ).orEmpty()
         val byId = profiles.associateBy { it.string("id").orEmpty() }
-        rows.mapNotNull { row ->
+        val reactionById = getCommentReactionSummaries(
+            rows.mapNotNull { it.string("id") }, token
+        )
+        PulseCommentsPage(rows.mapNotNull { row ->
             val id = row.string("id") ?: return@mapNotNull null
             val userId = row.string("user_id") ?: return@mapNotNull null
             val profile = byId[userId]
             val username = profile?.string("username") ?: "user"
+            val summary = reactionById[id]
             PulseComment(
                 id = id,
                 userId = userId,
@@ -285,9 +294,83 @@ class SupabaseDailyPulseRepository(
                 body = row.string("body").orEmpty(),
                 imageUrl = row.string("image_path")?.let { publicImageUrl(it) },
                 videoUrl = row.string("video_path")?.let { publicVideoUrl(it) },
-                createdAt = row.string("created_at").orEmpty()
+                createdAt = row.string("created_at").orEmpty(),
+                parentId = row.string("parent_id"),
+                reactionCount = summary?.first ?: 0,
+                myReaction = summary?.second,
+                isMine = uid == userId
             )
+        }, hasMore = rows.size >= size)
+    }
+
+    private suspend fun getCommentReactionSummaries(
+        commentIds: List<String>, token: String
+    ): Map<String, Pair<Int, String?>> {
+        if (commentIds.isEmpty()) return emptyMap()
+        val payload = JsonObject().apply {
+            add("p_comment_ids", JsonArray().apply { commentIds.forEach(::add) })
         }
+        val response = http.execute(
+            http.authenticatedRequest("$rest/rpc/pulse_comment_reaction_summaries", token)
+                .post(http.jsonBody(payload)).build()
+        ).getOrNull() ?: return emptyMap()
+        if (!response.successful) return emptyMap()
+        val rows = runCatching {
+            JsonParser.parseString(response.body).asJsonArray
+        }.getOrNull() ?: return emptyMap()
+        return rows.mapNotNull { item ->
+            val row = item.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val id = row.string("comment_id") ?: return@mapNotNull null
+            id to (runCatching {
+                row.get("reaction_count")?.asInt ?: 0
+            }.getOrDefault(0) to row.string("my_reaction"))
+        }.toMap()
+    }
+
+    suspend fun toggleCommentReaction(
+        commentId: String, emoji: String, currentEmoji: String?
+    ): Boolean = withContext(Dispatchers.IO) {
+        val uid = currentUid() ?: return@withContext false
+        val token = accessToken() ?: return@withContext false
+        if (emoji.isBlank() || emoji.length > 12) return@withContext false
+        val request = if (emoji == currentEmoji) {
+            http.authenticatedRequest(
+                "$rest/pulse_comment_reactions?comment_id=eq.${enc(commentId)}&user_id=eq.${enc(uid)}",
+                token
+            ).delete().build()
+        } else {
+            val payload = JsonObject().apply {
+                addProperty("comment_id", commentId)
+                addProperty("user_id", uid)
+                addProperty("emoji", emoji)
+            }
+            http.authenticatedRequest("$rest/pulse_comment_reactions", token)
+                .header("Prefer", "resolution=merge-duplicates,return=minimal")
+                .post(http.jsonBody(payload)).build()
+        }
+        http.execute(request).getOrNull()?.successful == true
+    }
+
+    suspend fun deleteComment(commentId: String): Boolean = withContext(Dispatchers.IO) {
+        val uid = currentUid() ?: return@withContext false
+        val token = accessToken() ?: return@withContext false
+        val row = getRows(
+            "pulse_comments?select=image_path,video_path&id=eq.${enc(commentId)}&user_id=eq.${enc(uid)}&limit=1",
+            token
+        )?.firstOrNull() ?: return@withContext false
+        val response = http.execute(
+            http.authenticatedRequest(
+                "$rest/pulse_comments?id=eq.${enc(commentId)}&user_id=eq.${enc(uid)}", token
+            ).header("Prefer", "return=representation").delete().build()
+        ).getOrNull() ?: return@withContext false
+        val deleted = response.successful && runCatching {
+            JsonParser.parseString(response.body).asJsonArray.size() > 0
+        }.getOrDefault(false)
+        if (deleted) {
+            row.string("image_path")?.let { mediaStorage?.deleteObject(MediaBucket.PULSE, it) }
+            row.string("video_path")?.let { mediaStorage?.deleteObject(MediaBucket.PULSE_VIDEO, it) }
+        }
+        deleted
     }
 
     suspend fun addComment(
