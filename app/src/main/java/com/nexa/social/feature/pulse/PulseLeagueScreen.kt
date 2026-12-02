@@ -38,7 +38,8 @@ internal val pulseLeagueSections = listOf(
     Triple("season","🏆","البطولات الموسمية"), Triple("board","📊","لوحة المتصدرين"),
     Triple("xp","💎","نقاط الخبرة"), Triple("streak","🔥","سلسلة النبض"),
     Triple("rewards","🎁","صندوق المكافآت"), Triple("hall","👑","قاعة المشاهير"),
-    Triple("smart","✨","النبض الذكي"), Triple("create","➕","إنشاء تحدٍّ")
+    Triple("smart","✨","النبض الذكي"), Triple("create","➕","إنشاء تحدٍّ"),
+    Triple("votes","🗳️","التصويت المباشر"), Triple("custom","🎯","تحديات المجتمع")
 )
 
 @Composable
@@ -87,7 +88,7 @@ internal fun PulseLeagueScreen(
     var notice by remember { mutableStateOf("") }
     var archived by rememberSaveable(section) { mutableStateOf(false) }
     var offset by rememberSaveable(section, selectedId, period, archived) { mutableIntStateOf(0) }
-    var hasMore by remember { mutableStateOf(false) }
+    var hasMore by remember(section, selectedId, period, archived) { mutableStateOf(false) }
     var title by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf("custom") }
@@ -99,10 +100,10 @@ internal fun PulseLeagueScreen(
     val selected = events.firstOrNull { it.str("id") == selectedId }
     val eventKinds = when(section) {
         "season" -> setOf("weekly","monthly")
-        "live","duel","world","team" -> setOf(section)
+        "live","duel","world","team","custom" -> setOf(section)
         else -> setOf("custom","live","duel","team","world","weekly","monthly")
     }
-    val isEventSection = section in setOf("live","duel","world","team","season","custom")
+    val isEventSection = section in setOf("live","duel","world","team","season","custom","votes")
     val back: () -> Unit = { if (selectedId.isNotBlank()) { selectedId = ""; offset = 0 } else onBack() }
     BackHandler(onBack = back)
 
@@ -117,7 +118,7 @@ internal fun PulseLeagueScreen(
             if (!busy) {
                 var failed = false
                 suspend fun read(resource: String, id: String? = null, page: Int = 0): List<JsonObject> {
-                    val rows = repo.leagueRows(resource, id, period, page)
+                    val rows = repo.leagueRows(resource, id, period, page, eventKinds)
                     if (rows == null) failed = true
                     return rows.orEmpty()
                 }
@@ -129,13 +130,16 @@ internal fun PulseLeagueScreen(
                         if (section == "duel") duels = read("duels")
                     }
                     isEventSection -> {
+                        val currentEvent = read("event", selectedId).firstOrNull()
+                        if (currentEvent == null) failed = true
+                        else events = (events.filterNot { it.str("id") == selectedId } + currentEvent)
                         entries = read("entries", selectedId, offset)
                         hasMore = entries.size == 40
                         mine = read("members", selectedId).firstOrNull()
                         ownEntry = read("mine", selectedId).firstOrNull()
                         vote = read("votes", selectedId).firstOrNull()?.str("entry_id").orEmpty()
-                        if (selected?.str("kind") in setOf("team","world")) groups = read("groups", selectedId)
-                        if (selected?.str("kind") == "world") worlds = read("worlds")
+                        groups = if (currentEvent?.str("kind") in setOf("team","world")) read("groups", selectedId) else emptyList()
+                        worlds = if (currentEvent?.str("kind") == "world") read("worlds") else emptyList()
                     }
                     section in setOf("board","hall") -> { board = read("board", page = offset); hasMore = board.size == 40 }
                     section in setOf("xp","streak","rewards") -> {
@@ -148,7 +152,7 @@ internal fun PulseLeagueScreen(
                 error = failed
                 loading = false
             }
-            if (section == "live" || selectedId.isNotBlank()) delay(15000) else break
+            if (section in setOf("live","votes") || selectedId.isNotBlank()) delay(15000) else break
         } while (true)
     }
     fun action(name: String, value: String = "", extra: String = "", actionKind: String = selected?.str("kind").orEmpty(), done: () -> Unit = {}) {
@@ -181,7 +185,7 @@ internal fun PulseLeagueScreen(
             if (isEventSection && selectedId.isBlank()) {
                 item {
                     PulseGlassCard(accent = gold) {
-                        Text(if (section == "live") "● تحديث مباشر كل 15 ثانية" else "المنافسات الاجتماعية", color = gold, fontWeight = FontWeight.Bold)
+                        Text(if (section in setOf("live","votes")) "● تحديث مباشر كل 15 ثانية" else "المنافسات الاجتماعية", color = gold, fontWeight = FontWeight.Bold)
                         Text("انضم، قدّم مشاركتك، وصوّت لمشارك آخر. التصويت مرة واحدة لكل مسابقة، والنتائج تعتمد على الأصوات الفعلية.")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = !archived, onClick = { archived = false }, label = { Text("الجارية") })
