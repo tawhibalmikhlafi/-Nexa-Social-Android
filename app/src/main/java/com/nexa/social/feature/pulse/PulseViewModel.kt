@@ -208,7 +208,8 @@ class PulseViewModel(
         imageUri: String? = null,
         videoUri: String? = null,
         worldId: String? = null,
-        worldName: String? = null
+        worldName: String? = null,
+        onResult: (Boolean) -> Unit = {}
     ) {
         val prompt = _dailyState.value.prompt ?: return
         if (_dailyState.value.submitting || !PulseInputRules.validEntry(text, imageUri, videoUri)) return
@@ -220,6 +221,7 @@ class PulseViewModel(
             val ok = dailyRepository?.publish(
                 prompt.id, text, imageUri, videoUri, worldId, worldName, onUploadProgress = progress
             ) == true
+            onResult(ok)
             if (ok) refreshDaily()
             else _dailyState.update {
                 it.copy(submitting = false, uploadProgress = null,
