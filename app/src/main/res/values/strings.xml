@@ -1206,4 +1206,27 @@
     <string name="privacy_group_invites_summary">Choose whose group invitations you accept.</string>
     <string name="privacy_export_write_failed">Could not save the data file. Choose a writable location and try again.</string>
     <string name="settings_notification_title">Notification settings</string>
+    <string name="chat_screen_title">Conversation</string>
+    <string name="chat_search_title">Search messages</string>
+    <string name="chat_search_scope">Search in loaded messages</string>
+    <string name="chat_search_no_results">No matches in loaded messages</string>
+    <string name="chat_search_result_position">%1$d of %2$d matches</string>
+    <string name="chat_search_older_result">Previous match</string>
+    <string name="chat_search_newer_result">Next match</string>
+    <string name="chat_load_older">Load older messages</string>
+    <string name="chat_loading_older">Loading older messages…</string>
+    <string name="chat_jump_latest">Go to latest messages</string>
+    <string name="chat_empty_title">No messages yet</string>
+    <string name="chat_empty_hint">Start with a message, photo or voice note.</string>
+    <string name="chat_attachment_photo">Photo</string>
+    <string name="chat_attachment_video">Video</string>
+    <string name="chat_attachment_audio">Voice message</string>
+    <string name="chat_attachment_remove">Remove attachment</string>
+    <string name="chat_voice_record">Record voice message</string>
+    <string name="chat_voice_pause">Pause recording</string>
+    <string name="chat_voice_resume">Resume recording</string>
+    <string name="chat_voice_retry">Could not send the recording. Try again.</string>
+    <string name="chat_voice_needs_permission">Microphone permission is needed to record.</string>
+    <string name="chat_message_actions">Show message actions</string>
+    <string name="chat_search_pending">Searching loaded messages…</string>
 </resources>

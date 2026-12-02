@@ -10,11 +10,15 @@ import android.widget.MediaController
 import android.widget.VideoView
 import android.widget.Toast
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -44,7 +48,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -67,7 +76,10 @@ import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -79,20 +91,26 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -127,12 +145,18 @@ private const val MESSAGE_GROUP_WINDOW_MS = 5 * 60_000L
 private fun ConversationTopBar(
     peer: UserSummary,
     presenceViewModel: PresenceViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onSearch: () -> Unit,
 ) {
     NexaTopBar(
         title = peer.displayName,
         onBack = onBack,
-        titleContent = { ConversationHeader(peer, presenceViewModel) }
+        titleContent = { ConversationHeader(peer, presenceViewModel) },
+        actions = {
+            IconButton(onClick = onSearch) {
+                Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.chat_search_title))
+            }
+        },
     )
 }
 
@@ -148,7 +172,12 @@ private fun ConversationHeader(peer: UserSummary, presenceViewModel: PresenceVie
         )
         Spacer(Modifier.width(NexaSpacing.sm))
         Column {
-            Text(text = peer.displayName, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = peer.displayName,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             val online by presenceViewModel.onlineFor(peer.id)
                 .collectAsStateWithLifecycle(initialValue = false)
             if (online) {
@@ -181,12 +210,33 @@ fun ConversationScreen(
     val sending by viewModel.sending.collectAsStateWithLifecycle()
     val loadingOlder by viewModel.loadingOlder.collectAsStateWithLifecycle()
     val hasOlder by viewModel.hasOlder.collectAsStateWithLifecycle()
-    var input by rememberSaveable { mutableStateOf("") }
-    var attachmentUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var input by rememberSaveable(conversationId) { mutableStateOf("") }
+    var attachmentUri by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
+    var attachmentKind by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
+    var showAttachmentMenu by remember { mutableStateOf(false) }
+    var searchOpen by rememberSaveable(conversationId) { mutableStateOf(false) }
+    var searchQuery by rememberSaveable(conversationId) { mutableStateOf("") }
+    var activeMatchId by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
+    var draftBeforeEdit by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<Message?>(null) }
-    var editing by remember { mutableStateOf<Message?>(null) }
+    var editingId by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
+    fun finishEditing() {
+        editingId = null
+        input = draftBeforeEdit.orEmpty()
+        draftBeforeEdit = null
+    }
+
+    fun closeSearch() {
+        searchOpen = false
+        searchQuery = ""
+        activeMatchId = null
+    }
+
+    BackHandler(enabled = searchOpen) { closeSearch() }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     var isRecording by remember { mutableStateOf(false) }
@@ -243,7 +293,8 @@ fun ConversationScreen(
                 if (successful) file.delete()
                 else {
                     attachmentUri = Uri.fromFile(file).toString()
-                    Toast.makeText(context, "تعذر إرسال التسجيل؛ حاول مجددًا", Toast.LENGTH_LONG).show()
+                    attachmentKind = "audio"
+                    Toast.makeText(context, R.string.chat_voice_retry, Toast.LENGTH_LONG).show()
                 }
             }
         } else file?.delete()
@@ -251,15 +302,62 @@ fun ConversationScreen(
 
     val audioPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> if (granted) startVoiceRecording() }
+    ) { granted ->
+        if (granted) startVoiceRecording()
+        else Toast.makeText(context, R.string.chat_voice_needs_permission, Toast.LENGTH_SHORT).show()
+    }
     val pickAttachment = rememberImagePicker { uri ->
-        if (uri != null) attachmentUri = uri.toString()
+        if (uri != null) {
+            attachmentUri = uri.toString()
+            attachmentKind = "image"
+        }
     }
     val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) attachmentUri = uri.toString()
+        if (uri != null) {
+            attachmentUri = uri.toString()
+            attachmentKind = "video"
+        }
     }
 
     val messages = conversation?.messages.orEmpty()
+    val showOlder = isRemote && messages.isNotEmpty() && hasOlder
+    val messageOffset = if (showOlder) 1 else 0
+    val computedSearch by produceState<Pair<String, List<String>>?>(null, messages, searchQuery, searchOpen) {
+        if (!searchOpen || searchQuery.isBlank()) {
+            value = null
+        } else {
+            val ids = withContext(Dispatchers.Default) {
+                conversationMatchIds(
+                    messages.asSequence().filterNot { it.isDeleted }.map { it.id to it.text }.toList(),
+                    searchQuery,
+                )
+            }
+            value = searchQuery to ids
+        }
+    }
+    val searchPending = searchOpen && searchQuery.isNotBlank() && computedSearch?.first != searchQuery
+    val matchIds = computedSearch?.takeIf { searchOpen && it.first == searchQuery }?.second.orEmpty()
+    val matchPositions = remember(matchIds) { matchIds.withIndex().associate { it.value to it.index } }
+    val selectedIndex = activeMatchId?.let { matchPositions[it] } ?: -1
+    val farFromLatest by remember(listState) {
+        derivedStateOf {
+            val layout = listState.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            layout.totalItemsCount > 0 && last < layout.totalItemsCount - 2
+        }
+    }
+
+    LaunchedEffect(searchOpen, matchIds, activeMatchId) {
+        val active = activeMatchId
+        if (searchOpen && (active == null || active !in matchPositions)) activeMatchId = matchIds.lastOrNull()
+    }
+    LaunchedEffect(searchOpen, activeMatchId) {
+        val target = activeMatchId
+        if (searchOpen && target != null) {
+            val position = messages.indexOfFirst { it.id == target }
+            if (position >= 0) listState.animateScrollToItem(position + messageOffset)
+        }
+    }
 
     LaunchedEffect(isRecording, isRecordingPaused) {
         while (isRecording && !isRecordingPaused) {
@@ -274,8 +372,8 @@ fun ConversationScreen(
         if (newest != null && newest.id != lastVisibleMessageId) {
             val lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
             val nearBottom = lastVisibleIndex >= listState.layoutInfo.totalItemsCount - 3
-            if (lastVisibleMessageId == null || nearBottom || newest.isMine) {
-                listState.animateScrollToItem(listState.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
+            if (!searchOpen && (lastVisibleMessageId == null || nearBottom || newest.isMine)) {
+                listState.animateScrollToItem(messages.lastIndex + messageOffset)
             }
         }
         lastVisibleMessageId = newest?.id
@@ -289,9 +387,25 @@ fun ConversationScreen(
     ) {
         val peer = conversation?.participant
         if (peer != null) {
-            ConversationTopBar(peer, presenceViewModel, onBack)
+            ConversationTopBar(peer, presenceViewModel, onBack, onSearch = { searchOpen = true })
         } else {
-            NexaTopBar(title = "", onBack = onBack)
+            NexaTopBar(title = stringResource(R.string.chat_screen_title), onBack = onBack)
+        }
+
+        if (searchOpen) {
+            ConversationSearchPanel(
+                query = searchQuery,
+                onQueryChanged = { searchQuery = it; activeMatchId = null },
+                onClose = ::closeSearch,
+                selectedIndex = selectedIndex,
+                count = matchIds.size,
+                searching = searchPending,
+                hasOlder = showOlder,
+                loadingOlder = loadingOlder,
+                onLoadOlder = viewModel::loadOlder,
+                onPrevious = { activeMatchId = adjacentConversationMatch(matchIds, activeMatchId, -1) },
+                onNext = { activeMatchId = adjacentConversationMatch(matchIds, activeMatchId, 1) },
+            )
         }
 
         if (!isRemote) {
@@ -301,60 +415,92 @@ fun ConversationScreen(
             )
         }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(
-                start = NexaSpacing.md,
-                end = NexaSpacing.md,
-                top = NexaSpacing.sm,
-                bottom = NexaSpacing.md
-            ),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            if (isRemote && messages.isNotEmpty() && hasOlder) {
-                item(key = "load_older") {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        TextButton(onClick = viewModel::loadOlder, enabled = !loadingOlder) {
-                            if (loadingOlder) {
-                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            } else {
-                                Text("تحميل الرسائل الأقدم")
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = NexaSpacing.md,
+                    end = NexaSpacing.md,
+                    top = NexaSpacing.sm,
+                    bottom = NexaSpacing.md
+                ),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (showOlder) {
+                    item(key = "load_older") {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            TextButton(onClick = viewModel::loadOlder, enabled = !loadingOlder) {
+                                if (loadingOlder) {
+                                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Text(stringResource(R.string.chat_load_older))
+                                }
                             }
                         }
                     }
                 }
-            }
-            itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
-                val previous = messages.getOrNull(index - 1)
-                val next = messages.getOrNull(index + 1)
-                val newDay = previous == null || !sameDay(previous.timestamp, message.timestamp)
-                if (newDay) {
-                    DateSeparator(timestamp = message.timestamp)
+                itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
+                    val previous = messages.getOrNull(index - 1)
+                    val next = messages.getOrNull(index + 1)
+                    val newDay = previous == null || !sameDay(previous.timestamp, message.timestamp)
+                    if (newDay) {
+                        DateSeparator(timestamp = message.timestamp)
+                    }
+                    val joinsPrevious = previous != null &&
+                        previous.senderId == message.senderId &&
+                        !newDay &&
+                        message.timestamp - previous.timestamp <= MESSAGE_GROUP_WINDOW_MS
+                    val joinsNext = next != null &&
+                        next.senderId == message.senderId &&
+                        sameDay(next.timestamp, message.timestamp) &&
+                        next.timestamp - message.timestamp <= MESSAGE_GROUP_WINDOW_MS
+                    MessageBubble(
+                        message = message,
+                        attachmentUrl = attachmentUrls[message.id],
+                        senderAvatarUrl = if (message.isMine) null else conversation?.participant?.avatarUri,
+                        senderDisplayName = conversation?.participant?.displayName.orEmpty(),
+                        currentUserId = currentUserId,
+                        onOpenImage = { previewImageUrl = it },
+                        isFirstInGroup = !joinsPrevious,
+                        isSearchMatch = searchOpen && message.id in matchPositions,
+                        isActiveMatch = searchOpen && activeMatchId == message.id,
+                        isLastInGroup = !joinsNext,
+                        onOpenActions = { selected = message },
+                        onToggleReaction = { emoji -> viewModel.toggleReaction(message.id, emoji) },
+                        onToggleStar = { viewModel.toggleStar(message.id, !message.isStarred) }
+                    )
                 }
-                val joinsPrevious = previous != null &&
-                    previous.senderId == message.senderId &&
-                    !newDay &&
-                    message.timestamp - previous.timestamp <= MESSAGE_GROUP_WINDOW_MS
-                val joinsNext = next != null &&
-                    next.senderId == message.senderId &&
-                    sameDay(next.timestamp, message.timestamp) &&
-                    next.timestamp - message.timestamp <= MESSAGE_GROUP_WINDOW_MS
-                MessageBubble(
-                    message = message,
-                    attachmentUrl = attachmentUrls[message.id],
-                    senderAvatarUrl = if (message.isMine) null else conversation?.participant?.avatarUri,
-                    senderDisplayName = conversation?.participant?.displayName.orEmpty(),
-                    currentUserId = currentUserId,
-                    onOpenImage = { previewImageUrl = it },
-                    isFirstInGroup = !joinsPrevious,
-                    isLastInGroup = !joinsNext,
-                    onOpenActions = { selected = message },
-                    onToggleReaction = { emoji -> viewModel.toggleReaction(message.id, emoji) },
-                    onToggleStar = { viewModel.toggleStar(message.id, !message.isStarred) }
-                )
+            }
+
+            if (conversation != null && messages.isEmpty() && !searchOpen) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center).padding(NexaSpacing.lg),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(NexaSpacing.xs),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Send,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(stringResource(R.string.chat_empty_title), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.chat_empty_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (farFromLatest && messages.isNotEmpty() && !searchOpen) {
+                FloatingActionButton(
+                    onClick = { scope.launch { listState.animateScrollToItem(messages.lastIndex + messageOffset) } },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(NexaSpacing.md),
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ) {
+                    Icon(Icons.Filled.ArrowDownward, contentDescription = stringResource(R.string.chat_jump_latest))
+                }
             }
         }
 
@@ -386,74 +532,110 @@ fun ConversationScreen(
                         Spacer(Modifier.width(NexaSpacing.sm))
                         Text(String.format("%02d:%02d", recordingSeconds / 60, recordingSeconds % 60), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                         IconButton(onClick = { if (isRecordingPaused) { runCatching { recorderState.value?.resume() }; isRecordingPaused = false } else { runCatching { recorderState.value?.pause() }; isRecordingPaused = true } }) {
-                            Icon(if (isRecordingPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = null)
+                            Icon(if (isRecordingPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = stringResource(if (isRecordingPaused) R.string.chat_voice_resume else R.string.chat_voice_pause))
                         }
-                        IconButton(onClick = { finishVoiceRecording(false) }) { Icon(Icons.Filled.Close, contentDescription = null) }
-                        FilledIconButton(onClick = { finishVoiceRecording(true) }) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null) }
+                        IconButton(onClick = { finishVoiceRecording(false) }) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_cancel)) }
+                        FilledIconButton(onClick = { finishVoiceRecording(true) }) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.action_send)) }
                     }
                 }
-                if (editing != null || attachmentUri != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                if (editingId != null || attachmentUri != null) {
+                    val isEditing = editingId != null
+                    val attachmentType = when (attachmentKind) {
+                        "image" -> R.string.chat_attachment_photo
+                        "video" -> R.string.chat_attachment_video
+                        "audio" -> R.string.chat_attachment_audio
+                        else -> R.string.message_attachment_selected
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = NexaSpacing.xs),
                     ) {
-                        val chipText = if (editing != null) {
-                            stringResource(R.string.message_editing)
-                        } else {
-                            stringResource(R.string.message_attachment_selected)
-                        }
-                        Text(
-                            text = chipText,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            onClick = {
-                                editing = null
-                                attachmentUri = null
-                                input = ""
-                            },
-                            modifier = Modifier.size(32.dp)
+                        Row(
+                            modifier = Modifier.padding(start = NexaSpacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.message_edit_cancel),
-                                modifier = Modifier.size(18.dp)
+                            if (!isEditing && attachmentKind == "image") {
+                                AsyncImage(
+                                    model = attachmentUri,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)),
+                                )
+                                Spacer(Modifier.width(NexaSpacing.sm))
+                            } else {
+                                Icon(
+                                    when {
+                                        isEditing -> Icons.Filled.Edit
+                                        attachmentKind == "video" -> Icons.Filled.VideoLibrary
+                                        attachmentKind == "audio" -> Icons.Filled.Mic
+                                        else -> Icons.Filled.AttachFile
+                                    },
+                                    contentDescription = null,
+                                )
+                                Spacer(Modifier.width(NexaSpacing.sm))
+                            }
+                            Text(
+                                stringResource(if (isEditing) R.string.message_editing else attachmentType),
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.weight(1f),
                             )
+                            IconButton(
+                                onClick = {
+                                    if (isEditing) finishEditing() else {
+                                        attachmentUri = null
+                                        attachmentKind = null
+                                    }
+                                },
+                                enabled = !sending,
+                            ) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = stringResource(
+                                        if (isEditing) R.string.message_edit_cancel else R.string.chat_attachment_remove,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
                 Row(verticalAlignment = Alignment.Bottom) {
-                    IconButton(
-                        onClick = pickAttachment,
-                        enabled = canSend && !sending && editing == null && !isRecording,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(Icons.Filled.AttachFile, contentDescription = stringResource(R.string.message_attachment_add), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(
-                        onClick = {
-                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startVoiceRecording()
-                            else audioPermission.launch(Manifest.permission.RECORD_AUDIO)
-                        },
-                        enabled = canSend && editing == null && !isRecording,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(Icons.Filled.Mic, contentDescription = "Record voice message", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(
-                        onClick = { pickVideo.launch("video/*") },
-                        enabled = canSend && editing == null && !isRecording,
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Icon(Icons.Filled.VideoLibrary, contentDescription = "Send video", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (editingId == null) {
+                        Box {
+                            IconButton(
+                                onClick = { showAttachmentMenu = true },
+                                enabled = canSend && !sending && !isRecording,
+                            ) {
+                                Icon(Icons.Filled.AttachFile, contentDescription = stringResource(R.string.message_attachment_add))
+                            }
+                            DropdownMenu(expanded = showAttachmentMenu, onDismissRequest = { showAttachmentMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.chat_attachment_photo)) },
+                                    leadingIcon = { Icon(Icons.Filled.Photo, contentDescription = null) },
+                                    onClick = { showAttachmentMenu = false; pickAttachment() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.chat_attachment_video)) },
+                                    leadingIcon = { Icon(Icons.Filled.VideoLibrary, contentDescription = null) },
+                                    onClick = { showAttachmentMenu = false; pickVideo.launch("video/*") },
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startVoiceRecording()
+                                else audioPermission.launch(Manifest.permission.RECORD_AUDIO)
+                            },
+                            enabled = canSend && !sending && !isRecording && attachmentUri == null,
+                        ) {
+                            Icon(Icons.Filled.Mic, contentDescription = stringResource(R.string.chat_voice_record))
+                        }
                     }
                     OutlinedTextField(
                         value = input,
                         onValueChange = { input = it },
                         placeholder = { Text(stringResource(R.string.conversation_hint_send)) },
-                        enabled = canSend && !isRecording,
+                        enabled = canSend && !isRecording && (editingId == null || !sending),
                         maxLines = 5,
                         shape = RoundedCornerShape(NexaRadius.pill),
                         modifier = Modifier.weight(1f)
@@ -461,21 +643,21 @@ fun ConversationScreen(
                     Spacer(Modifier.width(NexaSpacing.xs))
                     FilledIconButton(
                         onClick = {
-                            val target = editing
+                            val target = editingId
                             val textToSubmit = input
                             val attachmentToSubmit = attachmentUri
                             if (target != null) {
-                                viewModel.edit(target.id, textToSubmit) { succeeded ->
-                                    if (succeeded) {
-                                        editing = null
-                                        if (input == textToSubmit) input = ""
-                                    }
+                                viewModel.edit(target, textToSubmit) { succeeded ->
+                                    if (succeeded && editingId == target) finishEditing()
                                 }
                             } else {
                                 viewModel.send(textToSubmit, attachmentToSubmit) { succeeded ->
                                     if (succeeded) {
                                         if (input == textToSubmit) input = ""
-                                        if (attachmentUri == attachmentToSubmit) attachmentUri = null
+                                        if (attachmentUri == attachmentToSubmit) {
+                                            attachmentUri = null
+                                            attachmentKind = null
+                                        }
                                         // A retried voice recording must not leave its source file behind.
                                         val sentUri = attachmentToSubmit?.let(Uri::parse)
                                         if (sentUri?.scheme == "file") {
@@ -489,17 +671,18 @@ fun ConversationScreen(
                                 }
                             }
                         },
-                        enabled = canSend && !sending && (input.isNotBlank() || !attachmentUri.isNullOrBlank()) && !isRecording,
+                        enabled = canSend && !sending && !isRecording &&
+                            (input.isNotBlank() || (editingId == null && attachmentUri != null)),
                         modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
-                            imageVector = if (editing != null) {
+                            imageVector = if (editingId != null) {
                                 Icons.Filled.Check
                             } else {
                                 Icons.AutoMirrored.Filled.Send
                             },
                             contentDescription = stringResource(
-                                if (editing != null) R.string.message_edit_save else R.string.action_send
+                                if (editingId != null) R.string.message_edit_save else R.string.action_send
                             ),
                             modifier = Modifier.size(20.dp)
                         )
@@ -524,7 +707,7 @@ fun ConversationScreen(
                         modifier = Modifier.fillMaxWidth().height(440.dp)
                     )
                     TextButton(onClick = { previewImageUrl = null }, modifier = Modifier.align(Alignment.End)) {
-                        Text("إغلاق")
+                        Text(stringResource(R.string.action_close))
                     }
                 }
             }
@@ -546,7 +729,8 @@ fun ConversationScreen(
                 selected = null
             },
             onEdit = {
-                editing = message
+                if (editingId == null) draftBeforeEdit = input
+                editingId = message.id
                 input = message.text
                 selected = null
             },
@@ -556,18 +740,12 @@ fun ConversationScreen(
             },
             onDeleteForMe = {
                 viewModel.deleteForMe(message.id)
-                if (editing?.id == message.id) {
-                    editing = null
-                    input = ""
-                }
+                if (editingId == message.id) finishEditing()
                 selected = null
             },
             onDeleteForEveryone = {
                 viewModel.deleteForEveryone(message.id)
-                if (editing?.id == message.id) {
-                    editing = null
-                    input = ""
-                }
+                if (editingId == message.id) finishEditing()
                 selected = null
             },
             onBlock = {
@@ -575,6 +753,61 @@ fun ConversationScreen(
                 selected = null
             }
         )
+    }
+}
+
+@Composable
+private fun ConversationSearchPanel(
+    query: String,
+    onQueryChanged: (String) -> Unit,
+    onClose: () -> Unit,
+    selectedIndex: Int,
+    count: Int,
+    searching: Boolean,
+    hasOlder: Boolean,
+    loadingOlder: Boolean,
+    onLoadOlder: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant, tonalElevation = 2.dp) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.xs)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChanged,
+                    modifier = Modifier.weight(1f).focusRequester(focus),
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.chat_search_title)) },
+                )
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close))
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val status = when {
+                    query.isBlank() -> stringResource(R.string.chat_search_scope)
+                    searching -> stringResource(R.string.chat_search_pending)
+                    count == 0 -> stringResource(R.string.chat_search_no_results)
+                    else -> stringResource(R.string.chat_search_result_position, (selectedIndex + 1).coerceAtLeast(1), count)
+                }
+                Text(status, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                IconButton(onClick = onPrevious, enabled = count > 1) {
+                    Icon(Icons.Filled.KeyboardArrowUp, contentDescription = stringResource(R.string.chat_search_older_result))
+                }
+                IconButton(onClick = onNext, enabled = count > 1) {
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.chat_search_newer_result))
+                }
+            }
+            if (hasOlder) {
+                TextButton(onClick = onLoadOlder, enabled = !loadingOlder) {
+                    Text(stringResource(if (loadingOlder) R.string.chat_loading_older else R.string.chat_load_older))
+                }
+            }
+        }
     }
 }
 
@@ -589,6 +822,8 @@ private fun MessageBubble(
     onOpenImage: (String) -> Unit,
     isFirstInGroup: Boolean,
     isLastInGroup: Boolean,
+    isSearchMatch: Boolean,
+    isActiveMatch: Boolean,
     onOpenActions: () -> Unit,
     onToggleReaction: (String) -> Unit,
     onToggleStar: () -> Unit
@@ -650,7 +885,13 @@ private fun MessageBubble(
                     .clip(shape)
                     .background(bubbleColor)
                     .then(
-                        if (mine) {
+                        if (isSearchMatch) {
+                            Modifier.border(
+                                if (isActiveMatch) 3.dp else 1.dp,
+                                if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                shape,
+                            )
+                        } else if (mine) {
                             Modifier
                         } else {
                             Modifier.border(
@@ -660,7 +901,11 @@ private fun MessageBubble(
                             )
                         }
                     )
-                    .combinedClickable(onClick = {}, onLongClick = onOpenActions)
+                    .combinedClickable(
+                        onClick = {},
+                        onLongClick = onOpenActions,
+                        onLongClickLabel = stringResource(R.string.chat_message_actions),
+                    )
                     .padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.sm)
             ) {
                 if (message.replyToStoryId != null) {
