@@ -115,8 +115,10 @@ fun PulseScreen(
     viewModel: PulseViewModel = viewModel(factory = PulseViewModel.Factory),
     onSearch: () -> Unit = {},
     onNotifications: () -> Unit = {},
-    onMyProfile: () -> Unit = {}
+    onMyProfile: () -> Unit = {},
+    onAI: () -> Unit = {}
 ) {
+    var leagueSection by rememberSaveable { mutableStateOf<String?>(null) }
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val archive by viewModel.archiveState.collectAsStateWithLifecycle()
     var showArchive by rememberSaveable { mutableStateOf(false) }
@@ -179,6 +181,13 @@ fun PulseScreen(
     }
 
     MaterialTheme(colorScheme = PulsePalette.scheme) {
+    val activeLeague = leagueSection
+    if (activeLeague != null) {
+        PulseLeagueScreen(section = activeLeague, repository = viewModel.leagueRepository,
+            onBack = { leagueSection = null }, onSection = { leagueSection = it },
+            onProfile = onOpenProfile, onFriendChallenges = { leagueSection = null; showFriendChallengeDialog = true },
+            onAI = onAI)
+    } else {
     Column(modifier = Modifier.fillMaxSize().background(
         Brush.verticalGradient(listOf(PulsePalette.Night, Color(0xFF151337), PulsePalette.Night))
     )) {
@@ -392,6 +401,7 @@ fun PulseScreen(
             }
             item {
                 Column(Modifier.padding(horizontal = NexaSpacing.lg), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PulseLeagueLauncher(onOpen = { leagueSection = it })
                     PulseGlassCard(accent = PulsePalette.Pink) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("⚔️", fontSize = 38.sp)
@@ -852,6 +862,7 @@ fun PulseScreen(
             }
         )
     }
+    } // Daily Pulse
     } // Pulse-only MaterialTheme
 
 }
@@ -958,7 +969,7 @@ private fun pulseText(ar: String, en: String): String =
     if (LocalConfiguration.current.locales[0].language == "ar") ar else en
 
 @Composable
-private fun PulseGlassCard(
+internal fun PulseGlassCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     padding: Int = 16,
@@ -979,7 +990,7 @@ private fun PulseGlassCard(
 }
 
 @Composable
-private fun PulseActionButton(
+internal fun PulseActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -1045,7 +1056,7 @@ private fun PulseMetric(icon: String, value: String, label: String, accent: Colo
 }
 
 @Composable
-private fun PulseShortcut(icon: String, label: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun PulseShortcut(icon: String, label: String, modifier: Modifier, onClick: () -> Unit) {
     PulseGlassCard(modifier = modifier, onClick = onClick, padding = 8) {
         Text(icon, fontSize = 23.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), maxLines = 2)
