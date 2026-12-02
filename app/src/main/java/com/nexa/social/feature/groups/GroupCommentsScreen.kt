@@ -52,6 +52,10 @@ import com.nexa.social.R
 import com.nexa.social.core.common.TimeUtils
 import com.nexa.social.domain.model.GroupComment
 import com.nexa.social.ui.components.NexaAvatar
+import com.nexa.social.ui.components.NexaEngagementHeader
+import com.nexa.social.ui.components.NexaEngagementSortChips
+import com.nexa.social.ui.components.NexaEngagementQuickReplies
+import com.nexa.social.ui.components.NexaEngagementBubble
 import com.nexa.social.ui.components.NexaTopBar
 import com.nexa.social.ui.theme.NexaRadius
 import com.nexa.social.ui.theme.NexaSpacing
@@ -93,6 +97,12 @@ fun GroupCommentsScreen(
                 .padding(padding)
                 .imePadding(),
         ) {
+            NexaEngagementHeader(
+                title = "نقاش الجروب",
+                detail = "ردود مترابطة · نقاش واضح · مشاركة حقيقية",
+                count = state.comments.size,
+                modifier = Modifier.padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.sm)
+            )
             when {
                 state.isLoading -> Box(
                     modifier = Modifier
@@ -122,12 +132,11 @@ fun GroupCommentsScreen(
                     verticalArrangement = Arrangement.spacedBy(NexaSpacing.lg),
                 ) {
                     item(key = "group_comment_sort") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = !newestFirst, onClick = { newestFirst = false },
-                                label = { Text("الأقدم أولاً") })
-                            FilterChip(selected = newestFirst, onClick = { newestFirst = true },
-                                label = { Text("الأحدث أولاً") })
-                        }
+                        NexaEngagementSortChips(
+                            labels = listOf("الأقدم أولاً", "الأحدث أولاً"),
+                            selectedIndex = if (newestFirst) 1 else 0,
+                            onSelect = { newestFirst = it == 1 }
+                        )
                     }
                     if (state.error != null) {
                         item {
@@ -181,6 +190,10 @@ fun GroupCommentsScreen(
                 )
             }
 
+            NexaEngagementQuickReplies(
+                onSelect = { emoji -> text = (text + if (text.isBlank()) emoji else " $emoji").take(2000) },
+                modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+            )
             Composer(
                 text = text,
                 onTextChange = { text = it },
@@ -283,22 +296,7 @@ private fun CommentItem(
         )
         Spacer(Modifier.width(NexaSpacing.sm))
         Column(modifier = Modifier.weight(1f)) {
-            Column(
-                modifier = Modifier
-                    .clip(
-                        RoundedCornerShape(
-                            topStart = if (isReply) 18.dp else 6.dp,
-                            topEnd = 20.dp,
-                            bottomEnd = 20.dp,
-                            bottomStart = 20.dp,
-                        )
-                    )
-                    .background(
-                        if (isReply) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
-                    )
-                    .padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.md),
-            ) {
+            NexaEngagementBubble(isReply = isReply) {
                 Text(
                     text = comment.authorName,
                     style = MaterialTheme.typography.titleSmall,
@@ -325,7 +323,7 @@ private fun CommentItem(
                 Text(
                     text = TimeUtils.relativeFromNow(comment.createdAt),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                 )
                 Spacer(Modifier.width(NexaSpacing.sm))
                 Text(
