@@ -659,6 +659,49 @@ class SupabaseDailyPulseRepository(
     }
 
 
+
+    fun leagueMediaUrl(path: String, video: Boolean): String =
+        if (video) publicVideoUrl(path) else publicImageUrl(path)
+
+    suspend fun leaguePublishMedia(eventId: String, text: String, imageUri: String?, videoUri: String?, progress: (Float)->Unit): Boolean = withContext(Dispatchers.IO) {
+        if (!PulseInputRules.validEntry(text,imageUri,videoUri)) return@withContext false
+        val uid = currentUid() ?: return@withContext false
+        val token = accessToken() ?: return@withContext false
+        val storage = if (imageUri != null || videoUri != null) mediaStorage ?: return@withContext false else null
+        var imagePath: String? = null
+        var videoPath: String? = null
+        if (imageUri != null) {
+            val path = "$uid/${UUID.randomUUID()}.jpg"
+            if (storage?.uploadImage(imageUri,MediaBucket.PULSE,path,progress) !is Resource.Success) return@withContext false
+            imagePath=path
+        }
+        if (videoUri != null) {
+            val extension=Uri.parse(videoUri).lastPathSegment?.substringAfterLast('.', "")?.lowercase().let{if(it in setOf("mp4","mov","webm","3gp"))it else "mp4"}
+            val path="$uid/${UUID.randomUUID()}.$extension"
+            if(storage?.uploadVideoToBucket(videoUri,MediaBucket.PULSE_VIDEO,path,50L*1024*1024,progress) !is Resource.Success) return@withContext false
+            videoPath=path
+        }
+        val payload=JsonObject().apply{
+            addProperty("event_id",eventId);addProperty("body",text.trim())
+            imagePath?.let{addProperty("image_path",it)}
+            videoPath?.let{addProperty("video_path",it)}
+        }
+        val ok=http.execute(http.authenticatedRequest("$rest/pulse_league_entries",token).header("Prefer","return=minimal").post(http.jsonBody(payload)).build()).getOrNull()?.successful==true
+        if(!ok){imagePath?.let{storage?.deleteObject(MediaBucket.PULSE,it)};videoPath?.let{storage?.deleteObject(MediaBucket.PULSE_VIDEO,it)}}
+        ok
+    }
+
+    suspend fun cityQuizRows(board:Boolean):List<JsonObject>?=withContext(Dispatchers.IO){
+        val rows=cityRpc(if(board)"pulse_quiz_board" else "pulse_quiz_questions",JsonObject()) ?: return@withContext null
+        runCatching{rows.asJsonArray.map{it.asJsonObject}}.getOrNull()
+    }
+
+    suspend fun cityQuizAnswer(question:Int,choice:Int):Boolean?=withContext(Dispatchers.IO){
+        val args=JsonObject().apply{addProperty("p_question",question);addProperty("p_choice",choice)}
+        val result=cityRpc("pulse_quiz_answer",args) ?: return@withContext null
+        runCatching{result.asJsonObject.get("correct").asBoolean}.getOrNull()
+    }
+
     suspend fun cityRows(resource: String): List<JsonObject>? = withContext(Dispatchers.IO) {
         val token = accessToken() ?: return@withContext null
         val uid = currentUid() ?: return@withContext null
