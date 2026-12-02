@@ -29,7 +29,7 @@ internal val pulseCitySections = listOf(
     Triple("lightning","⚡","تحديات البرق"), Triple("private","🔒","تحديات خاصة"),
     Triple("charity","🤝","نبض الخير"), Triple("talent","🎭","نبض المواهب"),
     Triple("creative","🎨","تحديات الإبداع"), Triple("collab","🧩","نبض التعاون"),
-    Triple("country","🌐","نبض الثقافات"), Triple("opinion","🗳️","نبض الرأي"), Triple("quiz","🧠","معركة العقول"), Triple("polls","📊","استطلاعات النبض"), Triple("anon","🎭","النبض المجهول")
+    Triple("country","🌐","نبض الثقافات"), Triple("opinion","🗳️","نبض الرأي"), Triple("quiz","🧠","معركة العقول"), Triple("polls","📊","استطلاعات النبض"), Triple("anon","🎭","النبض المجهول"), Triple("cup","🏆","كأس نيكسا"), Triple("cup_bracket","🏅","شجرة الكأس"), Triple("world_league","🌐","دوري العوالم")
 )
 private val cityGold = Color(0xFFFFD27C)
 private val cityCyan = Color(0xFF75E5FF)
@@ -45,7 +45,7 @@ private fun rank(xp:Long)=when {
     else -> "المبتدئ"
 }
 private val countryNames=linkedMapOf("YE" to "اليمن","SA" to "السعودية","AE" to "الإمارات","EG" to "مصر","JO" to "الأردن","OM" to "عُمان","IQ" to "العراق","MA" to "المغرب","DZ" to "الجزائر","TN" to "تونس","SD" to "السودان","PS" to "فلسطين","LB" to "لبنان","QA" to "قطر","KW" to "الكويت","BH" to "البحرين","OTHER" to "دولة أخرى")
-private fun eventSection(kind:String)=if(kind in setOf("weekly","monthly")) "season" else kind
+private fun eventSection(kind:String)=when(kind){"weekly","monthly"->"season";"cup","cup_qualifier"->"cup";else->kind}
 
 @Composable
 internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseRepository?, onBack:()->Unit, onSection:(String)->Unit) {
@@ -68,6 +68,11 @@ internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseReposi
     var quizBoard by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var showQuizBoard by rememberSaveable { mutableStateOf(false) }
     var socialRows by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var cupSeasons by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var cupMatches by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var cupByes by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var worldLeague by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var seasonId by rememberSaveable { mutableStateOf("") }
     var pollId by rememberSaveable { mutableStateOf("") }
     var pollTotals by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var pollMine by remember { mutableStateOf<Int?>(null) }
@@ -106,6 +111,11 @@ internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseReposi
                         if(section=="gifts"){val f=repo.loadMutualFriends(); if(f==null)failed=true; friends=f.orEmpty()}
                     }
                     "radar" -> radar=read("radar")
+                    "cup_bracket" -> {
+                        cupSeasons=read("cup_seasons");cupMatches=read("cup_bracket");cupByes=read("cup_byes")
+                        if(seasonId.isBlank())seasonId=cupSeasons.firstOrNull()?.txt("id").orEmpty()
+                    }
+                    "world_league" -> worldLeague=read("world_league")
                     "polls","anon" -> {
                         val list=repo.citySocialRows(section)
                         if(list==null)failed=true
@@ -235,6 +245,40 @@ internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseReposi
                     Text("🎁 "+(catalog.firstOrNull{it.txt("id")==o.txt("item_id")}?.txt("title")?:"هدية"))
                     Text(o.txt("created_at").take(10),color=cityCyan)
                 }}
+            }
+            if(section=="cup_bracket"){
+                item{PulseGlassCard(accent=cityGold){
+                    Text("🏆 كأس نيكسا",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,color=cityGold)
+                    Text("تصفيات مفتوحة ثم مباريات إقصائية لعدد 2 أو 4 أو 8 متأهلين. تتقدم الجولات تلقائيًا بعد انتهاء التصويت؛ ويُحسم التعادل لصالح الطرف الأول في الجدول.")
+                    cupSeasons.forEach{season->FilterChip(selected=seasonId==season.txt("id"),onClick={seasonId=season.txt("id")},label={Text(season.txt("season").take(7))})}
+                    val selected=cupSeasons.firstOrNull{it.txt("id")==seasonId}
+                    if(selected!=null)Text(if(selected.txt("finished")=="true")"انتهت البطولة" else if(selected.number("stage")==0L)"التصفيات جارية" else "الجولة "+selected.number("stage"))
+                    PulseActionButton(onClick={onSection("cup")},modifier=Modifier.fillMaxWidth()){Text("فتح التصفيات والمباريات")}
+                }}
+                val matches=cupMatches.filter{it.txt("season_id")==seasonId}
+                if(matches.isEmpty()&&!loading)item{Text("تظهر شجرة المباريات بعد إغلاق التصفيات.")}
+                matches.groupBy{it.number("round")}.toSortedMap().forEach{(round,rows)->
+                    item{Text("الجولة "+round,style=MaterialTheme.typography.titleLarge,color=cityGold,fontWeight=FontWeight.Bold)}
+                    items(rows,key={it.txt("event_id")}){match->PulseGlassCard(accent=cityCyan){
+                        Text("مباراة "+match.number("slot"),color=cityCyan)
+                        Text(match.txt("player_a_name")+"  VS  "+match.txt("player_b_name"),fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium)
+                        Text(if(match.txt("finalized")=="true")if(match.txt("winner").isBlank())"لا فائز" else "الفائز: "+match.txt("winner_name") else "تنتهي: "+match.txt("ends_at").take(10),color=cityGold)
+                    }}
+                    val byes=cupByes.count{it.txt("season_id")==seasonId&&it.number("round")==round}
+                    if(byes>0)item{Text("تأهل مباشر: "+byes+" بسبب عدم اكتمال عدد المتأهلين")}
+                }
+            }
+            if(section=="world_league"){
+                item{PulseGlassCard(accent=cityGold){
+                    Text("🌐 دوري العوالم",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                    Text("جدول الشهر الجاري من البطولات الأسبوعية المنتهية: 3 نقاط للفوز المنفرد ونقطة للتعادل على المركز الأول مع أصوات.")
+                    PulseActionButton(onClick={onSection("world")},modifier=Modifier.fillMaxWidth()){Text("فتح بطولة العوالم")}
+                }}
+                items(worldLeague.size){index->val row=worldLeague[index];PulseGlassCard(accent=cityCyan){
+                    Text("#"+(index+1)+"  "+row.txt("group_name"),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                    Text("النقاط: "+row.number("points")+" • المشاركات في البطولات: "+row.number("played")+" • الأصوات: "+row.number("votes"),color=cityGold)
+                }}
+                if(worldLeague.isEmpty()&&!loading)item{Text("لا توجد بطولات عوالم مكتملة هذا الشهر حتى الآن.")}
             }
             if(section=="anon"){
                 item{PulseGlassCard(accent=cityPink){
