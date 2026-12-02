@@ -1,6 +1,27 @@
 package com.nexa.social.feature.pulse
 
 import android.content.Intent
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.sp
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import coil.compose.AsyncImage
@@ -69,7 +90,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.nexa.social.domain.model.UserSummary
 import com.nexa.social.ui.components.NexaAvatar
-import com.nexa.social.ui.components.NexaCard
 import com.nexa.social.ui.components.NexaEngagementHeader
 import com.nexa.social.ui.components.NexaEngagementColors
 import com.nexa.social.ui.components.NexaEngagementSortChips
@@ -134,7 +154,20 @@ fun PulseScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    val feedIndex = 4
+    val badgesIndex = feedIndex + 1 + daily.entries.size +
+        (if (daily.hasMoreEntries || daily.loadingMore) 1 else 0) +
+        (if (!daily.loading && daily.prompt != null && daily.entries.isEmpty()) 1 else 0)
+    val friendsIndex = badgesIndex + if (daily.badges.isNotEmpty()) 1 else 0
+    val rankingsIndex = friendsIndex + 1
+    val jump: (Int) -> Unit = { index ->
+        scope.launch { listState.animateScrollToItem(index) }
+    }
+
+    MaterialTheme(colorScheme = PulsePalette.scheme) {
+    Column(modifier = Modifier.fillMaxSize().background(
+        Brush.verticalGradient(listOf(PulsePalette.Night, Color(0xFF151337), PulsePalette.Night))
+    )) {
         NexaTopBar(
             title = stringResource(R.string.pulse_title),
             onBack = onBack,
@@ -151,21 +184,15 @@ fun PulseScreen(
             verticalArrangement = Arrangement.spacedBy(NexaSpacing.md)
         ) {
             item {
-                LabsHero(
-                    tool = LabsTool.Pulse,
-                    title = stringResource(R.string.pulse_today_title),
+                PulseHero(
+                    title = stringResource(R.string.pulse_title),
                     description = stringResource(R.string.pulse_today_description),
-                    modifier = Modifier.padding(horizontal = NexaSpacing.lg)
-                ) {
-                    if (daily.entries.isNotEmpty()) {
-                        Button(onClick = { scope.launch { listState.animateScrollToItem(2) } }) {
-                            Text(stringResource(R.string.pulse_labs_browse_entries))
-                        }
-                    }
-                }
+                    onFeed = { jump(feedIndex) },
+                    onChallenge = { jump(1) }
+                )
             }
             item {
-                NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg), emphasized = true, padding = 18) {
+                PulseGlassCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg), emphasized = true, padding = 18) {
                     when {
                         daily.loading -> Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -183,7 +210,13 @@ fun PulseScreen(
                         }
                         else -> {
                             val activePrompt = requireNotNull(prompt)
-                            Text(activePrompt.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("🏆", fontSize = 38.sp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(pulseText("تحدي اليوم", "Today's challenge"), color = PulsePalette.Gold, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                    Text(activePrompt.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                                }
+                            }
                             if (activePrompt.description.isNotBlank()) {
                                 Text(activePrompt.description, color = MaterialTheme.colorScheme.onSurface)
                             }
@@ -201,7 +234,7 @@ fun PulseScreen(
                                     }
                                 )
                             }
-                            Text(countdown, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text("◷  " + countdown, modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF30285A)).padding(10.dp), style = MaterialTheme.typography.labelLarge, color = PulsePalette.Gold)
                             val shareTitle = stringResource(R.string.pulse_labs_share_today)
                             val shareText = stringResource(R.string.pulse_labs_share_text, activePrompt.title, activePrompt.description)
                             TextButton(onClick = {
@@ -221,25 +254,22 @@ fun PulseScreen(
                                     value = entryText,
                                     onValueChange = { if (it.length <= 1000) entryText = it },
                                     modifier = Modifier.fillMaxWidth(),
+                                    enabled = !daily.submitting,
+                                    shape = RoundedCornerShape(20.dp),
                                     label = { Text(stringResource(R.string.pulse_labs_write_entry)) },
                                     minLines = 2,
-                                    maxLines = 4
+                                    maxLines = 4,
+                                    trailingIcon = {
+                                        Row {
+                                            IconButton(onClick = { imagePicker.launch("image/*") }, enabled = !daily.submitting) {
+                                                Icon(Icons.Filled.AddPhotoAlternate, contentDescription = stringResource(if (selectedImageUri == null) R.string.pulse_labs_add_image else R.string.pulse_labs_change_image), tint = PulsePalette.Lilac)
+                                            }
+                                            IconButton(onClick = { videoPicker.launch("video/*") }, enabled = !daily.submitting) {
+                                                Icon(Icons.Filled.VideoLibrary, contentDescription = stringResource(if (selectedVideoUri == null) R.string.pulse_labs_add_video else R.string.pulse_labs_change_video), tint = PulsePalette.Cyan)
+                                            }
+                                        }
+                                    }
                                 )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Button(
-                                        onClick = { imagePicker.launch("image/*") },
-                                        enabled = !daily.submitting,
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text(if (selectedImageUri == null) stringResource(R.string.pulse_labs_add_image) else stringResource(R.string.pulse_labs_change_image)) }
-                                    Button(
-                                        onClick = { videoPicker.launch("video/*") },
-                                        enabled = !daily.submitting,
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text(if (selectedVideoUri == null) stringResource(R.string.pulse_labs_add_video) else stringResource(R.string.pulse_labs_change_video)) }
-                                }
                                 Text(
                                     stringResource(R.string.pulse_labs_media_limits),
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -274,7 +304,7 @@ fun PulseScreen(
                                     color = MaterialTheme.colorScheme.onSurface,
                                     style = MaterialTheme.typography.labelSmall
                                 )
-                                Button(
+                                PulseActionButton(
                                     onClick = {
                                         viewModel.publish(
                                             entryText, selectedImageUri, selectedVideoUri,
@@ -294,7 +324,9 @@ fun PulseScreen(
                                     ) && !daily.submitting,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(if (daily.submitting) stringResource(R.string.pulse_labs_publishing) else stringResource(R.string.pulse_labs_publish))
+                                    Icon(Icons.Filled.Send, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(if (daily.submitting) stringResource(R.string.pulse_labs_publishing) else stringResource(R.string.pulse_labs_publish), fontWeight = FontWeight.Bold)
                                 }
                                 if (daily.submitting) {
                                     daily.uploadProgress?.let { progress ->
@@ -330,6 +362,38 @@ fun PulseScreen(
                 }
             }
             item {
+                Column(Modifier.padding(horizontal = NexaSpacing.lg), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PulseMetric("👥", snapshot.totalPosts.toString(), pulseText("المشاركات", "Entries"), PulsePalette.Cyan, Modifier.weight(1f)) { jump(feedIndex) }
+                        PulseMetric("🔥", daily.entries.sumOf { it.reactions }.toString(), pulseText("التفاعلات", "Reactions"), PulsePalette.Pink, Modifier.weight(1f)) { jump(feedIndex) }
+                        PulseMetric("🏆", daily.badges.count { it.isEarned }.toString(), pulseText("أوسمتي", "My badges"), PulsePalette.Gold, Modifier.weight(1f)) { jump(if (daily.badges.isNotEmpty()) badgesIndex else friendsIndex) }
+                    }
+                    Text(pulseText("إحصاءات المشاركات المحمّلة حاليًا", "Statistics for currently loaded entries"), style = MaterialTheme.typography.labelSmall, color = PulsePalette.Muted)
+                }
+            }
+            item {
+                Column(Modifier.padding(horizontal = NexaSpacing.lg), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PulseGlassCard(accent = PulsePalette.Pink) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("⚔️", fontSize = 38.sp)
+                            Column(Modifier.weight(1f)) {
+                                Text(pulseText("ساحة المواجهات", "Challenge arena"), fontWeight = FontWeight.Bold, color = Color.White, style = MaterialTheme.typography.titleLarge)
+                                Text(stringResource(R.string.pulse_labs_friend_challenges_description), color = PulsePalette.Muted, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        PulseActionButton(onClick = { showFriendChallengeDialog = true }, enabled = prompt != null && !expired && !daily.loading, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.pulse_labs_challenge_friend), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PulseShortcut("👥", pulseText("الأصدقاء", "Friends"), Modifier.weight(1f)) { jump(friendsIndex) }
+                        PulseShortcut("👑", pulseText("المبدعون", "Creators"), Modifier.weight(1f)) { jump(rankingsIndex) }
+                        PulseShortcut("🌐", pulseText("العوالم", "Worlds"), Modifier.weight(1f)) { jump(rankingsIndex) }
+                        PulseShortcut("🏅", pulseText("الأوسمة", "Badges"), Modifier.weight(1f)) { jump(if (daily.badges.isNotEmpty()) badgesIndex else friendsIndex) }
+                    }
+                }
+            }
+            item {
                 Column(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
                     Text(
                         stringResource(R.string.pulse_labs_community_entries),
@@ -344,12 +408,14 @@ fun PulseScreen(
                 }
             }
             items(if (popularFirst) daily.entries.sortedWith(compareByDescending<DailyPulseEntry> { it.reactions }.thenByDescending { it.createdAt }) else daily.entries, key = { it.id }) { entry ->
-                NexaCard(
+                PulseGlassCard(
                     modifier = Modifier.padding(horizontal = NexaSpacing.lg),
                     onClick = { selectedEntryCache = entry; selectedEntryId = entry.id },
                     emphasized = true
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        NexaAvatar(displayName = entry.displayName, avatarUri = entry.avatarUrl, size = 44.dp, modifier = Modifier.clickable { onOpenProfile(entry.userId) })
+                        Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(entry.displayName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                             Text("@${entry.username}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -371,7 +437,6 @@ fun PulseScreen(
                     entry.worldName?.let {
                         Text(stringResource(R.string.pulse_labs_entry_world, it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
-                    Text(stringResource(R.string.pulse_labs_open_discussion), style = MaterialTheme.typography.labelLarge, color = NexaEngagementColors.Aurora)
                     entry.imageUrl?.let { image ->
                         AsyncImage(
                             model = image,
@@ -380,6 +445,9 @@ fun PulseScreen(
                         )
                     }
                     entry.videoUrl?.let { video -> PulseVideoPreview(video) }
+                    TextButton(onClick = { selectedEntryCache = entry; selectedEntryId = entry.id }) {
+                        Text("💬  " + stringResource(R.string.pulse_labs_open_discussion), color = PulsePalette.Lilac, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
             if (daily.hasMoreEntries || daily.loadingMore) {
@@ -404,7 +472,7 @@ fun PulseScreen(
             }
             if (daily.badges.isNotEmpty()) {
                 item {
-                    NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
+                    PulseGlassCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
                         NexaEngagementHeader(
                             title = stringResource(R.string.pulse_labs_badges_title),
                             detail = stringResource(R.string.pulse_labs_badges_description),
@@ -415,26 +483,21 @@ fun PulseScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        daily.badges.forEach { badge ->
-                            Column(modifier = Modifier.fillMaxWidth().padding(top = NexaSpacing.md)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(if (badge.isEarned) "🏆" else "🔒")
-                                    Text(
-                                        badge.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        modifier = Modifier.weight(1f),
-                                        color = if (badge.isEarned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(if (badge.isEarned) stringResource(R.string.pulse_labs_badge_earned) else stringResource(R.string.pulse_labs_badge_not_earned), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(daily.badges, key = { it.id }) { badge ->
+                                PulseGlassCard(modifier = Modifier.width(144.dp), accent = if (badge.isEarned) PulsePalette.Gold else PulsePalette.Lilac, padding = 12) {
+                                    Text(if (badge.isEarned) "🏆" else "🔒", fontSize = 30.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                                    Text(badge.title, style = MaterialTheme.typography.titleSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text(badge.description, style = MaterialTheme.typography.bodySmall, color = PulsePalette.Muted)
+                                    Text(if (badge.isEarned) stringResource(R.string.pulse_labs_badge_earned) else stringResource(R.string.pulse_labs_badge_not_earned), style = MaterialTheme.typography.labelSmall, color = if (badge.isEarned) PulsePalette.Gold else PulsePalette.Muted)
                                 }
-                                Text(badge.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
             }
             item {
-                NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
+                PulseGlassCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(stringResource(R.string.pulse_labs_friend_challenges), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
@@ -708,12 +771,13 @@ fun PulseScreen(
             }
         )
     }
+    } // Pulse-only MaterialTheme
 
 }
 
 @Composable
 private fun PulseStat(value: String, label: String, modifier: Modifier = Modifier) {
-    NexaCard(modifier = modifier, emphasized = true) {
+    PulseGlassCard(modifier = modifier, emphasized = true) {
         Text(
             text = value,
             style = MaterialTheme.typography.headlineLarge,
@@ -733,7 +797,7 @@ private fun CreatorRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    NexaCard(modifier = modifier, onClick = onClick) {
+    PulseGlassCard(modifier = modifier, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             NexaAvatar(
                 displayName = creator.user.displayName,
@@ -768,7 +832,7 @@ private fun WorldRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    NexaCard(modifier = modifier, onClick = onClick) {
+    PulseGlassCard(modifier = modifier, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = world.name, style = MaterialTheme.typography.titleSmall)
@@ -787,3 +851,121 @@ private fun WorldRow(
     }
 }
 
+
+
+private object PulsePalette {
+    val Night = Color(0xFF0B0B22)
+    val Lilac = Color(0xFFC9A5FF)
+    val Cyan = Color(0xFF75E5FF)
+    val Pink = Color(0xFFFF81D3)
+    val Gold = Color(0xFFFFD27C)
+    val Muted = Color(0xFFD1CDEA)
+    val scheme = darkColorScheme(
+        primary = Lilac, onPrimary = Color(0xFF23114D),
+        secondary = Cyan, onSecondary = Night,
+        tertiary = Gold, onTertiary = Night,
+        background = Night, onBackground = Color.White,
+        surface = Color(0xFF191735), onSurface = Color.White,
+        surfaceVariant = Color(0xFF2A2552), onSurfaceVariant = Muted,
+        outline = Color(0xFF9C79F0), outlineVariant = Color(0xFF514775),
+        error = Color(0xFFFFA7B4)
+    )
+}
+
+@Composable
+private fun pulseText(ar: String, en: String): String =
+    if (LocalConfiguration.current.locales[0].language == "ar") ar else en
+
+@Composable
+private fun PulseGlassCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    padding: Int = 16,
+    emphasized: Boolean = false,
+    accent: Color = PulsePalette.Lilac,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = modifier.fillMaxWidth().clip(shape)
+            .background(Brush.linearGradient(listOf(Color(0xFF2B2458), Color(0xFF171831), Color(0xFF201638))))
+            .border(1.dp, Brush.linearGradient(listOf(accent.copy(alpha = if (emphasized) 0.95f else 0.65f), Color(0xFF43406C), accent.copy(alpha = 0.35f))), shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(padding.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun PulseActionButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.clip(shape).background(
+            Brush.horizontalGradient(if (enabled) listOf(Color(0xFF6A29D8), Color(0xFFBD247F), Color(0xFFB64812)) else listOf(Color(0xFF39334F), Color(0xFF39334F)))
+        ).heightIn(min = 50.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White, disabledContainerColor = Color.Transparent, disabledContentColor = PulsePalette.Muted),
+        shape = shape,
+        content = content
+    )
+}
+
+@Composable
+private fun PulseHero(title: String, description: String, onFeed: () -> Unit, onChallenge: () -> Unit) {
+    PulseGlassCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg), emphasized = true, accent = PulsePalette.Pink) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.size(84.dp).clip(RoundedCornerShape(25.dp)).background(
+                Brush.radialGradient(listOf(Color(0xFF9146FD), Color(0xFF291651)))
+            ), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.size(64.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    val path = Path().apply {
+                        moveTo(w * .04f, h * .55f)
+                        lineTo(w * .24f, h * .55f)
+                        lineTo(w * .34f, h * .32f)
+                        lineTo(w * .46f, h * .78f)
+                        lineTo(w * .62f, h * .17f)
+                        lineTo(w * .73f, h * .55f)
+                        lineTo(w * .96f, h * .55f)
+                    }
+                    drawPath(path, color = PulsePalette.Pink.copy(alpha = .25f), style = Stroke(width = 13.dp.toPx(), cap = StrokeCap.Round))
+                    drawPath(path, color = Color.White, style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round))
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                Text("N E X A   P U L S E", color = PulsePalette.Pink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                Text(description, color = PulsePalette.Muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PulseShortcut("⚡", pulseText("تحدي اليوم", "Daily challenge"), Modifier.weight(1f), onChallenge)
+            PulseShortcut("💬", pulseText("المشاركات", "Community feed"), Modifier.weight(1f), onFeed)
+        }
+    }
+}
+
+@Composable
+private fun PulseMetric(icon: String, value: String, label: String, accent: Color, modifier: Modifier, onClick: () -> Unit) {
+    PulseGlassCard(modifier = modifier, onClick = onClick, accent = accent, padding = 10) {
+        Text(icon, fontSize = 23.sp)
+        Text(value, color = Color.White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = accent, style = MaterialTheme.typography.labelMedium, maxLines = 2)
+    }
+}
+
+@Composable
+private fun PulseShortcut(icon: String, label: String, modifier: Modifier, onClick: () -> Unit) {
+    PulseGlassCard(modifier = modifier, onClick = onClick, padding = 8) {
+        Text(icon, fontSize = 23.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), maxLines = 2)
+    }
+}
