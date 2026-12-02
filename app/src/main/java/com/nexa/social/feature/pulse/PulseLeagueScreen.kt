@@ -74,7 +74,7 @@ internal fun PulseLeagueScreen(
     onFriendChallenges: () -> Unit,
     onAI: () -> Unit
 ) {
-    if (section in setOf("radar","identity","shop","wallet","gifts","map","quiz")) {
+    if (section in setOf("radar","identity","shop","wallet","gifts","map","quiz","polls","anon")) {
         PulseCityExtras(section, repository, onBack, onSection)
         return
     }
