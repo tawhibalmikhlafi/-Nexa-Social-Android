@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feature/pulse-2050-complete-20261202
       - feature/engagement-2050-post-reels-groups-stories
       - fix/avoid-main-thread-media-inspection-20261202
       - fix/nexa-config-audit
