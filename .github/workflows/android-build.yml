@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - fix/avoid-main-thread-media-inspection-20261202
       - fix/nexa-config-audit
       - feat/groups-reliability-completion
   pull_request:
