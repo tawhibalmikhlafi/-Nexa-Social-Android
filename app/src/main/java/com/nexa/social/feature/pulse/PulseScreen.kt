@@ -89,7 +89,7 @@ fun PulseScreen(
     val availableWorlds by viewModel.availableWorlds.collectAsStateWithLifecycle()
     var entryText by rememberSaveable { mutableStateOf("") }
     var selectedEntryId by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedEntryCache by remember { mutableStateOf<DailyPulseEntry?>(null) }
+    var selectedEntryCache by rememberSaveable { mutableStateOf<DailyPulseEntry?>(null) }
     val selectedEntry = daily.entries.firstOrNull { it.id == selectedEntryId }
         ?: selectedEntryCache?.takeIf { it.id == selectedEntryId }
     val saveableStateHolder = rememberSaveableStateHolder()

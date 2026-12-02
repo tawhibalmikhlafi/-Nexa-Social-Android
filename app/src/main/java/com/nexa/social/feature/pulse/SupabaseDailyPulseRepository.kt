@@ -39,7 +39,7 @@ data class DailyPulseEntry(
     val createdAt: String,
     val reactions: Int,
     val likedByMe: Boolean
-)
+) : java.io.Serializable
 
 data class DailyPulseFeed(
     val prompt: DailyPulsePrompt?,
@@ -308,7 +308,7 @@ class SupabaseDailyPulseRepository(
     ): Map<String, Pair<Int, String?>> {
         if (commentIds.isEmpty()) return emptyMap()
         val payload = JsonObject().apply {
-            add("p_comment_ids", JsonArray().apply { commentIds.forEach(::add) })
+            add("p_comment_ids", JsonArray().apply { commentIds.forEach { add(it) } })
         }
         val response = http.execute(
             http.authenticatedRequest("$rest/rpc/pulse_comment_reaction_summaries", token)

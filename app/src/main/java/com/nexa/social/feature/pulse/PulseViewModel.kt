@@ -114,7 +114,12 @@ class PulseViewModel(
 
     fun refreshDailyIfIdle() {
         val state = _dailyState.value
-        if (!state.loading && !state.loadingMore && !state.submitting && state.entries.size <= 40) {
+        val challengeExpired = state.prompt?.endsAt?.let {
+            runCatching { Instant.parse(it).isBefore(Instant.now()) }.getOrDefault(false)
+        } ?: false
+        if (!state.loading && !state.loadingMore && !state.submitting &&
+            (state.entries.size <= 40 || challengeExpired)
+        ) {
             refreshDaily()
         }
     }
