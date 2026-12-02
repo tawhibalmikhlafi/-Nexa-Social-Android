@@ -592,7 +592,7 @@ class SupabaseDailyPulseRepository(
     suspend fun leagueRows(resource: String, id: String? = null, period: String = "week", offset: Int = 0, kinds: Set<String> = emptySet()): List<JsonObject>? = withContext(Dispatchers.IO) {
         val token = accessToken() ?: return@withContext null
         val page = offset.coerceAtLeast(0)
-        val safeKinds = kinds.filter { it in setOf("custom","live","duel","team","world","weekly","monthly","lightning","charity","talent","creative","collab","country","opinion","private") }
+        val safeKinds = kinds.filter { it in setOf("custom","live","duel","team","world","weekly","monthly","lightning","charity","talent","creative","collab","country","opinion","private","cup","cup_qualifier") }
         val kindFilter = if (safeKinds.isEmpty()) "" else "&kind=in.(${safeKinds.joinToString(",")})"
         val query = when (resource) {
             "events" -> "pulse_league_events?select=*&ends_at=lte.${enc(Instant.now().toString())}$kindFilter&order=ends_at.desc,id.desc&limit=40&offset=$page"
@@ -746,6 +746,10 @@ class SupabaseDailyPulseRepository(
         val token = accessToken() ?: return@withContext null
         val uid = currentUid() ?: return@withContext null
         val query = when(resource) {
+            "cup_seasons" -> "pulse_cup_seasons?order=season.desc&limit=12"
+            "cup_bracket" -> "pulse_cup_bracket?order=round.asc,slot.asc&limit=100"
+            "cup_byes" -> "pulse_cup_byes?order=round.asc&limit=100"
+            "world_league" -> "pulse_world_league_table?order=points.desc,votes.desc,group_id.asc&limit=100"
             "catalog" -> "pulse_shop_catalog?order=category.asc,price.asc"
             "orders" -> "pulse_shop_orders?order=created_at.desc&limit=100"
             "equipped" -> "pulse_shop_equipped?user_id=eq.${enc(uid)}&limit=1"
