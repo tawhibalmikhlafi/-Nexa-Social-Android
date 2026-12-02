@@ -170,9 +170,12 @@ private fun List<PostComment>.toCommentThread(popularFirst: Boolean = false): Li
     val byParent = groupBy { it.parentId }
     val byId = associateBy { it.id }
     val result = mutableListOf<CommentNode>()
-    fun ordered(items: List<PostComment>): List<PostComment> =
-        if (popularFirst) items.sortedWith(compareByDescending<PostComment> { it.likeCount }.thenByDescending { it.createdAt })
-        else items.sortedBy { it.createdAt }
+    fun ordered(items: List<PostComment>, replies: Boolean = false): List<PostComment> =
+        when {
+            replies -> items.sortedWith(compareBy<PostComment> { it.createdAt }.thenBy { it.id })
+            popularFirst -> items.sortedWith(compareByDescending<PostComment> { it.likeCount }.thenByDescending { it.createdAt })
+            else -> items.sortedWith(compareByDescending<PostComment> { it.createdAt }.thenBy { it.id })
+        }
     val visited = mutableSetOf<String>()
 
     fun append(comment: PostComment, depth: Int, rootId: String = comment.id) {
@@ -185,7 +188,7 @@ private fun List<PostComment>.toCommentThread(popularFirst: Boolean = false): Li
                 ?.preferredName(),
             rootId = rootId
         )
-        ordered(byParent[comment.id].orEmpty()).forEach { append(it, depth + 1, rootId) }
+        ordered(byParent[comment.id].orEmpty(), replies = true).forEach { append(it, depth + 1, rootId) }
     }
 
     ordered(filter { it.parentId == null || byId[it.parentId] == null })
