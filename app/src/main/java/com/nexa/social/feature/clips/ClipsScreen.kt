@@ -128,6 +128,7 @@ fun ClipsScreen(
     var videoFilter by remember { mutableStateOf("original") }
     var exporting by remember { mutableStateOf(false) }
     var preparingVideo by remember { mutableStateOf(false) }
+    var inspectingVideo by remember { mutableStateOf(false) }
     // "complete" is only set after the video and the Supabase clip row both succeed.
     var uploadResult by remember { mutableStateOf("idle") }
     var uploadError by remember { mutableStateOf<String?>(null) }
@@ -136,19 +137,28 @@ fun ClipsScreen(
     var showAdvancedEditing by remember { mutableStateOf(false) }
 
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        val duration = uri?.let { ClipVideoEditor.durationMs(context, it.toString()).toFloat() } ?: 0f
-        pendingVideo = uri?.toString()?.takeIf { duration >= 1000f }
-        if (uri != null && duration < 1000f) {
-            scope.launch { snackbarHost?.showSnackbar("تعذر قراءة الفيديو أو أن مدته أقل من ثانية") }
+        val chosenUri = uri?.toString() ?: return@rememberLauncherForActivityResult
+        // The content provider may stream a cloud-hosted video. Inspect asynchronously.
+        inspectingVideo = true
+        scope.launch {
+            try {
+                val duration = ClipVideoEditor.durationMs(context, chosenUri).toFloat()
+                pendingVideo = chosenUri.takeIf { duration >= 1000f }
+                if (duration < 1000f) {
+                    snackbarHost?.showSnackbar("تعذر قراءة الفيديو أو أن مدته أقل من ثانية")
+                }
+                durationMs = duration.coerceAtLeast(1000f)
+                creationStep = if (pendingVideo != null) 1 else 0
+                showAdvancedEditing = false
+                trimStartMs = 0f
+                trimEndMs = durationMs
+                coverPositionMs = 0f
+                audioVolume = 1f
+                videoFilter = "original"
+            } finally {
+                inspectingVideo = false
+            }
         }
-        durationMs = duration.coerceAtLeast(1000f)
-        creationStep = if (pendingVideo != null) 1 else 0
-        showAdvancedEditing = false
-        trimStartMs = 0f
-        trimEndMs = durationMs
-        coverPositionMs = 0f
-        audioVolume = 1f
-        videoFilter = "original"
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -423,17 +433,17 @@ fun ClipsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(NexaSpacing.md))
-                    Button(onClick = { videoPicker.launch("video/*") }, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = { videoPicker.launch("video/*") }, enabled = !inspectingVideo, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Filled.Videocam, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.clip_pick_video))
+                        Text(if (inspectingVideo) "جارٍ فحص الفيديو..." else stringResource(R.string.clip_pick_video))
                     }
                 }
                 1 -> {
                     pendingVideo?.let { ReelEditorPreview(it) }
                     Text("الفيديو المحدد · ${(durationMs / 1000f).toInt()} ثانية",
                         style = MaterialTheme.typography.titleSmall)
-                    TextButton(onClick = { videoPicker.launch("video/*") }) { Text("تغيير الفيديو") }
+                    TextButton(enabled = !inspectingVideo, onClick = { videoPicker.launch("video/*") }) { Text("تغيير الفيديو") }
                     Spacer(Modifier.height(NexaSpacing.xs))
                     Text("البداية: ${(trimStartMs / 1000f).toInt()} ثانية")
                     Slider(

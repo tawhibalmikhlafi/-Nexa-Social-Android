@@ -18,13 +18,16 @@ import androidx.media3.transformer.Transformer
 import androidx.media3.common.util.UnstableApi
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 @OptIn(UnstableApi::class)
 object ClipVideoEditor {
 
-    fun durationMs(context: Context, uri: String): Long = runCatching {
+    /** A document URI can be cloud-backed: never resolve video metadata on the UI thread. */
+    suspend fun durationMs(context: Context, uri: String): Long = withContext(Dispatchers.IO) { runCatching {
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, Uri.parse(uri))
@@ -32,14 +35,15 @@ object ClipVideoEditor {
         } finally {
             retriever.release()
         }
-    }.getOrDefault(0L)
+    }.getOrDefault(0L) }
 
-    fun extractCover(context: Context, uri: String, positionMs: Long): String? = runCatching {
+    /** Reading a cover frame can decode media and perform I/O; keep it off the main thread. */
+    suspend fun extractCover(context: Context, uri: String, positionMs: Long): String? = withContext(Dispatchers.IO) { runCatching {
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, Uri.parse(uri))
             val bitmap = retriever.getFrameAtTime(positionMs.coerceAtLeast(0L) * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                ?: return null
+                ?: return@runCatching null
             val target = File(context.cacheDir, "nexa-cover-${System.nanoTime()}.jpg")
             FileOutputStream(target).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }
             bitmap.recycle()
@@ -47,7 +51,7 @@ object ClipVideoEditor {
         } finally {
             retriever.release()
         }
-    }.getOrNull()
+    }.getOrNull() }
 
     suspend fun export(
         context: Context,

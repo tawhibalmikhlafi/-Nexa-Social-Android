@@ -666,6 +666,7 @@
     <string name="error_unsupported_file">Unsupported file type. Choose an image.</string>
 
     <!-- Startup diagnostics -->
+    <string name="crash_dialog_copy">Copy full report</string>
     <string name="crash_dialog_title">The app closed unexpectedly</string>
     <string name="crash_dialog_body">The previous run ended unexpectedly. The technical details below help fix the problem.</string>
 
