@@ -107,6 +107,16 @@ internal fun PulseLeagueScreen(
     val back: () -> Unit = { if (selectedId.isNotBlank()) { selectedId = ""; offset = 0 } else onBack() }
     BackHandler(onBack = back)
 
+    LaunchedEffect(section, selectedId) {
+        mine = null
+        ownEntry = null
+        vote = ""
+        entries = emptyList()
+        groups = emptyList()
+        worlds = emptyList()
+        notice = ""
+    }
+
     LaunchedEffect(section, selectedId, period, revision, offset, archived) {
         loading = true
         error = false
@@ -245,7 +255,7 @@ internal fun PulseLeagueScreen(
                                         val name = runCatching { w.getAsJsonObject("nexa_worlds").str("name") }.getOrDefault("عالم")
                                         TextButton(onClick = { action("join",w.str("world_id")) }, enabled = !busy) { Text(name) }
                                     }
-                                    if (worlds.isEmpty()) Text("انضم إلى عالم أولًا.")
+                                    if (worlds.isEmpty()) Text("انضم إلى عالم عام مدرج أولًا.")
                                 }
                                 else -> PulseActionButton(onClick = { action("join") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("انضم الآن") }
                             }
@@ -260,7 +270,18 @@ internal fun PulseLeagueScreen(
                     }
                 }
                 if (groups.isNotEmpty()) {
-                    item { Text("ترتيب الفرق والعوالم", style = MaterialTheme.typography.titleLarge) }
+                    item {
+                        Text("ترتيب الفرق والعوالم", style = MaterialTheme.typography.titleLarge)
+                        if (!open) {
+                            val winner = groups.first()
+                            val tied = groups.getOrNull(1)?.num("votes") == winner.num("votes")
+                            Text(when {
+                                winner.num("votes") == 0L -> "لا فائز دون أصوات"
+                                tied -> "تعادل في المركز الأول"
+                                else -> "🏆 الفريق / العالم الفائز: " + winner.str("group_name")
+                            }, color = gold, fontWeight = FontWeight.Bold)
+                        }
+                    }
                     items(groups, key = { "group"+it.str("group_id") }) { g ->
                         PulseGlassCard(accent = cyan) {
                             Text(g.str("group_name"), fontWeight = FontWeight.Bold)
@@ -271,7 +292,7 @@ internal fun PulseLeagueScreen(
                 item {
                     val first = entries.firstOrNull()
                     val tie = first != null && entries.getOrNull(1)?.num("votes") == first.num("votes")
-                    if (!open && offset == 0 && first != null) {
+                    if (!open && offset == 0 && first != null && event.str("kind") !in setOf("team","world")) {
                         Text(if (first.num("votes") == 0L) "لا فائز دون أصوات" else if (tie) "تعادل في المركز الأول" else "🏆 المتصدر: " + first.str("display_name"), color = gold, fontWeight = FontWeight.Bold)
                     }
                     Text("المشاركات والتصويت", style = MaterialTheme.typography.titleLarge)
@@ -355,7 +376,7 @@ internal fun PulseLeagueScreen(
             if (section == "create") item {
                 PulseGlassCard(accent = pink) {
                     Text("أنشئ منافسة عامة", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("تظهر للمستخدمين المسجلين. اختر نوعها ومدتها.")
+                    Text("تظهر للمستخدمين المسجلين. اختر نوعها ومدتها. الحد الأقصى 5 تحديات خلال 24 ساعة.")
                     listOf("custom" to "تحدٍّ عام","duel" to "مواجهة لشخصين","team" to "فرق","live" to "فعالية مباشرة").forEach { (k,l) ->
                         FilterChip(selected = kind == k, onClick = { kind=k }, label = { Text(l) })
                     }
