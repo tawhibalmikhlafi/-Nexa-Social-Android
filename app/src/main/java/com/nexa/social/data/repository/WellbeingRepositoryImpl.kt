@@ -44,7 +44,7 @@ class WellbeingRepositoryImpl(
             val needsSync = remote != null && userId != null
             val entry = WellbeingCache(next, pendingSync = needsSync)
             store(userId, entry)
-            if (needsSync && remote?.saveWellbeing(next, userId) == true) {
+            if (userId != null && remote?.saveWellbeing(next, userId) == true) {
                 store(userId, entry.copy(pendingSync = false))
             }
         }
