@@ -43,6 +43,7 @@ import com.nexa.social.domain.model.SpaceCategory
 import com.nexa.social.domain.model.Story
 import com.nexa.social.domain.model.StoryAudienceMember
 import com.nexa.social.domain.model.StoryGroup
+import com.nexa.social.domain.model.StoryReactionSummary
 import com.nexa.social.domain.model.ThemeConfig
 import com.nexa.social.domain.model.User
 import com.nexa.social.domain.model.UserSummary
@@ -345,6 +346,8 @@ interface StoryRepository {
     suspend fun getStoryAudience(storyId: String): Resource<List<StoryAudienceMember>> =
         Resource.Success(emptyList())
     suspend fun deleteStory(storyId: String): Boolean
+    suspend fun getStoryReactions(storyId: String): StoryReactionSummary? = null
+    suspend fun toggleStoryReaction(storyId: String, emoji: String, currentEmoji: String?): Boolean = false
     suspend fun refresh() {}
 }
 

@@ -14,6 +14,7 @@ import com.nexa.social.data.media.MediaStorage
 import com.nexa.social.domain.model.AccountOrigin
 import com.nexa.social.domain.model.Story
 import com.nexa.social.domain.model.StoryAudienceMember
+import com.nexa.social.domain.model.StoryReactionSummary
 import com.nexa.social.domain.model.UserSummary
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
@@ -106,6 +107,46 @@ class SupabaseStoryDataSource(
             isMine = true,
             isLocal = false
         )
+    }
+
+    /** Only RLS-visible, unexpired stories are eligible; count is never generated on-device. */
+    suspend fun getStoryReactions(storyId: String): StoryReactionSummary? {
+        val token = accessToken() ?: return null
+        val uid = currentUid()
+        val response = http.execute(
+            http.authenticatedRequest(
+                "$restUrl/story_reactions?select=user_id,emoji&story_id=eq.${encode(storyId)}",
+                token
+            ).get().build()
+        ).getOrNull() ?: return null
+        if (!response.successful) return null
+        val rows = runCatching { JsonParser.parseString(response.body).asJsonArray }.getOrNull() ?: return null
+        val mine = rows.firstOrNull { row ->
+            row.isJsonObject && row.asJsonObject.get("user_id")?.asString == uid
+        }?.asJsonObject?.get("emoji")?.asString
+        return StoryReactionSummary(storyId, rows.size(), mine)
+    }
+
+    suspend fun toggleStoryReaction(storyId: String, emoji: String, currentEmoji: String?): Boolean {
+        val token = accessToken() ?: return false
+        val uid = currentUid() ?: return false
+        if (emoji.isBlank() || emoji.length > 12) return false
+        val request = if (emoji == currentEmoji) {
+            http.authenticatedRequest(
+                "$restUrl/story_reactions?story_id=eq.${encode(storyId)}&user_id=eq.${encode(uid)}",
+                token
+            ).delete().build()
+        } else {
+            val body = JsonObject().apply {
+                addProperty("story_id", storyId)
+                addProperty("user_id", uid)
+                addProperty("emoji", emoji)
+            }
+            http.authenticatedRequest("$restUrl/story_reactions", token)
+                .header("Prefer", "resolution=merge-duplicates,return=minimal")
+                .post(http.jsonBody(body)).build()
+        }
+        return http.execute(request).getOrNull()?.successful == true
     }
 
     suspend fun deleteStory(storyId: String): Boolean {
