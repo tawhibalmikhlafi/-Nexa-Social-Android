@@ -592,7 +592,7 @@ class SupabaseDailyPulseRepository(
     suspend fun leagueRows(resource: String, id: String? = null, period: String = "week", offset: Int = 0, kinds: Set<String> = emptySet()): List<JsonObject>? = withContext(Dispatchers.IO) {
         val token = accessToken() ?: return@withContext null
         val page = offset.coerceAtLeast(0)
-        val safeKinds = kinds.filter { it in setOf("custom","live","duel","team","world","weekly","monthly") }
+        val safeKinds = kinds.filter { it in setOf("custom","live","duel","team","world","weekly","monthly","lightning","charity","talent","creative","collab","country","opinion","private") }
         val kindFilter = if (safeKinds.isEmpty()) "" else "&kind=in.(${safeKinds.joinToString(",")})"
         val query = when (resource) {
             "events" -> "pulse_league_events?select=*&ends_at=lte.${enc(Instant.now().toString())}$kindFilter&order=ends_at.desc,id.desc&limit=40&offset=$page"
@@ -620,7 +620,7 @@ class SupabaseDailyPulseRepository(
         runCatching { JsonParser.parseString(response.body).asJsonObject }.getOrNull()
     }
 
-    suspend fun leagueWrite(action: String, eventId: String = "", value: String = "", extra: String = "", kind: String = "custom", hours: Long = 24): Boolean = withContext(Dispatchers.IO) {
+    suspend fun leagueWrite(action: String, eventId: String = "", value: String = "", extra: String = "", kind: String = "custom", hours: Long = 24, minutes: Long? = null): Boolean = withContext(Dispatchers.IO) {
         val token = accessToken() ?: return@withContext false
         val body = JsonObject()
         val target = when(action) {
@@ -628,7 +628,7 @@ class SupabaseDailyPulseRepository(
                 body.addProperty("kind", kind)
                 body.addProperty("title", value.trim())
                 body.addProperty("description", extra.trim())
-                body.addProperty("ends_at", Instant.now().plusSeconds(hours.coerceIn(1, 168) * 3600 - 60).toString())
+                body.addProperty("ends_at", Instant.now().plusSeconds(minutes?.coerceIn(5, 30)?.times(60) ?: (hours.coerceIn(1, 168) * 3600 - 60)).toString())
                 "pulse_league_events"
             }
             "join" -> {
@@ -656,6 +656,63 @@ class SupabaseDailyPulseRepository(
         }
         http.execute(http.authenticatedRequest("$rest/$target", token).header("Prefer", "return=minimal")
             .post(http.jsonBody(body)).build()).getOrNull()?.successful == true
+    }
+
+
+    suspend fun cityRows(resource: String): List<JsonObject>? = withContext(Dispatchers.IO) {
+        val token = accessToken() ?: return@withContext null
+        val uid = currentUid() ?: return@withContext null
+        val query = when(resource) {
+            "catalog" -> "pulse_shop_catalog?order=category.asc,price.asc"
+            "orders" -> "pulse_shop_orders?order=created_at.desc&limit=100"
+            "equipped" -> "pulse_shop_equipped?user_id=eq.${enc(uid)}&limit=1"
+            "country" -> "pulse_country_choice?user_id=eq.${enc(uid)}&limit=1"
+            "radar" -> "pulse_league_events?ends_at=gt.${enc(Instant.now().toString())}&order=ends_at.asc&limit=40"
+            "countries" -> return@withContext cityRpc("pulse_country_summary", JsonObject())?.let { element ->
+                runCatching { element.asJsonArray.map { it.asJsonObject } }.getOrNull()
+            }
+            else -> return@withContext null
+        }
+        getRows(query, token)
+    }
+
+    private suspend fun cityRpc(name: String, body: JsonObject): com.google.gson.JsonElement? {
+        val token = accessToken() ?: return null
+        val result = http.execute(http.authenticatedRequest("$rest/rpc/$name", token)
+            .post(http.jsonBody(body)).build()).getOrNull() ?: return null
+        if (!result.successful) return null
+        return runCatching { JsonParser.parseString(result.body) }.getOrNull()
+    }
+
+    suspend fun cityWallet(): JsonObject? = withContext(Dispatchers.IO) {
+        runCatching { cityRpc("pulse_shop_wallet", JsonObject())?.asJsonObject }.getOrNull()
+    }
+
+    suspend fun cityAction(action: String, value: String, extra: String = ""): Boolean = withContext(Dispatchers.IO) {
+        val token = accessToken() ?: return@withContext false
+        val uid = currentUid() ?: return@withContext false
+        val body = JsonObject()
+        when(action) {
+            "buy", "gift", "equip" -> {
+                body.addProperty("p_item", value)
+                if (action == "gift") body.addProperty("p_recipient", extra)
+                val result = cityRpc(if (action == "equip") "pulse_shop_equip" else "pulse_shop_buy", body)
+                runCatching { result?.asBoolean == true }.getOrDefault(false)
+            }
+            "country" -> {
+                body.addProperty("user_id", uid)
+                body.addProperty("country", value)
+                http.execute(http.authenticatedRequest("$rest/pulse_country_choice?on_conflict=user_id", token)
+                    .header("Prefer", "resolution=merge-duplicates,return=minimal").post(http.jsonBody(body)).build()).getOrNull()?.successful == true
+            }
+            "country_clear" -> http.execute(http.authenticatedRequest("$rest/pulse_country_choice?user_id=eq.${enc(uid)}", token).delete().build()).getOrNull()?.successful == true
+            "invite" -> {
+                body.addProperty("event_id", value)
+                body.addProperty("recipient_id", extra)
+                http.execute(http.authenticatedRequest("$rest/pulse_private_invites", token).header("Prefer","return=minimal").post(http.jsonBody(body)).build()).getOrNull()?.successful == true
+            }
+            else -> false
+        }
     }
 
     private suspend fun getRows(path: String, token: String): List<JsonObject>? {
