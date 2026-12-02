@@ -20,6 +20,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+data class StoryReactionUiState(
+    val storyId: String? = null,
+    val count: Int = 0,
+    val mine: String? = null,
+    val isLoading: Boolean = false,
+    val isSaving: Boolean = false,
+    val error: Boolean = false
+)
+
 data class StoryAudienceUiState(
     val storyId: String? = null,
     val isLoading: Boolean = false,
@@ -40,6 +49,44 @@ class StoriesViewModel(
 
     private val _audience = MutableStateFlow(StoryAudienceUiState())
     val audience: StateFlow<StoryAudienceUiState> = _audience.asStateFlow()
+
+    private val _storyReactions = MutableStateFlow(StoryReactionUiState())
+    val storyReactions: StateFlow<StoryReactionUiState> = _storyReactions.asStateFlow()
+
+    fun loadStoryReactions(storyId: String) {
+        _storyReactions.value = StoryReactionUiState(storyId = storyId, isLoading = true)
+        viewModelScope.launch {
+            val result = storyRepository.getStoryReactions(storyId)
+            if (_storyReactions.value.storyId != storyId) return@launch
+            _storyReactions.value = if (result == null)
+                StoryReactionUiState(storyId = storyId, error = true)
+            else StoryReactionUiState(storyId = storyId, count = result.count, mine = result.mine)
+        }
+    }
+
+    fun reactToStory(storyId: String, emoji: String) {
+        val current = _storyReactions.value
+        if (current.storyId != storyId || current.isLoading || current.isSaving) return
+        _storyReactions.value = current.copy(isSaving = true, error = false)
+        viewModelScope.launch {
+            val success = storyRepository.toggleStoryReaction(storyId, emoji, current.mine)
+            if (_storyReactions.value.storyId != storyId) return@launch
+            if (success) {
+                val removing = current.mine == emoji
+                _storyReactions.value = current.copy(
+                    isSaving = false,
+                    mine = if (removing) null else emoji,
+                    count = (current.count + when {
+                        removing -> -1
+                        current.mine == null -> 1
+                        else -> 0
+                    }).coerceAtLeast(0)
+                )
+            } else {
+                _storyReactions.value = current.copy(isSaving = false, error = true)
+            }
+        }
+    }
 
     fun markViewed(story: Story) {
         if (story.isMine) return
