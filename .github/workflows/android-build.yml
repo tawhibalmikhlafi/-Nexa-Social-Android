@@ -1,4 +1,5 @@
 name: Android Debug Build
+# Pulse 2050: verify view compilation, regression tests and the downloadable APK.
 
 on:
   workflow_dispatch:
