@@ -131,6 +131,8 @@ data class GroupComment(
     val pendingSync: Boolean = false,
     /** Original server timestamp used for lossless cursor paging. */
     val createdAtCursor: String? = null,
+    val reactionCount: Int = 0,
+    val myReaction: String? = null,
 )
 
 data class GroupInvite(

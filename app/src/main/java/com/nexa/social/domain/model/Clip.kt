@@ -27,5 +27,7 @@ data class ClipComment(
     val content: String,
     val createdAt: Long,
     val isAuthor: Boolean,
-    val pendingSync: Boolean = false
+    val pendingSync: Boolean = false,
+    val reactionCount: Int = 0,
+    val myReaction: String? = null
 )
