@@ -13,7 +13,8 @@ enum class MediaBucket(val id: String) {
     CLIP_COVERS("clip-covers"),
     WORLDS("world-media"),
     PULSE("nexa-pulse"),
-    PULSE_VIDEO("nexa-pulse-video")
+    PULSE_VIDEO("nexa-pulse-video"),
+    PULSE_AUDIO("nexa-pulse-audio")
 }
 
 data class StoredMedia(
@@ -51,6 +52,9 @@ interface MediaStorage {
         maxBytes: Long,
         onProgress: (Float) -> Unit = {}
     ): Resource<String> = uploadVideo(localUri, path)
+
+    suspend fun uploadPulseAudio(localUri:String,path:String,onProgress:(Float)->Unit = {}):Resource<String> =
+        Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
 
     suspend fun uploadVideoResumable(
         localUri: String,
