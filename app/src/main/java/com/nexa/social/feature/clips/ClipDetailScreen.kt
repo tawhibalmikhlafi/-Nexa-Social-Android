@@ -98,8 +98,15 @@ import androidx.media3.ui.PlayerView
 import com.nexa.social.R
 import com.nexa.social.core.common.TimeUtils
 import com.nexa.social.core.ui.LocalSnackbarHostState
+import com.nexa.social.domain.model.ClipComment
 import com.nexa.social.domain.model.ReportReason
 import com.nexa.social.ui.components.NexaAvatar
+import com.nexa.social.ui.components.NexaEngagementHeader
+import com.nexa.social.ui.components.NexaEngagementSortChips
+import com.nexa.social.ui.components.NexaEngagementQuickReplies
+import com.nexa.social.ui.components.NexaEngagementBubble
+import com.nexa.social.ui.components.NexaEngagementReactionButton
+import com.nexa.social.ui.components.NexaEngagementColors
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
@@ -153,6 +160,11 @@ fun ClipDetailScreen(
     var showComments by remember(clipId) { mutableStateOf(false) }
     var resumeAfterComments by remember(clipId) { mutableStateOf(false) }
     var commentText by remember(clipId) { mutableStateOf("") }
+    var replyingTo by remember(clipId) { mutableStateOf<ClipComment?>(null) }
+    var newestCommentsFirst by remember(clipId) { mutableStateOf(true) }
+    val orderedComments = remember(comments, newestCommentsFirst) {
+        threadClipComments(comments, newestCommentsFirst)
+    }
     var sendingComment by remember(clipId) { mutableStateOf(false) }
     var showEditCaption by remember(clipId) { mutableStateOf(false) }
     var showDeleteConfirm by remember(clipId) { mutableStateOf(false) }
@@ -414,7 +426,7 @@ fun ClipDetailScreen(
                 },
                 sheetState = sheetState,
                 windowInsets = WindowInsets.navigationBars,
-                containerColor = MaterialTheme.colorScheme.surface,
+                containerColor = NexaEngagementColors.Deep,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 dragHandle = {
                     Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 38.dp, height = 4.dp)
@@ -439,7 +451,19 @@ fun ClipDetailScreen(
                             }
                         }) { Icon(Icons.Filled.Close, "إغلاق التعليقات") }
                     }
-                    HorizontalDivider()
+                    NexaEngagementHeader(
+                        title = "تعليقات الريلز",
+                        detail = "نقاش مباشر على الفيديو · ردود وإيموجي",
+                        count = if (commentsLoading && comments.isEmpty()) clip.commentCount else comments.size,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                    NexaEngagementSortChips(
+                        labels = listOf("الأحدث", "الأقدم"),
+                        selectedIndex = if (newestCommentsFirst) 0 else 1,
+                        onSelect = { newestCommentsFirst = it == 0 },
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    HorizontalDivider(color = NexaEngagementColors.Aurora.copy(alpha = 0.22f))
                     when {
                         commentsLoading && comments.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator()
@@ -469,11 +493,22 @@ fun ClipDetailScreen(
                             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
-                            items(comments, key = { it.id }) { comment ->
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                            items(orderedComments, key = { it.comment.id }) { entry ->
+                                val comment = entry.comment
+                                Row(
+                                    Modifier.fillMaxWidth().padding(start = (entry.depth.coerceAtMost(3) * 12).dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
                                     NexaAvatar(comment.authorName, comment.authorAvatarUrl, size = 38.dp)
                                     Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
+                                    NexaEngagementBubble(modifier = Modifier.weight(1f), isReply = entry.depth > 0) {
+                                        if (entry.depth > 0) {
+                                            Text(
+                                                "↳ رد على " + (comments.firstOrNull { it.id == comment.parentId }?.authorName ?: "تعليق سابق"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = NexaEngagementColors.Aurora
+                                            )
+                                        }
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(comment.authorName, style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
@@ -490,6 +525,17 @@ fun ClipDetailScreen(
                                             Text("بانتظار إرسال التعليق", style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.primary)
                                         }
+                                        Spacer(Modifier.height(7.dp))
+                                        NexaEngagementReactionButton(
+                                            count = comment.reactionCount,
+                                            myReaction = comment.myReaction,
+                                            onReact = { emoji -> viewModel.reactToComment(comment.id, emoji) },
+                                            enabled = !comment.pendingSync
+                                        )
+                                        TextButton(
+                                            enabled = !comment.pendingSync,
+                                            onClick = { replyingTo = comment }
+                                        ) { Text("رد", color = NexaEngagementColors.Aurora) }
                                         if (comment.isAuthor) TextButton(onClick = { viewModel.deleteComment(comment.id) }) {
                                             Text("حذف", color = MaterialTheme.colorScheme.error)
                                         }
@@ -501,6 +547,22 @@ fun ClipDetailScreen(
                     if (commentError && comments.isNotEmpty()) {
                         Text("تعذر إرسال التعليق. تحقق من الاتصال وحاول مجددًا.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                     }
+                    replyingTo?.let { parent ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("↳ ترد على ${parent.authorName}",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = NexaEngagementColors.Aurora)
+                            TextButton(onClick = { replyingTo = null }) { Text("إلغاء") }
+                        }
+                    }
+                    NexaEngagementQuickReplies(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        onSelect = { emoji -> commentText = (commentText + if (commentText.isBlank()) emoji else " $emoji").take(2000) }
+                    )
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = commentText,
@@ -518,9 +580,12 @@ fun ClipDetailScreen(
                                 val text = commentText.trim()
                                 if (text.isNotEmpty()) {
                                     sendingComment = true
-                                    viewModel.addComment(clip.id, text) { success ->
+                                    viewModel.addComment(clip.id, text, replyingTo?.id) { success ->
                                         sendingComment = false
-                                        if (success) commentText = ""
+                                        if (success) {
+                                            commentText = ""
+                                            replyingTo = null
+                                        }
                                     }
                                 }
                             },

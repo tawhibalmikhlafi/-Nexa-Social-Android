@@ -58,7 +58,8 @@ data class PendingClipComment(
     val authorName: String,
     val authorAvatarUrl: String?,
     val content: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val parentId: String? = null
 )
 
 

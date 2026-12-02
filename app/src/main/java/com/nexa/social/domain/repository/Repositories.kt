@@ -43,6 +43,7 @@ import com.nexa.social.domain.model.SpaceCategory
 import com.nexa.social.domain.model.Story
 import com.nexa.social.domain.model.StoryAudienceMember
 import com.nexa.social.domain.model.StoryGroup
+import com.nexa.social.domain.model.StoryReactionSummary
 import com.nexa.social.domain.model.ThemeConfig
 import com.nexa.social.domain.model.User
 import com.nexa.social.domain.model.UserSummary
@@ -328,8 +329,9 @@ interface ClipRepository {
     suspend fun toggleLike(clipId: String)
     suspend fun toggleSave(clipId: String)
     suspend fun getComments(clipId: String): Resource<List<ClipComment>> = Resource.Success(emptyList())
-    suspend fun addComment(clipId: String, content: String): Resource<ClipComment> = Resource.Failure(FailureReason.NOT_CONFIGURED)
+    suspend fun addComment(clipId: String, content: String, parentId: String? = null): Resource<ClipComment> = Resource.Failure(FailureReason.NOT_CONFIGURED)
     suspend fun deleteComment(commentId: String): Boolean = false
+    suspend fun toggleCommentReaction(commentId: String, emoji: String, currentEmoji: String?): Boolean = false
     suspend fun recordView(clipId: String) {}
     suspend fun updateCaption(clipId: String, caption: String): Boolean = false
     suspend fun deleteClip(clipId: String): Boolean
@@ -344,6 +346,8 @@ interface StoryRepository {
     suspend fun getStoryAudience(storyId: String): Resource<List<StoryAudienceMember>> =
         Resource.Success(emptyList())
     suspend fun deleteStory(storyId: String): Boolean
+    suspend fun getStoryReactions(storyId: String): StoryReactionSummary? = null
+    suspend fun toggleStoryReaction(storyId: String, emoji: String, currentEmoji: String?): Boolean = false
     suspend fun refresh() {}
 }
 

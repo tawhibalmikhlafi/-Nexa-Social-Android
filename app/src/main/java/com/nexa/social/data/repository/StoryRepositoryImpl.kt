@@ -13,6 +13,7 @@ import com.nexa.social.domain.model.SessionState
 import com.nexa.social.domain.model.Story
 import com.nexa.social.domain.model.StoryAudienceMember
 import com.nexa.social.domain.model.StoryGroup
+import com.nexa.social.domain.model.StoryReactionSummary
 import com.nexa.social.domain.model.UserSummary
 import com.nexa.social.domain.model.accountUserId
 import com.nexa.social.domain.repository.AchievementRepository
@@ -171,6 +172,18 @@ class StoryRepositoryImpl(
             return Resource.Success(emptyList())
         }
         return remoteStore.fetchAudience(storyId)
+    }
+
+    override suspend fun getStoryReactions(storyId: String): StoryReactionSummary? {
+        if (sessionFlow.first() !is SessionState.RemoteAccount) return null
+        return remote?.getStoryReactions(storyId)
+    }
+
+    override suspend fun toggleStoryReaction(
+        storyId: String, emoji: String, currentEmoji: String?
+    ): Boolean {
+        if (sessionFlow.first() !is SessionState.RemoteAccount) return false
+        return remote?.toggleStoryReaction(storyId, emoji, currentEmoji) == true
     }
 
     override suspend fun deleteStory(storyId: String): Boolean {

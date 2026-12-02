@@ -18,6 +18,13 @@ data class Story(
     fun isExpired(now: Long = System.currentTimeMillis()): Boolean = now >= expiresAt
 }
 
+/** Actual reaction count and the caller's own emoji, loaded from Supabase. */
+data class StoryReactionSummary(
+    val storyId: String,
+    val count: Int = 0,
+    val mine: String? = null
+)
+
 /** Stories grouped by author for the tray at the top of the home feed. */
 data class StoryGroup(
     val author: UserSummary,

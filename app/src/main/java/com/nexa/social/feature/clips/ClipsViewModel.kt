@@ -125,9 +125,11 @@ class ClipsViewModel(
         if (commentsClipId == clipId) _commentsLoading.value = false
     }
 
-    fun addComment(clipId: String, content: String, onResult: (Boolean) -> Unit = {}) = viewModelScope.launch {
+    fun addComment(
+        clipId: String, content: String, parentId: String? = null, onResult: (Boolean) -> Unit = {}
+    ) = viewModelScope.launch {
         _commentError.value = false
-        when (val result = clipRepository.addComment(clipId, content)) {
+        when (val result = clipRepository.addComment(clipId, content, parentId)) {
             is Resource.Success -> {
                 _comments.value = (_comments.value + result.data).distinctBy { it.id }
                 _commentError.value = false
@@ -140,6 +142,37 @@ class ClipsViewModel(
                 onResult(false)
             }
             Resource.Loading -> Unit
+        }
+    }
+
+    private val reactingCommentIds = mutableSetOf<String>()
+
+    fun reactToComment(commentId: String, emoji: String) {
+        val comment = _comments.value.firstOrNull { it.id == commentId } ?: return
+        if (comment.pendingSync || !reactingCommentIds.add(commentId)) return
+        viewModelScope.launch {
+            try {
+                if (clipRepository.toggleCommentReaction(commentId, emoji, comment.myReaction)) {
+                    _comments.update { rows ->
+                        rows.map { item ->
+                            if (item.id != commentId) item else {
+                                val removing = comment.myReaction == emoji
+                                item.copy(
+                                    myReaction = if (removing) null else emoji,
+                                    reactionCount = (item.reactionCount +
+                                        when { removing -> -1; comment.myReaction == null -> 1; else -> 0 })
+                                        .coerceAtLeast(0)
+                                )
+                            }
+                        }
+                    }
+                    loadComments(comment.clipId)
+                } else {
+                    _commentError.value = true
+                }
+            } finally {
+                reactingCommentIds.remove(commentId)
+            }
         }
     }
 

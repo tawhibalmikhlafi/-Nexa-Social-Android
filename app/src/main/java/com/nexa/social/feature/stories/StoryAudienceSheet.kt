@@ -34,6 +34,8 @@ import com.nexa.social.core.common.TimeUtils
 import com.nexa.social.core.ui.failureMessage
 import com.nexa.social.domain.model.StoryAudienceMember
 import com.nexa.social.ui.components.NexaAvatar
+import com.nexa.social.ui.components.NexaEngagementHeader
+import com.nexa.social.ui.components.NexaEngagementColors
 import com.nexa.social.ui.components.NexaBottomSheet
 import com.nexa.social.ui.components.NexaEmptyState
 import com.nexa.social.ui.components.NexaErrorState
@@ -49,10 +51,17 @@ import com.nexa.social.ui.theme.NexaSpacing
 fun StoryAudienceSheet(
     state: StoryAudienceUiState,
     isLocal: Boolean,
+    reactionCount: Int = 0,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit
 ) {
     NexaBottomSheet(onDismiss = onDismiss) {
+        NexaEngagementHeader(
+            title = "تفاعلات القصة",
+            detail = "المشاهدات والردود الحقيقية · $reactionCount تفاعل محفوظ · للناشر فقط",
+            count = if (state.isLoading) null else state.members.size
+        )
+        Spacer(Modifier.height(NexaSpacing.md))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -146,7 +155,7 @@ fun StoryAudienceSheet(
                     items(state.members, key = { it.user.id }) { member ->
                         StoryAudienceRow(member)
                         HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant
+                            color = NexaEngagementColors.Aurora.copy(alpha = 0.22f)
                         )
                     }
                 }

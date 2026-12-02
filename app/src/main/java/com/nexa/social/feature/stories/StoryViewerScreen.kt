@@ -55,6 +55,7 @@ fun StoryViewerScreen(
 ) {
     val groups by viewModel.groups.collectAsStateWithLifecycle()
     val audience by viewModel.audience.collectAsStateWithLifecycle()
+    val storyReactions by viewModel.storyReactions.collectAsStateWithLifecycle()
     val group = groups.firstOrNull { it.author.id == authorId }
 
     if (group == null || group.stories.isEmpty()) {
@@ -131,6 +132,29 @@ fun StoryViewerScreen(
         Animatable(0f)
     }
 
+    // Emoji reactions use the existing authenticated story-reply channel; no fake local counts.
+    val sendStoryReply: (String) -> Unit = { message ->
+        val story = currentStory
+        val clean = message.trim()
+        if (story != null && !story.isMine && !sendingReply && clean.isNotEmpty()) {
+            sendingReply = true
+            replyFailure = null
+            viewModel.replyToStory(story = story, text = clean) { failure ->
+                sendingReply = false
+                replyFailure = failure
+                if (failure == null) {
+                    reply = ""
+                    replyFocused = false
+                }
+            }
+        }
+    }
+
+    // Real per-story reaction totals are loaded by story ID; never reuse a previous page's count.
+    LaunchedEffect(currentStory?.id) {
+        currentStory?.let { viewModel.loadStoryReactions(it.id) }
+    }
+
     // Mark other people's stories as viewed, and load the audience for my own stories.
     LaunchedEffect(currentStory?.id, currentStory?.isMine) {
         currentStory?.let { story ->
@@ -156,14 +180,16 @@ fun StoryViewerScreen(
         replyFocused,
         paused,
         deletingStory,
-        showViewersSheet
+        showViewersSheet,
+        sendingReply
     ) {
         if (
             currentStory == null ||
             replyFocused ||
             paused ||
             deletingStory ||
-            showViewersSheet
+            showViewersSheet ||
+            sendingReply
         ) {
             return@LaunchedEffect
         }
@@ -578,6 +604,37 @@ fun StoryViewerScreen(
                     )
                 }
 
+                if (!currentStory.isLocal && storyReactions.storyId == currentStory.id) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        NexaEngagementReactionButton(
+                            count = storyReactions.count,
+                            myReaction = storyReactions.mine,
+                            onReact = { emoji -> viewModel.reactToStory(currentStory.id, emoji) },
+                            enabled = !storyReactions.isSaving && !storyReactions.isLoading
+                        )
+                        Text(
+                            "إعجاب بالقصة",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    if (storyReactions.error) {
+                        TextButton(onClick = { viewModel.loadStoryReactions(currentStory.id) }) {
+                            Text("تعذر تحديث الإعجابات · إعادة المحاولة", color = Color.White)
+                        }
+                    }
+                }
+
+                NexaEngagementQuickReplies(
+                    onSelect = sendStoryReply,
+                    enabled = !sendingReply,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -633,33 +690,8 @@ fun StoryViewerScreen(
                         )
                     } else {
                         IconButton(
-                            enabled = reply.isNotBlank(),
-                            onClick = {
-                                val story = currentStory
-                                if (
-                                    story.isMine ||
-                                    sendingReply ||
-                                    reply.isBlank()
-                                ) {
-                                    return@IconButton
-                                }
-
-                                sendingReply = true
-                                replyFailure = null
-
-                                viewModel.replyToStory(
-                                    story = story,
-                                    text = reply.trim()
-                                ) { failure ->
-                                    sendingReply = false
-                                    replyFailure = failure
-
-                                    if (failure == null) {
-                                        reply = ""
-                                        replyFocused = false
-                                    }
-                                }
-                            }
+                            enabled = reply.isNotBlank() && !sendingReply,
+                            onClick = { sendStoryReply(reply) }
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Send,
@@ -700,6 +732,7 @@ fun StoryViewerScreen(
         StoryAudienceSheet(
             state = sheetState,
             isLocal = storyForSheet.isLocal,
+            reactionCount = storyReactions.takeIf { it.storyId == storyForSheet.id }?.count ?: 0,
             onRefresh = {
                 viewModel.loadAudience(storyForSheet.id, force = true)
             },

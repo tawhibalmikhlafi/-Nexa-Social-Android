@@ -106,6 +106,8 @@ interface GroupRepository {
 
     suspend fun addComment(postId: String, content: String, parentId: String?): Resource<String>
     suspend fun deleteComment(commentId: String): Resource<Unit>
+    suspend fun toggleCommentReaction(commentId: String, emoji: String, currentEmoji: String?): Resource<Unit> =
+        Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
 
     suspend fun inviteUser(groupId: String, userId: String): Resource<Unit>
     suspend fun getMyInvites(): Resource<List<GroupInvite>>

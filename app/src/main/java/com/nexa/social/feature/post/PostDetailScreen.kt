@@ -81,6 +81,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -112,6 +113,10 @@ import com.nexa.social.ui.components.NexaAvatar
 import com.nexa.social.ui.components.NexaBottomSheet
 import com.nexa.social.ui.components.NexaConfirmDialog
 import com.nexa.social.ui.components.NexaEmptyState
+import com.nexa.social.ui.components.NexaEngagementHeader
+import com.nexa.social.ui.components.NexaEngagementSortChips
+import com.nexa.social.ui.components.NexaEngagementQuickReplies
+import com.nexa.social.ui.components.NexaEngagementColors
 import com.nexa.social.ui.components.NexaOptionRow
 import com.nexa.social.ui.components.NexaTextField
 import com.nexa.social.ui.components.NexaTextButton
@@ -165,9 +170,12 @@ private fun List<PostComment>.toCommentThread(popularFirst: Boolean = false): Li
     val byParent = groupBy { it.parentId }
     val byId = associateBy { it.id }
     val result = mutableListOf<CommentNode>()
-    fun ordered(items: List<PostComment>): List<PostComment> =
-        if (popularFirst) items.sortedWith(compareByDescending<PostComment> { it.likeCount }.thenByDescending { it.createdAt })
-        else items.sortedBy { it.createdAt }
+    fun ordered(items: List<PostComment>, replies: Boolean = false): List<PostComment> =
+        when {
+            replies -> items.sortedWith(compareBy<PostComment> { it.createdAt }.thenBy { it.id })
+            popularFirst -> items.sortedWith(compareByDescending<PostComment> { it.likeCount }.thenByDescending { it.createdAt })
+            else -> items.sortedWith(compareByDescending<PostComment> { it.createdAt }.thenBy { it.id })
+        }
     val visited = mutableSetOf<String>()
 
     fun append(comment: PostComment, depth: Int, rootId: String = comment.id) {
@@ -180,7 +188,7 @@ private fun List<PostComment>.toCommentThread(popularFirst: Boolean = false): Li
                 ?.preferredName(),
             rootId = rootId
         )
-        ordered(byParent[comment.id].orEmpty()).forEach { append(it, depth + 1, rootId) }
+        ordered(byParent[comment.id].orEmpty(), replies = true).forEach { append(it, depth + 1, rootId) }
     }
 
     ordered(filter { it.parentId == null || byId[it.parentId] == null })
@@ -435,28 +443,20 @@ fun PostDetailScreen(
                     item { LocalDataBanner(text = stringResource(R.string.post_comments_local_notice)) }
                 }
                 item {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(top = NexaSpacing.sm),
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                    NexaEngagementHeader(
+                        title = stringResource(R.string.post_comments_title),
+                        detail = "مساحة تفاعل راقية · ردود متداخلة وإعجابات حقيقية",
+                        count = comments.size
                     )
-                    Text(
-                        text = "${stringResource(R.string.post_comments_title)} · " +
-                            comments.size,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                    Spacer(Modifier.height(8.dp))
+                    NexaEngagementSortChips(
+                        labels = listOf(
+                            stringResource(R.string.comment_sort_newest),
+                            stringResource(R.string.comment_sort_popular)
+                        ),
+                        selectedIndex = if (popularComments) 1 else 0,
+                        onSelect = { popularComments = it == 1 }
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(NexaSpacing.xs)) {
-                        FilterChip(
-                            selected = !popularComments,
-                            onClick = { popularComments = false },
-                            label = { Text(stringResource(R.string.comment_sort_newest)) }
-                        )
-                        FilterChip(
-                            selected = popularComments,
-                            onClick = { popularComments = true },
-                            label = { Text(stringResource(R.string.comment_sort_popular)) }
-                        )
-                    }
                 }
                 if (comments.isEmpty()) {
                     item {
@@ -517,6 +517,14 @@ fun PostDetailScreen(
                 item { Spacer(Modifier.height(NexaSpacing.sm)) }
             }
             if (canComment) {
+                NexaEngagementQuickReplies(
+                    onSelect = { emoji ->
+                        if (commentText.length + emoji.length <= CommentRepository.MAX_COMMENT_LENGTH) {
+                            commentText += emoji
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = NexaSpacing.sm)
+                )
                 CommentComposer(
                     text = commentText,
                     onTextChange = { value ->
@@ -1445,11 +1453,7 @@ private fun CommentRow(
     var showCommentReactionPicker by remember { mutableStateOf(false) }
     val indent = (depth.coerceAtMost(3) * 14).dp
     val isReply = depth > 0
-    val bubbleColor = if (isReply) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f)
-    }
+    val bubbleColor = if (isReply) NexaEngagementColors.Reply else NexaEngagementColors.Deep
 
     Row(
         modifier = Modifier
@@ -1485,10 +1489,14 @@ private fun CommentRow(
                             bottomStart = 20.dp
                         )
                     )
-                    .background(bubbleColor)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(bubbleColor, NexaEngagementColors.Violet.copy(alpha = if (isReply) 0.14f else 0.24f))
+                        )
+                    )
                     .border(
                         width = 1.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = if (isReply) 0.10f else 0.16f),
+                        color = NexaEngagementColors.Aurora.copy(alpha = if (isReply) 0.22f else 0.46f),
                         shape = RoundedCornerShape(
                             topStart = if (isReply) 12.dp else 7.dp,
                             topEnd = 20.dp,
@@ -1586,7 +1594,7 @@ private fun CommentRow(
                             .padding(horizontal = 5.dp, vertical = 3.dp),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (comment.likedByMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (comment.likedByMe) NexaEngagementColors.Aurora else MaterialTheme.colorScheme.onSurface
                     )
                     ReactionPicker(
                         expanded = showCommentReactionPicker,
