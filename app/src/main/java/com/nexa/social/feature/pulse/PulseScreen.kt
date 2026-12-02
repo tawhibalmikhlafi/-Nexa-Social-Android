@@ -13,18 +13,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
@@ -32,6 +36,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,6 +45,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +66,9 @@ import java.time.Instant
 import com.nexa.social.domain.model.UserSummary
 import com.nexa.social.ui.components.NexaAvatar
 import com.nexa.social.ui.components.NexaCard
+import com.nexa.social.ui.components.NexaEngagementHeader
+import com.nexa.social.ui.components.NexaEngagementColors
+import com.nexa.social.ui.components.NexaEngagementSortChips
 import com.nexa.social.ui.components.NexaEmptyState
 import com.nexa.social.ui.components.NexaTopBar
 import com.nexa.social.ui.components.SectionHeader
@@ -75,51 +86,25 @@ fun PulseScreen(
     val commentsState by viewModel.commentsState.collectAsStateWithLifecycle()
     val friendsState by viewModel.friendsState.collectAsStateWithLifecycle()
     val availableWorlds by viewModel.availableWorlds.collectAsStateWithLifecycle()
-    var entryText by remember { mutableStateOf("") }
-    var commentText by remember { mutableStateOf("") }
-    var selectedEntry by remember { mutableStateOf<DailyPulseEntry?>(null) }
-    var popularFirst by remember { mutableStateOf(false) }
-    var showFriendChallengeDialog by remember { mutableStateOf(false) }
-    var friendChallengeMessage by remember { mutableStateOf("") }
-    var showWorldPicker by remember { mutableStateOf(false) }
-    var selectedWorldId by remember { mutableStateOf<String?>(null) }
-    var selectedWorldName by remember { mutableStateOf<String?>(null) }
+    var entryText by rememberSaveable { mutableStateOf("") }
+    var selectedEntryId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedEntry = daily.entries.firstOrNull { it.id == selectedEntryId }
+    val saveableStateHolder = rememberSaveableStateHolder()
+    var confirmingEntryDeletion by rememberSaveable { mutableStateOf(false) }
+    var popularFirst by rememberSaveable { mutableStateOf(false) }
+    var showFriendChallengeDialog by rememberSaveable { mutableStateOf(false) }
+    var friendChallengeMessage by rememberSaveable { mutableStateOf("") }
+    var showWorldPicker by rememberSaveable { mutableStateOf(false) }
+    var selectedWorldId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedWorldName by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    var selectedImageUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    var selectedVideoUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    var selectedCommentImageUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    var selectedCommentVideoUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { selectedImageUri = it }
-    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { selectedVideoUri = it }
-    val commentImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { selectedCommentImageUri = it }
-    val commentVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { selectedCommentVideoUri = it }
-    LaunchedEffect(daily.myEntryId) {
-        if (daily.myEntryId != null) {
-            entryText = ""
-            selectedImageUri = null
-            selectedVideoUri = null
-            selectedWorldId = null
-            selectedWorldName = null
-        }
+    var selectedImageUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedVideoUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) { selectedImageUri = uri.toString(); selectedVideoUri = null }
     }
-    LaunchedEffect(selectedEntry?.id) {
-        commentText = ""
-        selectedCommentImageUri = null
-        selectedCommentVideoUri = null
-        selectedEntry?.id?.let(viewModel::loadComments)
-    }
-    LaunchedEffect(commentsState.comments, commentsState.submitting) {
-        if (!commentsState.submitting &&
-            (commentText.isNotBlank() || selectedCommentImageUri != null || selectedCommentVideoUri != null) &&
-            commentsState.comments.any {
-                it.body == commentText.trim() &&
-                    (selectedCommentImageUri == null || it.imageUrl != null) &&
-                    (selectedCommentVideoUri == null || it.videoUrl != null)
-            }) {
-            commentText = ""
-            selectedCommentImageUri = null
-            selectedCommentVideoUri = null
-        }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) { selectedVideoUri = uri.toString(); selectedImageUri = null }
     }
 
     val prompt = daily.prompt
@@ -198,7 +183,7 @@ fun PulseScreen(
                                 }
                                 selectedVideoUri?.let { uri ->
                                     Text("معاينة الفيديو", color = MaterialTheme.colorScheme.primary)
-                                    PulseVideoPlayer(uri.toString())
+                                    PulseVideoPreview(uri.toString())
                                 }
                                 Button(
                                     onClick = {
@@ -304,7 +289,7 @@ fun PulseScreen(
                 }
             }
             items(if (popularFirst) daily.entries.sortedWith(compareByDescending<DailyPulseEntry> { it.reactions }.thenByDescending { it.createdAt }) else daily.entries, key = { it.id }) { entry ->
-                NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg).clickable { selectedEntry = entry }) {
+                NexaCard(modifier = Modifier.padding(horizontal = NexaSpacing.lg).clickable { selectedEntryId = entry.id }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(entry.displayName, style = MaterialTheme.typography.titleSmall)
@@ -330,7 +315,7 @@ fun PulseScreen(
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         )
                     }
-                    entry.videoUrl?.let { video -> PulseVideoPlayer(video) }
+                    entry.videoUrl?.let { video -> PulseVideoPreview(video) }
                 }
             }
             item {
@@ -521,94 +506,34 @@ fun PulseScreen(
         )
     }
     selectedEntry?.let { entry ->
+        saveableStateHolder.SaveableStateProvider(entry.id) {
+            PulseDiscussionSheet(
+                entry = entry,
+                state = commentsState,
+                viewModel = viewModel,
+                onDismiss = { selectedEntryId = null },
+                onOpenProfile = onOpenProfile,
+                onOpenWorld = onOpenWorld
+            )
+        }
+    }
+    if (confirmingEntryDeletion) {
         AlertDialog(
-            onDismissRequest = { selectedEntry = null },
-            title = { Text("مشاركة ${entry.displayName}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(NexaSpacing.md)) {
-                    Text("@${entry.username}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (entry.body.isNotBlank()) Text(entry.body)
-                    entry.worldName?.let {
-                        Text("في عالم $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    }
-                    entry.imageUrl?.let { image ->
-                        AsyncImage(model = image, contentDescription = "صورة المشاركة",
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)))
-                    }
-                    entry.videoUrl?.let { video -> PulseVideoPlayer(video) }
-                    Text("❤ ${entry.reactions} إعجاب · ${if (commentsState.entryId == entry.id) commentsState.comments.size else "…"} تعليق", style = MaterialTheme.typography.labelMedium)
-                    Text("التعليقات", style = MaterialTheme.typography.titleSmall)
-                    when {
-                        commentsState.entryId != entry.id || commentsState.loading -> Text("جارٍ تحميل التعليقات…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        commentsState.comments.isEmpty() && commentsState.message != null -> Text(commentsState.message!!, color = MaterialTheme.colorScheme.error)
-                        commentsState.comments.isEmpty() -> Text("كن أول من يعلّق", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        else -> commentsState.comments.takeLast(8).forEach { comment ->
-                            Column(modifier = Modifier.fillMaxWidth().padding(top = NexaSpacing.xs)) {
-                                Text(comment.displayName + "  @" + comment.username, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                                if (comment.body.isNotBlank()) Text(comment.body, style = MaterialTheme.typography.bodyMedium)
-                                comment.imageUrl?.let { image ->
-                                    AsyncImage(model = image, contentDescription = "صورة تعليق نبض",
-                                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)))
-                                }
-                                comment.videoUrl?.let { video -> PulseVideoPlayer(video) }
-                            }
-                        }
-                    }
-                    commentsState.message?.takeIf { commentsState.comments.isNotEmpty() }?.let {
-                        Text(it, color = MaterialTheme.colorScheme.error)
-                    }
-                    OutlinedTextField(
-                        value = commentText,
-                        onValueChange = { if (it.length <= 500) commentText = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("اكتب تعليقًا (حتى 500 حرف)") },
-                        maxLines = 3
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
-                        TextButton(
-                            onClick = { commentImagePicker.launch("image/*") },
-                            enabled = selectedCommentVideoUri == null && !commentsState.submitting
-                        ) { Text(if (selectedCommentImageUri == null) "إرفاق صورة" else "تغيير الصورة") }
-                        TextButton(
-                            onClick = { commentVideoPicker.launch("video/*") },
-                            enabled = selectedCommentImageUri == null && !commentsState.submitting
-                        ) { Text(if (selectedCommentVideoUri == null) "إرفاق فيديو" else "تغيير الفيديو") }
-                    }
-                    selectedCommentImageUri?.let { uri ->
-                        AsyncImage(model = uri, contentDescription = "معاينة صورة التعليق",
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)))
-                    }
-                    selectedCommentVideoUri?.let { uri -> PulseVideoPlayer(uri.toString()) }
-                    Button(
-                        onClick = {
-                            viewModel.addComment(
-                                entry.id,
-                                commentText,
-                                selectedCommentImageUri?.toString(),
-                                selectedCommentVideoUri?.toString()
-                            )
-                        },
-                        enabled = (commentText.isNotBlank() || selectedCommentImageUri != null || selectedCommentVideoUri != null) &&
-                            !commentsState.submitting,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (commentsState.submitting) "جارٍ النشر…" else "إضافة تعليق") }
-                }
-            },
+            onDismissRequest = { confirmingEntryDeletion = false },
+            title = { Text("حذف مشاركتك؟") },
+            text = { Text("سيُحذف نبضك وتعليقاته نهائياً. يمكنك المشاركة مجدداً في التحدي إذا كان لا يزال نشطاً.") },
             confirmButton = {
                 TextButton(onClick = {
-                    val shareText = buildString {
-                        append("مشاركة من نبض Nexa بواسطة ${entry.displayName}")
-                        if (entry.body.isNotBlank()) append("\n${entry.body}")
-                        entry.imageUrl?.let { append("\n${it}") }
-                    }
-                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"; putExtra(Intent.EXTRA_TEXT, shareText)
-                    }, "مشاركة نبض Nexa"))
-                }) { Text("مشاركة") }
+                    confirmingEntryDeletion = false
+                    viewModel.deleteMyEntry()
+                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { selectedEntry = null }) { Text("إغلاق") } }
+            dismissButton = {
+                TextButton(onClick = { confirmingEntryDeletion = false }) { Text("إلغاء") }
+            }
         )
     }
+
 }
 
 @Composable
@@ -683,28 +608,3 @@ private fun WorldRow(
     }
 }
 
-
-@Composable
-private fun PulseVideoPlayer(url: String) {
-    val context = LocalContext.current
-    val player = remember(url) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(url))
-            prepare()
-            playWhenReady = false
-        }
-    }
-    DisposableEffect(player) {
-        onDispose { player.release() }
-    }
-    AndroidView(
-        factory = { viewContext ->
-            PlayerView(viewContext).apply {
-                this.player = player
-                useController = true
-            }
-        },
-        update = { it.player = player },
-        modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(16.dp))
-    )
-}
