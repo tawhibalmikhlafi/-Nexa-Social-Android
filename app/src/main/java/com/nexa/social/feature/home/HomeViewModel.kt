@@ -7,6 +7,7 @@ import com.nexa.social.domain.repository.GatheringRepository
 import com.nexa.social.domain.repository.NotificationRepository
 import com.nexa.social.domain.repository.PostRepository
 import com.nexa.social.domain.repository.StoryRepository
+import com.nexa.social.domain.repository.WellbeingRepository
 import com.nexa.social.domain.model.accountUserId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +32,7 @@ import com.nexa.social.domain.model.Gathering
 import com.nexa.social.domain.model.Post
 import com.nexa.social.domain.model.PostComment
 import com.nexa.social.domain.model.StoryGroup
+import com.nexa.social.domain.model.WellbeingPlan
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
@@ -41,7 +43,8 @@ class HomeViewModel(
     notificationRepository: NotificationRepository,
     storyRepository: StoryRepository,
     gatheringRepository: GatheringRepository,
-    authRepository: AuthRepository
+    authRepository: AuthRepository,
+    wellbeingRepository: WellbeingRepository
 ) : ViewModel() {
 
     private val commentPreviewFlows = mutableMapOf<String, Flow<List<PostComment>>>()
@@ -63,6 +66,9 @@ class HomeViewModel(
 
     val unreadCount: StateFlow<Int> = notificationRepository.observeUnreadCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val wellbeingPlan: StateFlow<WellbeingPlan> = wellbeingRepository.plan
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WellbeingPlan())
 
     val storyGroups: StateFlow<List<StoryGroup>> = storyRepository.observeStoryGroups()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -113,7 +119,8 @@ class HomeViewModel(
                     notificationRepository = container.notificationRepository,
                     storyRepository = container.storyRepository,
                     gatheringRepository = container.gatheringRepository,
-                    authRepository = container.authRepository
+                    authRepository = container.authRepository,
+                    wellbeingRepository = container.wellbeingRepository
                 )
             }
         }

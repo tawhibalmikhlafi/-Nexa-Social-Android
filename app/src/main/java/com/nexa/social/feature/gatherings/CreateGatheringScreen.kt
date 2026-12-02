@@ -2,7 +2,6 @@ package com.nexa.social.feature.gatherings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,11 +18,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -31,14 +32,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nexa.social.R
 import com.nexa.social.core.ui.failureMessage
+import com.nexa.social.core.common.TimeUtils
+import com.nexa.social.feature.labs.LabsHero
+import com.nexa.social.feature.labs.LabsTool
+import com.nexa.social.feature.labs.chooseLabsDate
+import com.nexa.social.feature.labs.chooseLabsTime
 import com.nexa.social.ui.components.AccountRequiredBanner
 import com.nexa.social.ui.components.NexaChoiceChip
 import com.nexa.social.ui.components.NexaPrimaryButton
+import com.nexa.social.ui.components.NexaSecondaryButton
 import com.nexa.social.ui.components.NexaTextField
 import com.nexa.social.ui.components.NexaTopBar
 import com.nexa.social.ui.theme.NexaSpacing
-import java.util.Calendar
-import java.util.Locale
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 
 @Composable
 fun CreateGatheringScreen(
@@ -53,19 +62,15 @@ fun CreateGatheringScreen(
     var virtual by rememberSaveable { mutableStateOf(false) }
     var capacityText by rememberSaveable { mutableStateOf("") }
     var tagsText by rememberSaveable { mutableStateOf("") }
-    var dayOffset by rememberSaveable { mutableIntStateOf(3) }
-    var hour by rememberSaveable { mutableIntStateOf(20) }
-    val dayChoices = listOf(1, 3, 7, 14, 30)
-    val hourChoices = listOf(17, 18, 19, 20, 21, 22)
+    val context = LocalContext.current
+    val zone = ZoneId.systemDefault()
+    var startsAt by rememberSaveable {
+        mutableLongStateOf(LocalDate.now(zone).plusDays(1).atTime(20, 0).atZone(zone).toInstant().toEpochMilli())
+    }
+    var duration by rememberSaveable { mutableIntStateOf(90) }
+    val selectedTime = Instant.ofEpochMilli(startsAt).atZone(zone)
+    val future = startsAt > System.currentTimeMillis()
     val error = failureMessage(state.failure)
-
-    val startsAt = java.util.Calendar.getInstance().apply {
-        add(Calendar.DAY_OF_YEAR, dayOffset)
-        set(Calendar.HOUR_OF_DAY, hour)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
 
     LaunchedEffect(state.createdId) {
         state.createdId?.let(onCreated)
@@ -80,14 +85,19 @@ fun CreateGatheringScreen(
                 .padding(horizontal = NexaSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(NexaSpacing.md)
         ) {
+            LabsHero(
+                LabsTool.Gatherings,
+                stringResource(R.string.create_gathering_title),
+                stringResource(R.string.gatherings_form_summary)
+            )
             NexaTextField(
                 value = title,
-                onValueChange = { title = it },
+                onValueChange = { title = it.take(120) },
                 label = stringResource(R.string.gathering_field_title)
             )
             NexaTextField(
                 value = description,
-                onValueChange = { description = it },
+                onValueChange = { description = it.take(3000) },
                 label = stringResource(R.string.gathering_field_description),
                 singleLine = false,
                 imeAction = ImeAction.Default
@@ -117,7 +127,9 @@ fun CreateGatheringScreen(
             )
             NexaTextField(
                 value = capacityText,
-                onValueChange = { capacityText = it.filter(Char::isDigit) },
+                onValueChange = { input ->
+                    capacityText = input.mapNotNull { it.digitToIntOrNull() }.joinToString("").take(9)
+                },
                 label = stringResource(R.string.gathering_field_capacity),
                 keyboardType = KeyboardType.Number
             )
@@ -131,29 +143,44 @@ fun CreateGatheringScreen(
                 text = stringResource(R.string.gathering_when),
                 style = MaterialTheme.typography.titleSmall
             )
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
-                items(dayChoices) { days ->
-                    NexaChoiceChip(
-                        label = stringResource(R.string.gathering_days, days),
-                        selected = dayOffset == days,
-                        onClick = { dayOffset = days }
-                    )
-                }
-            }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
-                items(hourChoices) { choice ->
-                    NexaChoiceChip(
-                        label = String.format(Locale.getDefault(), "%02d:00", choice),
-                        selected = hour == choice,
-                        onClick = { hour = choice }
-                    )
-                }
-            }
             Text(
-                text = com.nexa.social.core.common.TimeUtils.dateTime(startsAt),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = TimeUtils.fullDateTime(startsAt),
+                style = MaterialTheme.typography.titleMedium
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
+                NexaSecondaryButton(
+                    text = stringResource(R.string.labs_pick_date),
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        chooseLabsDate(context, startsAt, LocalDate.now(zone)) { date ->
+                            val time = Instant.ofEpochMilli(startsAt).atZone(zone).toLocalTime()
+                            startsAt = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+                        }
+                    }
+                )
+                NexaSecondaryButton(
+                    text = stringResource(R.string.labs_pick_time),
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        chooseLabsTime(context, selectedTime.toLocalTime()) { time: LocalTime ->
+                            val date = Instant.ofEpochMilli(startsAt).atZone(zone).toLocalDate()
+                            startsAt = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+                        }
+                    }
+                )
+            }
+            if (!future) AccountRequiredBanner(text = stringResource(R.string.labs_future_date))
+
+            Text(stringResource(R.string.gathering_duration), style = MaterialTheme.typography.titleSmall)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
+                items(listOf(30, 60, 90, 120)) { choice ->
+                    NexaChoiceChip(
+                        label = stringResource(R.string.wellbeing_minutes, choice),
+                        selected = duration == choice,
+                        onClick = { duration = choice }
+                    )
+                }
+            }
 
             if (error != null) {
                 AccountRequiredBanner(text = error)
@@ -162,6 +189,7 @@ fun CreateGatheringScreen(
             NexaPrimaryButton(
                 text = stringResource(R.string.gathering_create_action),
                 loading = state.saving,
+                enabled = future && title.trim().length >= 3,
                 onClick = {
                     viewModel.create(
                         title = title,
@@ -169,9 +197,9 @@ fun CreateGatheringScreen(
                         location = location,
                         isVirtual = virtual,
                         startsAt = startsAt,
-                        durationMinutes = 90,
+                        durationMinutes = duration,
                         capacity = capacityText.toIntOrNull() ?: 0,
-                        tags = tagsText.split(',', '#')
+                        tags = tagsText.split(',', '،', '#')
                     )
                 }
             )

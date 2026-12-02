@@ -35,24 +35,21 @@ class GatheringsViewModel(
     private val _failure = MutableStateFlow<FailureReason?>(null)
     val failure: StateFlow<FailureReason?> = _failure.asStateFlow()
 
+    private val _busyId = MutableStateFlow<String?>(null)
+    val busyId = _busyId.asStateFlow()
+
     fun toggleAttendance(id: String) {
+        if (_busyId.value != null) return
+        _busyId.value = id
+        _failure.value = null
         viewModelScope.launch {
-            when (val result = repository.toggleAttendance(id)) {
-                is Resource.Success -> _failure.value = null
-                is Resource.Failure -> _failure.value = result.reason
-                Resource.Loading -> Unit
+            try {
+                val result = repository.toggleAttendance(id)
+                if (result is Resource.Failure) _failure.value = result.reason
+            } finally {
+                _busyId.value = null
             }
         }
-    }
-
-    fun delete(id: String, onDeleted: () -> Unit) {
-        viewModelScope.launch {
-            if (repository.deleteGathering(id)) onDeleted()
-        }
-    }
-
-    fun clearFailure() {
-        _failure.value = null
     }
 
     companion object {

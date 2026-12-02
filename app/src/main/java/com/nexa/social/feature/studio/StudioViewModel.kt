@@ -8,6 +8,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nexa.social.core.ui.nexaApplication
 import com.nexa.social.domain.model.AchievementSnapshot
 import com.nexa.social.domain.model.Post
+import com.nexa.social.domain.model.PublishingDay
+import com.nexa.social.domain.model.recentPublishingActivity
 import com.nexa.social.domain.model.User
 import com.nexa.social.domain.repository.AchievementRepository
 import com.nexa.social.domain.repository.PostRepository
@@ -24,7 +26,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-data class StudioStats(
+internal data class StudioStats(
     val user: User? = null,
     val posts: Int = 0,
     val likes: Int = 0,
@@ -36,7 +38,8 @@ data class StudioStats(
     val topTags: List<String> = emptyList(),
     val streakDays: Int = 0,
     val nexaScore: Int = 0,
-    val level: Int = 1
+    val level: Int = 1,
+    val recentActivity: List<PublishingDay> = emptyList()
 )
 
 /** Real, locally-derived creator analytics. No sample numbers are injected here. */
@@ -47,17 +50,18 @@ class StudioViewModel(
     achievementRepository: AchievementRepository
 ) : ViewModel() {
 
-    private val myPosts = userRepository.currentUser.flatMapLatest { user ->
-        if (user == null) flowOf(emptyList()) else postRepository.observePostsByAuthor(user.id)
-    }
-
-    val stats: StateFlow<StudioStats> = combine(
-        userRepository.currentUser,
-        myPosts,
-        achievementRepository.observeSnapshot()
-    ) { user, posts, achievements ->
-        compute(user, posts, achievements)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StudioStats())
+    internal val stats: StateFlow<StudioStats> = userRepository.currentUser
+        .flatMapLatest { user ->
+            if (user == null) {
+                flowOf(StudioStats())
+            } else {
+                combine(
+                    postRepository.observePostsByAuthor(user.id),
+                    achievementRepository.observeSnapshot()
+                ) { posts, achievements -> compute(user, posts, achievements) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StudioStats())
 
     private fun compute(
         user: User?,
@@ -89,7 +93,8 @@ class StudioViewModel(
                 .map { it.key },
             streakDays = streak(posts),
             nexaScore = nexaScore,
-            level = achievements.level
+            level = achievements.level,
+            recentActivity = recentPublishingActivity(posts)
         )
     }
 

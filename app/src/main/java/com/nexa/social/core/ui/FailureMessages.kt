@@ -33,6 +33,7 @@ fun failureMessageRes(reason: FailureReason): Int = when (reason) {
     FailureReason.NOT_AUTHENTICATED -> R.string.error_not_authenticated
     FailureReason.PERMISSION_DENIED -> R.string.error_permission_denied
     FailureReason.USERNAME_TAKEN -> R.string.error_username_taken
+    FailureReason.GATHERING_FULL -> R.string.gatherings_full
     FailureReason.UPLOAD_FAILED -> R.string.error_upload_failed
     FailureReason.FILE_TOO_LARGE -> R.string.error_file_too_large
     FailureReason.UNSUPPORTED_FILE -> R.string.error_unsupported_file

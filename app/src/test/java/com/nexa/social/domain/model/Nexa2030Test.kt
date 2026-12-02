@@ -71,3 +71,24 @@ class TimeCapsuleTest {
         assertFalse(capsule.isLocked(now + TimeUnit.DAYS.toMillis(3)))
     }
 }
+
+class WellbeingQuietHoursTest {
+    @Test
+    fun `overnight quiet hours include start and exclude end`() {
+        val plan = WellbeingPlan(quietStartHour = 22, quietEndHour = 7)
+        assertFalse(plan.isQuietAt(21))
+        assertTrue(plan.isQuietAt(22))
+        assertTrue(plan.isQuietAt(0))
+        assertTrue(plan.isQuietAt(6))
+        assertFalse(plan.isQuietAt(7))
+    }
+
+    @Test
+    fun `daytime and disabled schedules behave predictably`() {
+        val plan = WellbeingPlan(quietStartHour = 9, quietEndHour = 17)
+        assertTrue(plan.isQuietAt(9))
+        assertFalse(plan.isQuietAt(17))
+        assertFalse(plan.copy(quietHoursEnabled = false).isQuietAt(9))
+        assertFalse(plan.copy(quietStartHour = 17).isQuietAt(17))
+    }
+}

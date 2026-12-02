@@ -3,19 +3,29 @@ package com.nexa.social.data.local
 import com.nexa.social.core.storage.JsonFileStore
 import com.nexa.social.domain.model.WellbeingPlan
 
-class WellbeingLocalDataSource(private val store: JsonFileStore) {
+internal data class WellbeingCache(val plan: WellbeingPlan, val pendingSync: Boolean)
 
-    private companion object {
-        const val FILE = "wellbeing.json"
-        const val OWNER_FILE = "wellbeing_owner.json"
+class WellbeingLocalDataSource(private val store: JsonFileStore) {
+    internal fun read(userId: String?): WellbeingCache? =
+        store.readList<WellbeingCache>(file(userId)).firstOrNull()
+
+    internal fun write(userId: String?, state: WellbeingCache) =
+        store.writeList(file(userId), listOf(state))
+
+    internal fun readLegacy(userId: String?, allowUnowned: Boolean = false): WellbeingPlan? {
+        val owner = store.readList<String>("wellbeing_owner.json").firstOrNull()
+        return if (owner == userId || (allowUnowned && owner == null)) {
+            store.readList<WellbeingPlan>("wellbeing.json").firstOrNull()
+        } else {
+            null
+        }
     }
 
-    fun readPlan(): WellbeingPlan = store.readList<WellbeingPlan>(FILE).firstOrNull()
-        ?: WellbeingPlan()
+    internal fun claimLegacy(userId: String) {
+        val owner = store.readList<String>("wellbeing_owner.json").firstOrNull()
+        if (owner == null) store.writeList("wellbeing_owner.json", listOf(userId))
+    }
 
-    fun writePlan(plan: WellbeingPlan) = store.writeList(FILE, listOf(plan))
-
-    fun readOwnerId(): String? = store.readList<String>(OWNER_FILE).firstOrNull()
-
-    fun writeOwnerId(userId: String) = store.writeList(OWNER_FILE, listOf(userId))
+    private fun file(userId: String?): String =
+        "wellbeing_plan_${userId?.encodeToByteArray()?.joinToString("") { "%02x".format(it) } ?: "guest"}.json"
 }

@@ -1,7 +1,7 @@
 package com.nexa.social.domain.model
 
 /**
- * Local wellbeing configuration for the "Wellbeing OS" tools. These values are preferences, not
+ * Wellbeing configuration for the "Wellbeing OS" tools. These values are preferences, not
  * medical advice, and they are applied by the app UI rather than an OS-level screen-time service.
  */
 data class WellbeingPlan(
@@ -14,6 +14,12 @@ data class WellbeingPlan(
     val mindfulReminders: Boolean = true,
     val weeklyReflection: Boolean = true
 ) {
+    fun isQuietAt(hour: Int): Boolean = when {
+        !quietHoursEnabled || quietStartHour == quietEndHour -> false
+        quietStartHour < quietEndHour -> hour in quietStartHour until quietEndHour
+        else -> hour >= quietStartHour || hour < quietEndHour
+    }
+
     companion object {
         val goalChoices: List<Int> = listOf(15, 30, 45, 60, 90)
     }

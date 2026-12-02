@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.concurrent.TimeUnit
 
 data class CreateCapsuleUiState(
     val saving: Boolean = false,
@@ -28,10 +27,9 @@ class CreateCapsuleViewModel(
     private val _state = MutableStateFlow(CreateCapsuleUiState())
     val state: StateFlow<CreateCapsuleUiState> = _state.asStateFlow()
 
-    fun create(title: String, message: String, days: Int) {
+    fun create(title: String, message: String, unlockAt: Long) {
         if (_state.value.saving) return
         _state.value = _state.value.copy(saving = true, failure = null)
-        val unlockAt = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(days.toLong())
         viewModelScope.launch {
             when (val result = repository.createCapsule(title, message, unlockAt)) {
                 is Resource.Success -> _state.value = _state.value.copy(

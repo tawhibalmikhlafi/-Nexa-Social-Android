@@ -3,6 +3,8 @@ package com.nexa.social.data.remote
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.nexa.social.core.common.FailureReason
+import com.nexa.social.core.common.Resource
 import com.nexa.social.core.supabase.SupabaseConfig
 import com.nexa.social.core.supabase.SupabaseHttp
 import com.nexa.social.core.supabase.string
@@ -23,17 +25,26 @@ class SupabaseLifeDataSource(
 
     fun currentUserId(): String? = currentUid()
 
-    suspend fun loadGatherings(): List<Gathering> {
-        val token = accessToken() ?: return emptyList()
-        val rows = getRows(rest + "/nexa_gatherings?select=*&order=starts_at.asc&limit=200", token)
-            ?: return emptyList()
+    suspend fun loadGatherings(uid: String): List<Gathering>? {
+        val token = accessToken() ?: return null
+        if (currentUid() != uid) return null
+        val now = encode(Instant.now().toString())
+        val upcoming = getRows(rest + "/nexa_gatherings?select=*&starts_at=gte.$now&order=starts_at.asc,id.asc&limit=100", token)
+            ?: return null
+        val recent = getRows(rest + "/nexa_gatherings?select=*&starts_at=lt.$now&order=starts_at.desc,id.desc&limit=100", token)
+            ?: return null
+        val rows = upcoming + recent
         val ids = rows.mapNotNull { it.string("id") }
         val attendees = if (ids.isEmpty()) emptyMap() else {
-            getRows(rest + "/nexa_gathering_attendees?select=gathering_id,user_id&gathering_id=in.(" +
-                ids.joinToString(",") { encode(it) } + ")", token)
-                ?.groupBy { it.string("gathering_id").orEmpty() }
-                ?.mapValues { it.value.mapNotNull { row -> row.string("user_id") } }
-                .orEmpty()
+            val url = rest + "/nexa_gathering_attendees?select=gathering_id,user_id&gathering_id=in.(" +
+                ids.joinToString(",") { encode(it) } + ")&order=gathering_id.asc,user_id.asc"
+            val all = mutableListOf<JsonObject>()
+            do {
+                val page = getRows("$url&limit=1000&offset=${all.size}", token) ?: return null
+                all.addAll(page)
+            } while (page.size == 1000)
+            all.groupBy { it.string("gathering_id").orEmpty() }
+                .mapValues { (_, rows) -> rows.mapNotNull { it.string("user_id") }.distinct() }
         }
         val hostIds = rows.mapNotNull { it.string("host_id") }.distinct()
         val hosts = if (hostIds.isEmpty()) emptyMap() else {
@@ -44,7 +55,6 @@ class SupabaseLifeDataSource(
                         (row.string("display_name") ?: row.string("username") ?: "مستخدم")
                 }.orEmpty()
         }
-        val uid = currentUid()
         return rows.mapNotNull { row ->
             val id = row.string("id") ?: return@mapNotNull null
             val host = row.string("host_id") ?: return@mapNotNull null
@@ -78,12 +88,12 @@ class SupabaseLifeDataSource(
             add("tags", JsonArray().apply { value.tags.forEach { add(it) } })
         }
         if (!post(rest + "/nexa_gatherings?on_conflict=id", token, body)) return false
-        return setAttendance(value.id, value.attendeeIds.contains(uid))
+        return setAttendance(value.id, value.attendeeIds.contains(uid), uid) is Resource.Success
     }
 
-    suspend fun setAttendance(id: String, attending: Boolean): Boolean {
-        val uid = currentUid() ?: return false
-        val token = accessToken() ?: return false
+    suspend fun setAttendance(id: String, attending: Boolean, uid: String): Resource<Unit> {
+        val token = accessToken() ?: return Resource.Failure(FailureReason.REQUIRES_ACCOUNT)
+        if (currentUid() != uid) return Resource.Failure(FailureReason.REQUIRES_ACCOUNT)
         val url = rest + "/nexa_gathering_attendees?gathering_id=eq." + encode(id) +
             "&user_id=eq." + encode(uid)
         val request = if (attending) {
@@ -92,7 +102,14 @@ class SupabaseLifeDataSource(
                 .header("Prefer", "resolution=ignore-duplicates,return=minimal")
                 .post(http.jsonBody(body)).build()
         } else http.authenticatedRequest(url, token).delete().build()
-        return http.execute(request).getOrNull()?.successful == true
+        val response = http.execute(request).getOrNull() ?: return Resource.Failure(FailureReason.NETWORK)
+        if (response.successful) return Resource.Success(Unit)
+        val reason = when (response.jsonOrNull()?.string("message")) {
+            "nexa_gathering_full" -> FailureReason.GATHERING_FULL
+            "nexa_gathering_started" -> FailureReason.OPERATION_NOT_ALLOWED
+            else -> FailureReason.GENERIC
+        }
+        return Resource.Failure(reason)
     }
 
     suspend fun deleteGathering(id: String): Boolean {
@@ -139,9 +156,9 @@ class SupabaseLifeDataSource(
             .delete().build()).getOrNull()?.successful == true
     }
 
-    suspend fun loadWellbeing(): Result<WellbeingPlan?> {
-        val uid = currentUid() ?: return Result.failure(IllegalStateException("No authenticated user"))
+    suspend fun loadWellbeing(uid: String): Result<WellbeingPlan?> {
         val token = accessToken() ?: return Result.failure(IllegalStateException("No access token"))
+        if (currentUid() != uid) return Result.failure(IllegalStateException("Account changed"))
         val rows = getRows(rest + "/nexa_wellbeing_plans?select=*&user_id=eq." + encode(uid) + "&limit=1", token)
             ?: return Result.failure(IllegalStateException("Could not load wellbeing plan"))
         val row = rows.firstOrNull() ?: return Result.success(null)
@@ -157,9 +174,9 @@ class SupabaseLifeDataSource(
         ))
     }
 
-    suspend fun saveWellbeing(plan: WellbeingPlan): Boolean {
-        val uid = currentUid() ?: return false
+    suspend fun saveWellbeing(plan: WellbeingPlan, uid: String): Boolean {
         val token = accessToken() ?: return false
+        if (currentUid() != uid) return false
         val body = JsonObject().apply {
             addProperty("user_id", uid); addProperty("daily_intention", plan.dailyIntention.take(500))
             addProperty("focus_mode", plan.focusMode); addProperty("quiet_hours_enabled", plan.quietHoursEnabled)

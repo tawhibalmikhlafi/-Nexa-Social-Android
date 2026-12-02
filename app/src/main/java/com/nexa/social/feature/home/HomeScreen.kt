@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelfImprovement
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -73,12 +74,16 @@ import com.nexa.social.ui.components.NexaAvatar
 import com.nexa.social.ui.components.NexaCard
 import com.nexa.social.ui.components.NexaConfirmDialog
 import com.nexa.social.ui.components.NexaEmptyState
+import com.nexa.social.ui.components.NexaInfoBanner
 import com.nexa.social.ui.components.NexaWordmark
 import com.nexa.social.ui.components.PostCard
 import com.nexa.social.ui.share.sharePost
 import com.nexa.social.ui.theme.NexaRadius
 import com.nexa.social.ui.theme.NexaSpacing
 import kotlinx.coroutines.launch
+import com.nexa.social.feature.labs.rememberLabsTime
+import java.time.Instant
+import java.time.ZoneId
 
 @Composable
 fun HomeScreen(
@@ -92,12 +97,16 @@ fun HomeScreen(
     onOpenLabs: () -> Unit = {},
     onOpenGatherings: () -> Unit = {},
     onOpenGroups: () -> Unit = {},
+    onOpenWellbeing: () -> Unit = {},
     viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
 ) {
     val feed by viewModel.feed.collectAsStateWithLifecycle()
     val stories by viewModel.storyGroups.collectAsStateWithLifecycle()
     val nextGathering by viewModel.nextGathering.collectAsStateWithLifecycle()
     val unread by viewModel.unreadCount.collectAsStateWithLifecycle()
+    val wellbeing by viewModel.wellbeingPlan.collectAsStateWithLifecycle()
+    val now by rememberLabsTime(30_000)
+    val quiet = wellbeing.isQuietAt(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).hour)
     val userId by viewModel.userId.collectAsStateWithLifecycle()
 
     var postToDelete by remember { mutableStateOf<Post?>(null) }
@@ -131,7 +140,7 @@ fun HomeScreen(
     ) {
         item {
             HomeHeader(
-                unread = unread,
+                unread = if (quiet || wellbeing.focusMode) 0 else unread,
                 onCreatePost = onCreatePost,
                 onOpenGroups = onOpenGroups,
                 onOpenLabs = onOpenLabs,
@@ -156,18 +165,41 @@ fun HomeScreen(
             )
         }
 
-        item {
-            StoryTray(
-                stories = stories,
-                onCreateStory = onCreateStory,
-                onOpenStory = onOpenStory
-            )
+        if (wellbeing.focusMode || quiet) {
+            item {
+                NexaInfoBanner(
+                    text = stringResource(
+                        if (wellbeing.focusMode) R.string.wellbeing_focus_active else R.string.wellbeing_quiet_active
+                    ),
+                    icon = Icons.Filled.SelfImprovement,
+                    modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+                )
+            }
         }
-
-        // Gatherings are currently stored locally; do not present them as live server data
-        // to a remote Supabase account until a remote gatherings table/repository is configured.
-        if (!remoteMode) {
-            nextGathering?.let { gathering ->
+        if (wellbeing.mindfulReminders && wellbeing.dailyIntention.isNotBlank()) {
+            item {
+                NexaCard(
+                    onClick = onOpenWellbeing,
+                    modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+                ) {
+                    Text(
+                        stringResource(R.string.wellbeing_intention_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(wellbeing.dailyIntention, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        stringResource(R.string.wellbeing_daily_target, wellbeing.dailyGoalMinutes),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+        if (!wellbeing.focusMode) {
+            item {
+                StoryTray(stories = stories, onCreateStory = onCreateStory, onOpenStory = onOpenStory)
+            }
+            nextGathering?.takeUnless { it.isPast(now) }?.let { gathering ->
                 item {
                     UpcomingGatheringCard(
                         gathering = gathering,
@@ -256,7 +288,7 @@ private fun HomeHeader(
         CompactIconButton(
             onClick = onOpenLabs,
             icon = Icons.Filled.AutoAwesome,
-            contentDescription = stringResource(R.string.labs_title)
+            contentDescription = stringResource(R.string.labs_badge)
         )
         CompactIconButton(
             onClick = onSearch,
