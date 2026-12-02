@@ -175,12 +175,13 @@ class PulseViewModel(
         }
     }
 
-    fun sendFriendChallenge(friendId: String, message: String = "") {
+    fun sendFriendChallenge(friendId: String, message: String = "", onResult: (Boolean) -> Unit = {}) {
         val promptId = _dailyState.value.prompt?.id ?: return
         if (_friendsState.value.submitting) return
         viewModelScope.launch {
             _friendsState.update { it.copy(submitting = true, message = null) }
             val ok = dailyRepository?.sendFriendChallenge(promptId, friendId, message) == true
+            onResult(ok)
             _friendsState.update {
                 it.copy(submitting = false, successMessage = ok,
                     message = if (ok) "تم إرسال التحدي إلى صديقك." else "تعذر إرسال التحدي. تحقق من المتابعة المتبادلة.")
