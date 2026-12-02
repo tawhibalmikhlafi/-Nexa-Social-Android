@@ -46,9 +46,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.nexa.social.R
 import com.nexa.social.ui.components.NexaAvatar
 import com.nexa.social.ui.components.NexaEngagementBubble
 import com.nexa.social.ui.components.NexaEngagementColors
@@ -100,13 +102,13 @@ internal fun PulseDiscussionSheet(
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             NexaEngagementHeader(
-                title = "نقاش نبض Nexa",
-                detail = "تعليقات حقيقية · ردود مترابطة · تفاعلات البنفسجي",
+                title = stringResource(R.string.pulse_labs_discussion_title),
+                detail = stringResource(R.string.pulse_labs_discussion_summary),
                 count = if (loading) null else comments.size,
                 modifier = Modifier.padding(horizontal = 14.dp)
             )
             NexaEngagementSortChips(
-                labels = listOf("الأحدث أولاً", "الأكثر إعجاباً"),
+                labels = listOf(stringResource(R.string.pulse_labs_latest_entries), stringResource(R.string.pulse_labs_discussion_popular)),
                 selectedIndex = if (popularFirst) 1 else 0,
                 onSelect = { popularFirst = it == 1 },
                 modifier = Modifier.padding(horizontal = 14.dp)
@@ -116,7 +118,7 @@ internal fun PulseDiscussionSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "ردود المجتمع",
+                    stringResource(R.string.pulse_labs_community_replies),
                     color = Color.White,
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelLarge
@@ -124,7 +126,7 @@ internal fun PulseDiscussionSheet(
                 TextButton(
                     enabled = !loading && !posting,
                     onClick = { viewModel.loadComments(entry.id) }
-                ) { Text("↻ تحديث التعليقات", color = NexaEngagementColors.Aurora) }
+                ) { Text(stringResource(R.string.pulse_labs_discussion_refresh), color = NexaEngagementColors.Aurora) }
             }
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -144,10 +146,10 @@ internal fun PulseDiscussionSheet(
                                 style = MaterialTheme.typography.titleMedium
                             )
                             TextButton(onClick = { onOpenProfile(entry.userId) }) {
-                                Text("الملف الشخصي", color = NexaEngagementColors.Aurora)
+                                Text(stringResource(R.string.pulse_labs_discussion_profile), color = NexaEngagementColors.Aurora)
                             }
                         }
-                        Text("@" + entry.username + " · " + entry.reactions + " إعجاب",
+                        Text(stringResource(R.string.pulse_labs_discussion_entry_meta, entry.username, entry.reactions),
                             color = Color(0xFFE4D5FF),
                             style = MaterialTheme.typography.labelMedium)
                         if (entry.body.isNotBlank()) Text(entry.body,
@@ -156,26 +158,28 @@ internal fun PulseDiscussionSheet(
                             TextButton(onClick = {
                                 entry.worldId?.let(onOpenWorld)
                             }, enabled = entry.worldId != null) {
-                                Text("في عالم " + world, color = NexaEngagementColors.Aurora)
+                                Text(stringResource(R.string.pulse_labs_entry_world, world), color = NexaEngagementColors.Aurora)
                             }
                         }
                         entry.imageUrl?.let {
                             AsyncImage(
                                 model = it,
-                                contentDescription = "صورة مشاركة نبض",
+                                contentDescription = stringResource(R.string.pulse_labs_entry_image),
                                 modifier = Modifier.fillMaxWidth().height(170.dp)
                                     .clip(RoundedCornerShape(15.dp))
                             )
                         }
                         entry.videoUrl?.let { PulseVideoPreview(it, height = 190.dp) }
+                        val shareTitle = stringResource(R.string.pulse_labs_discussion_share)
+                        val attribution = stringResource(R.string.pulse_labs_discussion_share_by, entry.displayName)
                         TextButton(onClick = {
-                            val summary = "مشاركة نبض Nexa بواسطة " + entry.displayName +
-                                if (entry.body.isBlank()) "" else "\n" + entry.body
+                            val summary = if (entry.body.isBlank()) attribution else "$attribution\n${entry.body}"
                             context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"; putExtra(Intent.EXTRA_TEXT, summary)
-                            }, "مشاركة نبض"))
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, summary)
+                            }, shareTitle))
                         }) {
-                            Text("مشاركة النبض", color = NexaEngagementColors.Aurora)
+                            Text(shareTitle, color = NexaEngagementColors.Aurora)
                         }
                     }
                 }
@@ -189,13 +193,13 @@ internal fun PulseDiscussionSheet(
                     item(key = "empty_comments") {
                         Text(
                             if (state.message != null) state.message else
-                                "كن أول من يعلّق على هذا النبض 💜",
+                                stringResource(R.string.pulse_labs_discussion_first_comment),
                             modifier = Modifier.fillMaxWidth().padding(18.dp),
                             color = Color.White,
                             style = MaterialTheme.typography.bodyMedium
                         )
                         TextButton(onClick = { viewModel.loadComments(entry.id) }) {
-                            Text("تحديث التعليقات", color = NexaEngagementColors.Aurora)
+                            Text(stringResource(R.string.pulse_labs_discussion_refresh), color = NexaEngagementColors.Aurora)
                         }
                     }
                 }
@@ -216,7 +220,7 @@ internal fun PulseDiscussionSheet(
                             isReply = item.depth > 0
                         ) {
                             if (item.depth > 0) Text(
-                                "↳ رد على " + (item.replyTo ?: "تعليق سابق"),
+                                stringResource(R.string.pulse_labs_discussion_reply_to, item.replyTo ?: stringResource(R.string.pulse_labs_discussion_previous_comment)),
                                 color = NexaEngagementColors.Aurora,
                                 style = MaterialTheme.typography.labelSmall
                             )
@@ -239,7 +243,7 @@ internal fun PulseDiscussionSheet(
                             comment.imageUrl?.let {
                                 AsyncImage(
                                     model = it,
-                                    contentDescription = "صورة التعليق",
+                                    contentDescription = stringResource(R.string.pulse_labs_discussion_comment_photo),
                                     modifier = Modifier.fillMaxWidth().height(150.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                 )
@@ -256,14 +260,14 @@ internal fun PulseDiscussionSheet(
                                     enabled = comment.id !in state.reactingIds
                                 )
                                 TextButton(onClick = { replyToId = comment.id }) {
-                                    Text("رد", color = NexaEngagementColors.Aurora)
+                                    Text(stringResource(R.string.pulse_labs_discussion_reply), color = NexaEngagementColors.Aurora)
                                 }
                                 if (comment.isMine) {
                                     IconButton(
                                         enabled = comment.id !in state.deletingIds,
                                         onClick = { deleteTarget = comment }
                                     ) {
-                                        Icon(Icons.Filled.Delete, "حذف التعليق",
+                                        Icon(Icons.Filled.Delete, stringResource(R.string.pulse_labs_discussion_delete_comment),
                                             tint = Color(0xFFFFABBA))
                                     }
                                 }
@@ -277,7 +281,7 @@ internal fun PulseDiscussionSheet(
                             enabled = !state.loadingMore,
                             onClick = { viewModel.loadMoreComments(entry.id) },
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                        ) { Text(if (state.loadingMore) "جارٍ جلب التعليقات..." else "عرض المزيد من التعليقات") }
+                        ) { Text(if (state.loadingMore) stringResource(R.string.pulse_labs_discussion_loading_comments) else stringResource(R.string.pulse_labs_discussion_more_comments)) }
                     }
                 }
             }
@@ -292,11 +296,11 @@ internal fun PulseDiscussionSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "↳ ترد على " + (replyParent?.displayName ?: "تعليق سابق"),
+                        stringResource(R.string.pulse_labs_discussion_replying_to, replyParent?.displayName ?: stringResource(R.string.pulse_labs_discussion_previous_comment)),
                         color = NexaEngagementColors.Aurora,
                         modifier = Modifier.weight(1f)
                     )
-                    TextButton(onClick = { replyToId = null }) { Text("إلغاء الرد") }
+                    TextButton(onClick = { replyToId = null }) { Text(stringResource(R.string.pulse_labs_discussion_cancel_reply)) }
                 }
             }
             NexaEngagementQuickReplies(
@@ -316,7 +320,7 @@ internal fun PulseDiscussionSheet(
                     value = text,
                     onValueChange = { text = it.take(500) },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("أضف تعليقاً أو رداً...", color = Color(0xFFE2D9F2)) },
+                    label = { Text(stringResource(R.string.pulse_labs_discussion_comment_field), color = Color(0xFFE2D9F2)) },
                     maxLines = 3,
                     shape = RoundedCornerShape(18.dp)
                 )
@@ -331,7 +335,7 @@ internal fun PulseDiscussionSheet(
                     enabled = !posting && PulseInputRules.validComment(text, imageUri, videoUri)
                 ) {
                     if (posting) CircularProgressIndicator(Modifier.size(22.dp))
-                    else Icon(Icons.Filled.Send, "إرسال التعليق", tint = NexaEngagementColors.Aurora)
+                    else Icon(Icons.Filled.Send, stringResource(R.string.pulse_labs_discussion_send), tint = NexaEngagementColors.Aurora)
                 }
             }
             Row(
@@ -342,14 +346,14 @@ internal fun PulseDiscussionSheet(
                 TextButton(
                     onClick = { imagePicker.launch("image/*") },
                     enabled = !posting
-                ) { Text(if (imageUri == null) "▧ صورة" else "تغيير الصورة") }
+                ) { Text(if (imageUri == null) stringResource(R.string.pulse_labs_add_image) else stringResource(R.string.pulse_labs_change_image)) }
                 TextButton(
                     onClick = { videoPicker.launch("video/*") },
                     enabled = !posting
-                ) { Text(if (videoUri == null) "▶ فيديو" else "تغيير الفيديو") }
+                ) { Text(if (videoUri == null) stringResource(R.string.pulse_labs_add_video) else stringResource(R.string.pulse_labs_change_video)) }
                 if (imageUri != null || videoUri != null) {
                     TextButton(onClick = { imageUri = null; videoUri = null }, enabled = !posting) {
-                        Text("إزالة المرفق", color = Color(0xFFFFB2BC))
+                        Text(stringResource(R.string.pulse_labs_remove_media), color = Color(0xFFFFB2BC))
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -357,7 +361,7 @@ internal fun PulseDiscussionSheet(
                     color = Color(0xFFDCCAFF))
             }
             imageUri?.let {
-                AsyncImage(model = it, contentDescription = "معاينة مرفق التعليق",
+                AsyncImage(model = it, contentDescription = stringResource(R.string.pulse_labs_discussion_preview),
                     modifier = Modifier.fillMaxWidth().height(100.dp)
                         .padding(horizontal = 16.dp).clip(RoundedCornerShape(14.dp)))
             }
@@ -370,12 +374,12 @@ internal fun PulseDiscussionSheet(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                     )
                     Text(
-                        if (progress >= 1f) "تم رفع الملف · جارٍ حفظ التعليق" else
-                            "رفع المرفق " + (progress * 100).toInt() + "%",
+                        if (progress >= 1f) stringResource(R.string.pulse_labs_discussion_saving_upload) else
+                            stringResource(R.string.pulse_labs_upload_progress, (progress * 100).toInt()),
                         color = Color.White, modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 } else {
-                    Text("جارٍ حفظ التعليق...", color = Color.White,
+                    Text(stringResource(R.string.pulse_labs_discussion_saving), color = Color.White,
                         modifier = Modifier.padding(horizontal = 16.dp))
                 }
             }
@@ -385,15 +389,15 @@ internal fun PulseDiscussionSheet(
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("حذف التعليق؟") },
-            text = { Text("سيُحذف تعليقك نهائياً. ستبقى الردود الأخرى عند وجودها.") },
+            title = { Text(stringResource(R.string.pulse_labs_discussion_delete_title)) },
+            text = { Text(stringResource(R.string.pulse_labs_discussion_delete_body)) },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.deleteComment(target.id)
                     deleteTarget = null
-                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("إلغاء") } }
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.action_cancel)) } }
         )
     }
 }

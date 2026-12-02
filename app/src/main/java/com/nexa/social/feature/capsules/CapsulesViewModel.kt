@@ -38,16 +38,14 @@ class CapsulesViewModel(
     private val _failure = MutableStateFlow<FailureReason?>(null)
     val failure: StateFlow<FailureReason?> = _failure.asStateFlow()
 
-    fun open(id: String) {
-        viewModelScope.launch {
-            when (val result = repository.openCapsule(id)) {
-                is Resource.Success -> {
-                    _failure.value = null
-                    _opened.value = result.data
-                }
-                is Resource.Failure -> _failure.value = result.reason
-                Resource.Loading -> Unit
-            }
+    private val _busy = MutableStateFlow(false)
+    val busy = _busy.asStateFlow()
+
+    fun open(id: String) = perform {
+        when (val result = repository.openCapsule(id)) {
+            is Resource.Success -> _opened.value = result.data
+            is Resource.Failure -> _failure.value = result.reason
+            Resource.Loading -> Unit
         }
     }
 
@@ -55,12 +53,21 @@ class CapsulesViewModel(
         _opened.value = null
     }
 
-    fun delete(id: String) {
-        viewModelScope.launch { repository.deleteCapsule(id) }
+    fun delete(id: String) = perform {
+        if (!repository.deleteCapsule(id)) _failure.value = FailureReason.GENERIC
     }
 
-    fun clearFailure() {
+    private fun perform(action: suspend () -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
         _failure.value = null
+        viewModelScope.launch {
+            try {
+                action()
+            } finally {
+                _busy.value = false
+            }
+        }
     }
 
     companion object {

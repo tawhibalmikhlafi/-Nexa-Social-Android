@@ -336,6 +336,7 @@ fun NexaRoot() {
                         onOpenStory = { id -> navController.navigate(NexaDestinations.story(id)) },
                         onCreateStory = { navController.navigate(NexaDestinations.CREATE_STORY) },
                         onOpenLabs = { navController.navigate(NexaDestinations.LABS) },
+                        onOpenWellbeing = { navController.navigate(NexaDestinations.WELLBEING) },
                         onOpenGatherings = { navController.navigate(NexaDestinations.GATHERINGS) },
                         onOpenGroups = { navController.navigate(NexaDestinations.GROUPS) }
                     )

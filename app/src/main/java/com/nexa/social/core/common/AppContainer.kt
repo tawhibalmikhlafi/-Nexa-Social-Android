@@ -528,6 +528,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
     )
     override val wellbeingRepository: WellbeingRepository = WellbeingRepositoryImpl(
         wellbeingLocal,
+        preferenceStorage.session,
         remoteLife
     )
 

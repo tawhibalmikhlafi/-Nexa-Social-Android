@@ -2,7 +2,6 @@ package com.nexa.social.feature.capsules
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -17,10 +16,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,14 +29,20 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nexa.social.R
 import com.nexa.social.core.common.TimeUtils
 import com.nexa.social.core.ui.failureMessage
+import com.nexa.social.feature.labs.LabsHero
+import com.nexa.social.feature.labs.LabsTool
+import com.nexa.social.feature.labs.chooseLabsDate
 import com.nexa.social.ui.components.AccountRequiredBanner
 import com.nexa.social.ui.components.LocalDataBanner
 import com.nexa.social.ui.components.NexaChoiceChip
 import com.nexa.social.ui.components.NexaPrimaryButton
+import com.nexa.social.ui.components.NexaSecondaryButton
 import com.nexa.social.ui.components.NexaTextField
 import com.nexa.social.ui.components.NexaTopBar
 import com.nexa.social.ui.theme.NexaSpacing
-import java.util.concurrent.TimeUnit
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 @Composable
 fun CreateCapsuleScreen(
@@ -48,7 +55,12 @@ fun CreateCapsuleScreen(
     var message by rememberSaveable { mutableStateOf("") }
     var days by rememberSaveable { mutableIntStateOf(30) }
     val error = failureMessage(state.failure)
-    val unlockAt = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(days.toLong())
+    val context = LocalContext.current
+    val zone = ZoneId.systemDefault()
+    var unlockAt by rememberSaveable {
+        mutableLongStateOf(ZonedDateTime.now(zone).plusDays(30).toInstant().toEpochMilli())
+    }
+    val future = unlockAt > System.currentTimeMillis()
 
     LaunchedEffect(state.created) {
         if (state.created) onCreated()
@@ -63,9 +75,14 @@ fun CreateCapsuleScreen(
                 .padding(horizontal = NexaSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(NexaSpacing.md)
         ) {
+            LabsHero(
+                LabsTool.Capsules,
+                stringResource(R.string.capsules_create),
+                stringResource(R.string.capsules_form_summary)
+            )
             NexaTextField(
                 value = title,
-                onValueChange = { title = it },
+                onValueChange = { title = it.take(120) },
                 label = stringResource(R.string.capsule_field_title)
             )
             NexaTextField(
@@ -88,16 +105,28 @@ fun CreateCapsuleScreen(
                             stringResource(R.string.capsule_days, choice)
                         },
                         selected = days == choice,
-                        onClick = { days = choice }
+                        onClick = {
+                            days = choice
+                            unlockAt = ZonedDateTime.now(zone).plusDays(choice.toLong()).toInstant().toEpochMilli()
+                        }
                     )
                 }
             }
-            Row {
-                Text(
-                    text = stringResource(R.string.capsule_unlock_on, TimeUtils.date(unlockAt)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            NexaSecondaryButton(
+                text = stringResource(R.string.labs_pick_date),
+                onClick = {
+                    chooseLabsDate(context, unlockAt, LocalDate.now(zone).plusDays(1)) { date ->
+                        days = 0
+                        unlockAt = date.atStartOfDay(zone).toInstant().toEpochMilli()
+                    }
+                }
+            )
+            Text(
+                text = stringResource(R.string.capsule_unlock_on, TimeUtils.fullDateTime(unlockAt)),
+                style = MaterialTheme.typography.bodyMedium
+            )
+            if (!future) {
+                AccountRequiredBanner(text = stringResource(R.string.labs_future_date))
             }
             if (error != null) {
                 AccountRequiredBanner(text = error)
@@ -106,7 +135,8 @@ fun CreateCapsuleScreen(
             NexaPrimaryButton(
                 text = stringResource(R.string.capsule_create_action),
                 loading = state.saving,
-                onClick = { viewModel.create(title, message, days) }
+                enabled = future && title.trim().length >= 3 && message.trim().length >= 3,
+                onClick = { viewModel.create(title, message, unlockAt) }
             )
             Spacer(Modifier.height(NexaSpacing.xxxl))
         }

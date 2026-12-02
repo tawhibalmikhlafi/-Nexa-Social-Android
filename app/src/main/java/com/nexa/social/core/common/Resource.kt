@@ -37,6 +37,7 @@ enum class FailureReason {
     NOT_AUTHENTICATED,
     PERMISSION_DENIED,
     USERNAME_TAKEN,
+    GATHERING_FULL,
 
     // Media uploads
     UPLOAD_FAILED,

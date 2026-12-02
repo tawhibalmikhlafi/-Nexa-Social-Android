@@ -1,5 +1,6 @@
 package com.nexa.social.core.common
 
+import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -35,6 +36,10 @@ object TimeUtils {
     /** Locale-aware date and time for gatherings and capsules. */
     fun dateTime(timestamp: Long): String =
         SimpleDateFormat("EEE d MMM · HH:mm", Locale.getDefault()).format(Date(timestamp))
+
+    fun fullDateTime(timestamp: Long): String =
+        DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT, Locale.getDefault())
+            .format(Date(timestamp))
 
     fun date(timestamp: Long): String =
         SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(timestamp))

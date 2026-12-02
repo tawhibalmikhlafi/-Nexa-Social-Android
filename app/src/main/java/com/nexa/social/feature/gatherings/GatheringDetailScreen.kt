@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Videocam
@@ -26,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -34,12 +34,17 @@ import com.nexa.social.core.common.TimeUtils
 import com.nexa.social.core.ui.failureMessage
 import com.nexa.social.domain.model.Gathering
 import com.nexa.social.ui.components.AccountRequiredBanner
-import com.nexa.social.ui.components.LocalDataBanner
+import com.nexa.social.feature.labs.LabsHero
+import com.nexa.social.feature.labs.LabsTool
+import com.nexa.social.feature.labs.rememberLabsTime
+import com.nexa.social.ui.components.NexaInfoBanner
 import com.nexa.social.ui.components.NexaCard
 import com.nexa.social.ui.components.NexaConfirmDialog
 import com.nexa.social.ui.components.NexaPrimaryButton
+import com.nexa.social.ui.components.NexaSecondaryButton
 import com.nexa.social.ui.components.NexaTopBar
 import com.nexa.social.ui.theme.NexaSpacing
+import java.net.URI
 
 @Composable
 fun GatheringDetailScreen(
@@ -54,9 +59,13 @@ fun GatheringDetailScreen(
     val gathering by viewModel.gathering.collectAsStateWithLifecycle()
     val userId by viewModel.userId.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
+    var linkFailed by remember(gatheringId) { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     val error = failureMessage(failure)
     val item = gathering
+    val now by rememberLabsTime()
 
     Column(modifier = Modifier.fillMaxSize()) {
         NexaTopBar(
@@ -64,7 +73,7 @@ fun GatheringDetailScreen(
             onBack = onBack,
             actions = {
                 if (item != null && item.hostId == userId) {
-                    IconButton(onClick = { showDelete = true }) {
+                    IconButton(onClick = { showDelete = true }, enabled = !busy) {
                         Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.gatherings_delete))
                     }
                 }
@@ -85,34 +94,27 @@ fun GatheringDetailScreen(
                 .padding(horizontal = NexaSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(NexaSpacing.md)
         ) {
-            Text(text = item.title, style = MaterialTheme.typography.headlineSmall)
-            Text(
-                text = stringResource(R.string.gatherings_hosted_by, item.hostName),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            LabsHero(
+                LabsTool.Gatherings,
+                item.title,
+                stringResource(R.string.gatherings_hosted_by, item.hostName)
             )
 
             NexaCard {
                 DetailRow(
                     icon = Icons.Filled.Schedule,
-                    text = TimeUtils.dateTime(item.startsAt)
+                    text = TimeUtils.fullDateTime(item.startsAt)
                 )
                 DetailRow(
                     icon = if (item.isVirtual) Icons.Filled.Videocam else Icons.Filled.LocationOn,
                     text = item.location
                 )
                 DetailRow(
-                    icon = Icons.Filled.Groups,
-                    text = if (item.capacity <= 0) {
-                        stringResource(R.string.gatherings_attendees, item.attendeeIds.size)
-                    } else {
-                        stringResource(
-                            R.string.gatherings_attendees_capacity,
-                            item.attendeeIds.size,
-                            item.capacity
-                        )
-                    }
+                    icon = Icons.Filled.Schedule,
+                    text = stringResource(R.string.wellbeing_minutes, item.durationMinutes)
                 )
+                Spacer(Modifier.height(NexaSpacing.sm))
+                GatheringCapacity(item)
             }
 
             if (item.description.isNotBlank()) {
@@ -131,7 +133,17 @@ fun GatheringDetailScreen(
                 AccountRequiredBanner(text = error)
             }
 
-            if (!item.isPast()) {
+            val url = if (item.isVirtual) {
+                runCatching { URI(item.location.trim()) }.getOrNull()
+                    ?.takeIf { it.scheme.equals("https", ignoreCase = true) && !it.host.isNullOrBlank() }
+            } else null
+            if (url != null) {
+                NexaSecondaryButton(stringResource(R.string.gatherings_open_room), onClick = {
+                    linkFailed = runCatching { uriHandler.openUri(url.toString()) }.isFailure
+                })
+            }
+            if (linkFailed) NexaInfoBanner(stringResource(R.string.gatherings_open_room_error), emphasize = true)
+            if (!item.isPast(now) && userId != null) {
                 val attending = item.isAttending(userId)
                 NexaPrimaryButton(
                     text = when {
@@ -140,16 +152,17 @@ fun GatheringDetailScreen(
                         else -> stringResource(R.string.gatherings_rsvp)
                     },
                     enabled = attending || !item.isFull(),
+                    loading = busy,
                     onClick = viewModel::toggleAttendance
                 )
-            } else {
+            } else if (item.isPast(now)) {
                 Text(
-                    text = stringResource(R.string.gatherings_ended),
+                    text = stringResource(if (item.endsAt() > now) R.string.gatherings_live else R.string.gatherings_ended),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            LocalDataBanner(text = stringResource(R.string.gatherings_local_note))
+            NexaInfoBanner(text = stringResource(R.string.gatherings_local_note))
             Spacer(Modifier.height(NexaSpacing.xxxl))
         }
     }

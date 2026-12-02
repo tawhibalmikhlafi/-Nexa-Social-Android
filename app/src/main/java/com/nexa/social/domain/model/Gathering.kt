@@ -1,8 +1,7 @@
 package com.nexa.social.domain.model
 
 /**
- * A real-world or virtual gathering created from Nexa. Gatherings are stored on this device
- * until the server-backed events service is connected; RSVPs therefore represent local intent only.
+ * A real-world or virtual gathering with a local cache and optional Supabase synchronization.
  */
 data class Gathering(
     val id: String,

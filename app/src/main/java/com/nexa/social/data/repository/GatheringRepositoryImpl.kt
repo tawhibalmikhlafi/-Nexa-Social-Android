@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class GatheringRepositoryImpl(
@@ -25,7 +27,10 @@ class GatheringRepositoryImpl(
     private val remote: SupabaseLifeDataSource? = null
 ) : GatheringRepository {
 
-    private val _gatherings = MutableStateFlow(local.readGatherings().sortedBy { it.startsAt })
+    private val lock = Mutex()
+    private val _gatherings = MutableStateFlow(
+        local.readGatherings().filterNot { remote != null && it.id.startsWith("sample_") }.sortedBy { it.startsAt }
+    )
     // Keep other accounts' local-only records on disk while exposing the active account's
     // cloud view. They can be migrated if that account signs in again.
     private var archivedGatherings: List<Gathering> = emptyList()
@@ -42,21 +47,22 @@ class GatheringRepositoryImpl(
     override suspend fun createGathering(
         title: String, description: String, location: String, isVirtual: Boolean,
         startsAt: Long, durationMinutes: Int, capacity: Int, tags: List<String>
-    ): Resource<Gathering> {
-        if (title.trim().length < 3) return Resource.Failure(FailureReason.REQUIRED)
-        if (startsAt <= System.currentTimeMillis()) return Resource.Failure(FailureReason.OPERATION_NOT_ALLOWED)
+    ): Resource<Gathering> = lock.withLock {
+        if (title.trim().length !in 3..120 || description.length > 3000) {
+            return@withLock Resource.Failure(FailureReason.REQUIRED)
+        }
+        if (startsAt <= System.currentTimeMillis()) return@withLock Resource.Failure(FailureReason.OPERATION_NOT_ALLOWED)
         val userId = sessionFlow.first().accountUserId
-            ?: return Resource.Failure(FailureReason.REQUIRES_ACCOUNT)
+            ?: return@withLock Resource.Failure(FailureReason.REQUIRES_ACCOUNT)
         val user = userRepository.currentUser.first()
-            ?: return Resource.Failure(FailureReason.GENERIC)
-        val ownerId = user.id.ifBlank { userId }
+            ?: return@withLock Resource.Failure(FailureReason.GENERIC)
         val gathering = Gathering(
             id = Ids.newId(), title = title.trim(), description = description.trim(),
-            hostId = ownerId, hostName = user.displayName,
+            hostId = userId, hostName = user.displayName,
             location = location.trim().ifBlank { if (isVirtual) "Nexa Virtual Room" else "Nexa" },
             isVirtual = isVirtual, startsAt = startsAt,
             durationMinutes = durationMinutes.coerceIn(15, 24 * 60),
-            capacity = capacity.coerceAtLeast(0), attendeeIds = listOf(ownerId),
+            capacity = capacity.coerceAtLeast(0), attendeeIds = listOf(userId),
             tags = tags.map { it.trim().removePrefix("#") }.filter { it.isNotBlank() }.distinct().take(5),
             createdAt = System.currentTimeMillis(), isMine = true
         )
@@ -64,53 +70,60 @@ class GatheringRepositoryImpl(
         persist()
         // Local-first: the record remains queued in the local file if the network is unavailable.
         remote?.saveGathering(gathering)
-        return Resource.Success(gathering)
+        return@withLock Resource.Success(gathering)
     }
 
-    override suspend fun toggleAttendance(id: String): Resource<Gathering> {
+    override suspend fun toggleAttendance(id: String): Resource<Gathering> = lock.withLock {
         val userId = sessionFlow.first().accountUserId
-            ?: return Resource.Failure(FailureReason.REQUIRES_ACCOUNT)
+            ?: return@withLock Resource.Failure(FailureReason.REQUIRES_ACCOUNT)
         val existing = _gatherings.value.firstOrNull { it.id == id }
-            ?: return Resource.Failure(FailureReason.GENERIC)
-        if (existing.isPast()) return Resource.Failure(FailureReason.OPERATION_NOT_ALLOWED)
+            ?: return@withLock Resource.Failure(FailureReason.GENERIC)
+        if (existing.isPast()) return@withLock Resource.Failure(FailureReason.OPERATION_NOT_ALLOWED)
         val attending = existing.isAttending(userId)
-        if (!attending && existing.isFull()) return Resource.Failure(FailureReason.OPERATION_NOT_ALLOWED)
+        if (!attending && existing.isFull()) return@withLock Resource.Failure(FailureReason.GATHERING_FULL)
+        val result = remote?.setAttendance(id, !attending, userId)
+        if (result is Resource.Failure) {
+            if (result.reason == FailureReason.GATHERING_FULL) refreshCloud(userId)
+            return@withLock result
+        }
         val updated = existing.copy(
             attendeeIds = if (attending) existing.attendeeIds - userId else existing.attendeeIds + userId
         )
-        if (remote != null && !remote.setAttendance(id, !attending)) {
-            return Resource.Failure(FailureReason.NETWORK)
-        }
         _gatherings.value = _gatherings.value.map { if (it.id == id) updated else it }
         persist()
-        return Resource.Success(updated)
+        return@withLock Resource.Success(updated)
     }
 
-    override suspend fun deleteGathering(id: String): Boolean {
-        val userId = sessionFlow.first().accountUserId ?: return false
-        val existing = _gatherings.value.firstOrNull { it.id == id } ?: return false
-        if (existing.hostId != userId) return false
-        if (remote != null && !remote.deleteGathering(id)) return false
+    override suspend fun deleteGathering(id: String): Boolean = lock.withLock {
+        val userId = sessionFlow.first().accountUserId ?: return@withLock false
+        val existing = _gatherings.value.firstOrNull { it.id == id } ?: return@withLock false
+        if (existing.hostId != userId) return@withLock false
+        if (remote != null && !remote.deleteGathering(id)) return@withLock false
         _gatherings.value = _gatherings.value.filterNot { it.id == id }
         persist()
-        return true
+        return@withLock true
     }
 
-    override suspend fun refresh() {
-        val source = remote ?: return
-        val uid = sessionFlow.first().accountUserId ?: return
+    override suspend fun refresh(): Boolean = lock.withLock {
+        val uid = sessionFlow.first().accountUserId ?: return@withLock false
+        refreshCloud(uid)
+    }
+
+    private suspend fun refreshCloud(uid: String): Boolean {
+        val source = remote ?: return true
+        val cloud = source.loadGatherings(uid) ?: return false
+        if (sessionFlow.first().accountUserId != uid) return false
         val allLocal = withContext(Dispatchers.IO) { local.readGatherings() }
-        val localOwned = allLocal.filter { it.hostId == uid && !it.id.startsWith("sample_") }
-        archivedGatherings = allLocal.filterNot { it.hostId == uid && !it.id.startsWith("sample_") }
-        // Idempotent upsert is the migration checkpoint: do not replace local data until it succeeds.
-        localOwned.forEach { source.saveGathering(it) }
-        val cloud = source.loadGatherings()
-        if (cloud.isEmpty() && allLocal.isNotEmpty()) return
-        // Prefer the local copy for matching IDs: if an upsert failed, an older cloud
-        // version must not overwrite the still-pending local edit.
-        val merged = (localOwned + cloud).distinctBy { it.id }.sortedBy { it.startsAt }
-        _gatherings.value = merged
+        val isOwned: (Gathering) -> Boolean = { it.hostId == uid && !it.id.startsWith("sample_") }
+        val localOwned = allLocal.filter(isOwned)
+        archivedGatherings = allLocal.filterNot(isOwned)
+        val cloudIds = cloud.mapTo(mutableSetOf()) { it.id }
+        // Cloud attendance is authoritative for records that have already synced.
+        val localOnly = localOwned.filterNot { it.id in cloudIds }
+        localOnly.forEach { source.saveGathering(it) }
+        _gatherings.value = (cloud + localOnly).sortedBy { it.startsAt }
         persist()
+        return true
     }
 
     private suspend fun persist() {
