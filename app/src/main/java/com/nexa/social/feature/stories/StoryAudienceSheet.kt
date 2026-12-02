@@ -51,13 +51,14 @@ import com.nexa.social.ui.theme.NexaSpacing
 fun StoryAudienceSheet(
     state: StoryAudienceUiState,
     isLocal: Boolean,
+    reactionCount: Int = 0,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit
 ) {
     NexaBottomSheet(onDismiss = onDismiss) {
         NexaEngagementHeader(
             title = "تفاعلات القصة",
-            detail = "المشاهدات والردود الحقيقية · تظهر للناشر فقط",
+            detail = "المشاهدات والردود الحقيقية · $reactionCount تفاعل محفوظ · للناشر فقط",
             count = if (state.isLoading) null else state.members.size
         )
         Spacer(Modifier.height(NexaSpacing.md))
