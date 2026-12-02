@@ -702,6 +702,46 @@ class SupabaseDailyPulseRepository(
         runCatching{result.asJsonObject.get("correct").asBoolean}.getOrNull()
     }
 
+
+    suspend fun citySocialRows(kind:String, id:String=""):List<JsonObject>?=withContext(Dispatchers.IO){
+        val token=accessToken() ?: return@withContext null
+        when(kind){
+            "polls"->getRows("pulse_polls?order=created_at.desc&limit=50",token)
+            "poll_mine"->getRows("pulse_poll_votes?poll_id=eq.${enc(id)}&limit=1",token)
+            "poll_results","anon"->{
+                val args=JsonObject().apply{if(kind=="poll_results")addProperty("p_poll",id)}
+                val result=cityRpc(if(kind=="anon")"pulse_anon_list" else "pulse_poll_results",args)
+                runCatching{result?.asJsonArray?.map{it.asJsonObject}}.getOrNull()
+            }
+            else->null
+        }
+    }
+
+    suspend fun citySocialWrite(action:String,id:String="",text:String="",options:List<String> = emptyList(),choice:Int=0):Boolean=withContext(Dispatchers.IO){
+        val token=accessToken() ?: return@withContext false
+        val body=JsonObject()
+        when(action){
+            "poll_create"->{
+                body.addProperty("question",text.trim())
+                body.add("options",JsonArray().apply{options.forEach{add(it.trim())}})
+                body.addProperty("ends_at",Instant.now().plusSeconds(86400).toString())
+                http.execute(http.authenticatedRequest("$rest/pulse_polls",token).header("Prefer","return=minimal").post(http.jsonBody(body)).build()).getOrNull()?.successful==true
+            }
+            "poll_vote"->{
+                body.addProperty("poll_id",id);body.addProperty("choice",choice)
+                http.execute(http.authenticatedRequest("$rest/pulse_poll_votes",token).header("Prefer","return=minimal").post(http.jsonBody(body)).build()).getOrNull()?.successful==true
+            }
+            "poll_remove"->http.execute(http.authenticatedRequest("$rest/pulse_poll_votes?poll_id=eq.${enc(id)}",token).delete().build()).getOrNull()?.successful==true
+            "anon_publish","anon_report","anon_remove"->{
+                if(action=="anon_publish")body.addProperty("p_body",text)
+                else {body.addProperty("p_post",id);if(action=="anon_report")body.addProperty("p_reason",text)}
+                val result=cityRpc("pulse_"+action,body)
+                runCatching{result?.asBoolean==true}.getOrDefault(false)
+            }
+            else->false
+        }
+    }
+
     suspend fun cityRows(resource: String): List<JsonObject>? = withContext(Dispatchers.IO) {
         val token = accessToken() ?: return@withContext null
         val uid = currentUid() ?: return@withContext null
