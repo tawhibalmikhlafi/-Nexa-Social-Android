@@ -589,12 +589,15 @@ class SupabaseDailyPulseRepository(
 
     suspend fun leagueUid(): String? = currentUid()
 
-    suspend fun leagueRows(resource: String, id: String? = null, period: String = "week", offset: Int = 0): List<JsonObject>? = withContext(Dispatchers.IO) {
+    suspend fun leagueRows(resource: String, id: String? = null, period: String = "week", offset: Int = 0, kinds: Set<String> = emptySet()): List<JsonObject>? = withContext(Dispatchers.IO) {
         val token = accessToken() ?: return@withContext null
         val page = offset.coerceAtLeast(0)
+        val safeKinds = kinds.filter { it in setOf("custom","live","duel","team","world","weekly","monthly") }
+        val kindFilter = if (safeKinds.isEmpty()) "" else "&kind=in.(${safeKinds.joinToString(",")})"
         val query = when (resource) {
-            "events" -> "pulse_league_events?select=*&order=ends_at.desc,id.desc&limit=40&offset=$page"
-            "active" -> "pulse_league_events?select=*&ends_at=gt.${enc(Instant.now().toString())}&order=ends_at.asc,id.asc&limit=40&offset=$page"
+            "events" -> "pulse_league_events?select=*&ends_at=lte.${enc(Instant.now().toString())}$kindFilter&order=ends_at.desc,id.desc&limit=40&offset=$page"
+            "active" -> "pulse_league_events?select=*&ends_at=gt.${enc(Instant.now().toString())}$kindFilter&order=ends_at.asc,id.asc&limit=40&offset=$page"
+            "event" -> "pulse_league_events?id=eq.${enc(id.orEmpty())}&limit=1"
             "entries" -> "pulse_league_scores?event_id=eq.${enc(id.orEmpty())}&order=votes.desc,id.asc&limit=40&offset=$page"
             "members" -> "pulse_league_members?event_id=eq.${enc(id.orEmpty())}&user_id=eq.${enc(currentUid().orEmpty())}&limit=1"
             "mine" -> "pulse_league_scores?event_id=eq.${enc(id.orEmpty())}&user_id=eq.${enc(currentUid().orEmpty())}&limit=1"
