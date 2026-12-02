@@ -586,6 +586,75 @@ class SupabaseDailyPulseRepository(
         return runCatching { JsonParser.parseString(response.body).asJsonArray.size() > 0 }.getOrDefault(false)
     }
 
+
+    suspend fun leagueUid(): String? = currentUid()
+
+    suspend fun leagueRows(resource: String, id: String? = null, period: String = "week", offset: Int = 0): List<JsonObject>? = withContext(Dispatchers.IO) {
+        val token = accessToken() ?: return@withContext null
+        val page = offset.coerceAtLeast(0)
+        val query = when (resource) {
+            "events" -> "pulse_league_events?select=*&order=ends_at.desc,id.desc&limit=40&offset=$page"
+            "active" -> "pulse_league_events?select=*&ends_at=gt.${enc(Instant.now().toString())}&order=ends_at.asc,id.asc&limit=40&offset=$page"
+            "entries" -> "pulse_league_scores?event_id=eq.${enc(id.orEmpty())}&order=votes.desc,id.asc&limit=40&offset=$page"
+            "members" -> "pulse_league_members?event_id=eq.${enc(id.orEmpty())}&user_id=eq.${enc(currentUid().orEmpty())}&limit=1"
+            "mine" -> "pulse_league_scores?event_id=eq.${enc(id.orEmpty())}&user_id=eq.${enc(currentUid().orEmpty())}&limit=1"
+            "votes" -> "pulse_league_votes?event_id=eq.${enc(id.orEmpty())}&limit=1"
+            "groups" -> "pulse_league_group_scores?event_id=eq.${enc(id.orEmpty())}&order=votes.desc,group_id.asc&limit=40&offset=$page"
+            "board" -> "pulse_league_board?period=eq.${enc(period.takeIf { it in setOf("day","week","month","all") } ?: "week")}&order=xp.desc,user_id.asc&limit=40&offset=$page"
+            "rewards" -> "pulse_league_rewards?select=reward,claimed_at"
+            "worlds" -> "nexa_world_members?select=world_id,nexa_worlds(name)&user_id=eq.${enc(currentUid().orEmpty())}&limit=100"
+            "duels" -> "pulse_league_duel_results?order=ends_at.desc&limit=40&offset=$page"
+            else -> return@withContext null
+        }
+        getRows(query, token)
+    }
+
+    suspend fun leagueProgress(): JsonObject? = withContext(Dispatchers.IO) {
+        val token = accessToken() ?: return@withContext null
+        val response = http.execute(http.authenticatedRequest("$rest/rpc/pulse_league_progress", token)
+            .post(http.jsonBody(JsonObject())).build()).getOrNull() ?: return@withContext null
+        if (!response.successful) return@withContext null
+        runCatching { JsonParser.parseString(response.body).asJsonObject }.getOrNull()
+    }
+
+    suspend fun leagueWrite(action: String, eventId: String = "", value: String = "", extra: String = "", kind: String = "custom", hours: Long = 24): Boolean = withContext(Dispatchers.IO) {
+        val token = accessToken() ?: return@withContext false
+        val body = JsonObject()
+        val target = when(action) {
+            "create" -> {
+                body.addProperty("kind", kind)
+                body.addProperty("title", value.trim())
+                body.addProperty("description", extra.trim())
+                body.addProperty("ends_at", Instant.now().plusSeconds(hours.coerceIn(1, 168) * 3600 - 60).toString())
+                "pulse_league_events"
+            }
+            "join" -> {
+                body.addProperty("event_id", eventId)
+                if (kind == "team") body.addProperty("team", value)
+                if (kind == "world") body.addProperty("world_id", value)
+                "pulse_league_members"
+            }
+            "entry" -> {
+                body.addProperty("event_id", eventId)
+                body.addProperty("body", value.trim())
+                "pulse_league_entries"
+            }
+            "vote" -> {
+                body.addProperty("event_id", eventId)
+                body.addProperty("entry_id", value)
+                "pulse_league_votes"
+            }
+            "reward" -> { body.addProperty("reward", value); "pulse_league_rewards" }
+            "unvote" -> {
+                val uid = currentUid() ?: return@withContext false
+                return@withContext http.execute(http.authenticatedRequest("$rest/pulse_league_votes?event_id=eq.${enc(eventId)}&user_id=eq.${enc(uid)}", token).delete().build()).getOrNull()?.successful == true
+            }
+            else -> return@withContext false
+        }
+        http.execute(http.authenticatedRequest("$rest/$target", token).header("Prefer", "return=minimal")
+            .post(http.jsonBody(body)).build()).getOrNull()?.successful == true
+    }
+
     private suspend fun getRows(path: String, token: String): List<JsonObject>? {
         val response = http.execute(
             http.authenticatedRequest("$rest/$path", token).get().build()
