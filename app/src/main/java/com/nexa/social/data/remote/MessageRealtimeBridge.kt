@@ -122,7 +122,9 @@ internal class MessageRealtimeBridge(
         lastHeartbeat = System.currentTimeMillis()
     }
 
-    @Synchronized fun close() {
+    suspend fun close() = closeRealtimeTransport(::closeBlocking)
+
+    @Synchronized private fun closeBlocking() {
         connecting = false
         connected = false
         socket?.close(1000, "Chat closed")
