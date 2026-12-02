@@ -125,9 +125,11 @@ class ClipsViewModel(
         if (commentsClipId == clipId) _commentsLoading.value = false
     }
 
-    fun addComment(clipId: String, content: String, onResult: (Boolean) -> Unit = {}) = viewModelScope.launch {
+    fun addComment(
+        clipId: String, content: String, parentId: String? = null, onResult: (Boolean) -> Unit = {}
+    ) = viewModelScope.launch {
         _commentError.value = false
-        when (val result = clipRepository.addComment(clipId, content)) {
+        when (val result = clipRepository.addComment(clipId, content, parentId)) {
             is Resource.Success -> {
                 _comments.value = (_comments.value + result.data).distinctBy { it.id }
                 _commentError.value = false

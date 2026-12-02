@@ -328,7 +328,7 @@ interface ClipRepository {
     suspend fun toggleLike(clipId: String)
     suspend fun toggleSave(clipId: String)
     suspend fun getComments(clipId: String): Resource<List<ClipComment>> = Resource.Success(emptyList())
-    suspend fun addComment(clipId: String, content: String): Resource<ClipComment> = Resource.Failure(FailureReason.NOT_CONFIGURED)
+    suspend fun addComment(clipId: String, content: String, parentId: String? = null): Resource<ClipComment> = Resource.Failure(FailureReason.NOT_CONFIGURED)
     suspend fun deleteComment(commentId: String): Boolean = false
     suspend fun toggleCommentReaction(commentId: String, emoji: String, currentEmoji: String?): Boolean = false
     suspend fun recordView(clipId: String) {}

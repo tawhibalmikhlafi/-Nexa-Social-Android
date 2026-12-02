@@ -190,7 +190,8 @@ class SupabaseClipDataSource(
                 ?: author?.string("username")?.takeIf { it.isNotBlank() }
                 ?: authorId.take(8)
             ClipComment(commentId, clipId, authorId, name, author?.string("avatar_url"),
-                row.string("content").orEmpty(), parseMillis(row.string("created_at")), authorId == uid)
+                row.string("content").orEmpty(), parseMillis(row.string("created_at")), authorId == uid,
+                parentId = row.string("parent_id"))
         }
         val summary = NexaCommentReactions(http).load(ReactionTarget.CLIP, loaded.map { it.id }, token, uid)
         return loaded.map { comment ->
@@ -198,12 +199,14 @@ class SupabaseClipDataSource(
             comment.copy(reactionCount = item?.count ?: 0, myReaction = item?.mine)
         }
     }
-    suspend fun addComment(clipId: String, content: String, commentId: String = Ids.newId()): ClipComment? {
+    suspend fun addComment(
+        clipId: String, content: String, commentId: String = Ids.newId(), parentId: String? = null
+    ): ClipComment? {
         val uid = currentUid() ?: return null
         val token = accessToken() ?: return null
         val clean = content.trim()
         if (clean.isEmpty() || clean.length > 2000) return null
-        val body = JsonObject().apply { addProperty("id", commentId); addProperty("clip_id", clipId); addProperty("author_id", uid); addProperty("content", clean) }
+        val body = JsonObject().apply { addProperty("id", commentId); addProperty("clip_id", clipId); addProperty("author_id", uid); addProperty("content", clean); if (parentId != null) addProperty("parent_id", parentId) }
         val request = http.authenticatedRequest("$restUrl/clip_comments", token)
             .header("Prefer", "resolution=ignore-duplicates,return=minimal").post(http.jsonBody(body)).build()
         val response = http.execute(request).getOrNull() ?: return null
@@ -211,7 +214,7 @@ class SupabaseClipDataSource(
         notifyChanged()
         val profile = fetchRows("profiles?select=id,display_name,username,avatar_url&id=eq." + encode(uid) + "&limit=1", token)?.firstOrNull()
         val username = profile?.string("username") ?: "user"
-        return ClipComment(commentId, clipId, uid, profile?.string("display_name") ?: username, profile?.string("avatar_url"), clean, System.currentTimeMillis(), true)
+        return ClipComment(commentId, clipId, uid, profile?.string("display_name") ?: username, profile?.string("avatar_url"), clean, System.currentTimeMillis(), true, parentId = parentId)
     }
 
     suspend fun toggleCommentReaction(commentId: String, emoji: String, currentEmoji: String?): Boolean {
