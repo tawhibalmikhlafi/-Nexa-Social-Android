@@ -102,6 +102,35 @@ class GroupCommentsViewModel(
         }
     }
 
+    private val reactingCommentIds = mutableSetOf<String>()
+
+    fun react(commentId: String, emoji: String) {
+        val comment = _state.value.comments.firstOrNull { it.id == commentId } ?: return
+        if (comment.pendingSync || !reactingCommentIds.add(commentId)) return
+        viewModelScope.launch {
+            try {
+                when (repo.toggleCommentReaction(commentId, emoji, comment.myReaction)) {
+                    is Resource.Success -> _state.update { current ->
+                        current.copy(comments = current.comments.map { item ->
+                            if (item.id != commentId) item else {
+                                val removing = comment.myReaction == emoji
+                                item.copy(
+                                    myReaction = if (removing) null else emoji,
+                                    reactionCount = (item.reactionCount +
+                                        when { removing -> -1; comment.myReaction == null -> 1; else -> 0 })
+                                        .coerceAtLeast(0)
+                                )
+                            }
+                        }, error = null)
+                    }
+                    else -> _state.update { it.copy(error = "reaction_failed") }
+                }
+            } finally {
+                reactingCommentIds.remove(commentId)
+            }
+        }
+    }
+
     private val deletingComments = mutableSetOf<String>()
 
     fun delete(commentId: String) {

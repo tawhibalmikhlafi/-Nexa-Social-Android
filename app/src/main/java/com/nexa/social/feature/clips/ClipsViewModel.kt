@@ -143,6 +143,37 @@ class ClipsViewModel(
         }
     }
 
+    private val reactingCommentIds = mutableSetOf<String>()
+
+    fun reactToComment(commentId: String, emoji: String) {
+        val comment = _comments.value.firstOrNull { it.id == commentId } ?: return
+        if (comment.pendingSync || !reactingCommentIds.add(commentId)) return
+        viewModelScope.launch {
+            try {
+                if (clipRepository.toggleCommentReaction(commentId, emoji, comment.myReaction)) {
+                    _comments.update { rows ->
+                        rows.map { item ->
+                            if (item.id != commentId) item else {
+                                val removing = comment.myReaction == emoji
+                                item.copy(
+                                    myReaction = if (removing) null else emoji,
+                                    reactionCount = (item.reactionCount +
+                                        when { removing -> -1; comment.myReaction == null -> 1; else -> 0 })
+                                        .coerceAtLeast(0)
+                                )
+                            }
+                        }
+                    }
+                    loadComments(comment.clipId)
+                } else {
+                    _commentError.value = true
+                }
+            } finally {
+                reactingCommentIds.remove(commentId)
+            }
+        }
+    }
+
     fun deleteComment(commentId: String) = viewModelScope.launch {
         if (clipRepository.deleteComment(commentId)) _comments.update { list -> list.filterNot { it.id == commentId } }
     }

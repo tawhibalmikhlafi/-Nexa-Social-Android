@@ -15,10 +15,16 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -153,4 +159,54 @@ fun NexaEngagementBubble(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         content = content
     )
+}
+
+// The count and myReaction always come from Supabase, not a cosmetic local counter.
+@Composable
+fun NexaEngagementReactionButton(
+    count: Int,
+    myReaction: String?,
+    onReact: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Surface(onClick = { onReact(myReaction ?: "💜") }, enabled = enabled,
+            shape = RoundedCornerShape(50),
+            color = if (myReaction != null) NexaEngagementColors.Violet.copy(alpha = 0.34f)
+                else NexaEngagementColors.Deep,
+            border = BorderStroke(1.dp,
+                if (myReaction != null) NexaEngagementColors.Aurora
+                else NexaEngagementColors.Aurora.copy(alpha = 0.31f))) {
+            Text(
+                text = "${myReaction ?: "♡"}  ${if (count > 0) count else "إعجاب"}",
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+            )
+        }
+        Box {
+            Surface(onClick = { expanded = true }, enabled = enabled,
+                shape = RoundedCornerShape(50),
+                color = NexaEngagementColors.Deep,
+                border = BorderStroke(1.dp, NexaEngagementColors.Aurora.copy(alpha = 0.31f))) {
+                Text("⌄", modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                    color = Color.White, style = MaterialTheme.typography.labelMedium)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                listOf("💜", "❤️", "👍", "😂", "🔥", "👏", "😍").forEach { emoji ->
+                    DropdownMenuItem(
+                        text = { Text(emoji, style = MaterialTheme.typography.titleMedium) },
+                        onClick = {
+                            expanded = false
+                            onReact(emoji)
+                        }
+                    )
+                }
+            }
+        }
+    }
 }
