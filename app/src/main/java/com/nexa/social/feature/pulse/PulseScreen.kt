@@ -89,7 +89,9 @@ fun PulseScreen(
     val availableWorlds by viewModel.availableWorlds.collectAsStateWithLifecycle()
     var entryText by rememberSaveable { mutableStateOf("") }
     var selectedEntryId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedEntryCache by remember { mutableStateOf<DailyPulseEntry?>(null) }
     val selectedEntry = daily.entries.firstOrNull { it.id == selectedEntryId }
+        ?: selectedEntryCache?.takeIf { it.id == selectedEntryId }
     val saveableStateHolder = rememberSaveableStateHolder()
     var confirmingEntryDeletion by rememberSaveable { mutableStateOf(false) }
     var popularFirst by rememberSaveable { mutableStateOf(false) }
@@ -381,7 +383,7 @@ fun PulseScreen(
             items(if (popularFirst) daily.entries.sortedWith(compareByDescending<DailyPulseEntry> { it.reactions }.thenByDescending { it.createdAt }) else daily.entries, key = { it.id }) { entry ->
                 NexaCard(
                     modifier = Modifier.padding(horizontal = NexaSpacing.lg),
-                    onClick = { selectedEntryId = entry.id },
+                    onClick = { selectedEntryCache = entry; selectedEntryId = entry.id },
                     emphasized = true
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -642,7 +644,7 @@ fun PulseScreen(
                 entry = entry,
                 state = commentsState,
                 viewModel = viewModel,
-                onDismiss = { selectedEntryId = null },
+                onDismiss = { selectedEntryId = null; selectedEntryCache = null },
                 onOpenProfile = onOpenProfile,
                 onOpenWorld = onOpenWorld
             )
