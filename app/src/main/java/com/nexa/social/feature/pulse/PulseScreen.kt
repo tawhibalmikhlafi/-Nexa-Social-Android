@@ -169,6 +169,13 @@ fun PulseScreen(
         if (expired && !daily.submitting) viewModel.refreshDailyIfIdle()
     }
 
+    LaunchedEffect(prompt?.id,leagueSection) {
+        val id=prompt?.id ?: return@LaunchedEffect
+        if(leagueSection in setOf("daily","duel","pulse_notices") || leagueSection==null){
+            while(true){delay(15_000);if(!friendsState.loading && !friendsState.submitting && friendsState.respondingIds.isEmpty())viewModel.refreshFriends(id)}
+        }
+    }
+
     LaunchedEffect(Unit) {
         while (true) {
             delay(120_000)
@@ -308,6 +315,21 @@ fun PulseScreen(
                                 )
                             }
                             Text("◷  " + countdown, modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF30285A)).padding(10.dp), style = MaterialTheme.typography.labelLarge, color = PulsePalette.Gold)
+                            val incomingCount=friendsState.challenges.count{it.isIncoming && it.status=="pending"}
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                Button(enabled=!expired,onClick={showFriendChallengeDialog=true},modifier=Modifier.weight(1f)){Text("⚔ تحدي صديق")}
+                                OutlinedButton(onClick={openCity("duel")},modifier=Modifier.weight(1f)){Text("المواجهات")}
+                            }
+                            if(incomingCount>0 && !expired){
+                                Text("لديك "+incomingCount+" دعوة تحدٍّ",color=PulsePalette.Gold,fontWeight=FontWeight.Bold)
+                                friendsState.challenges.filter{it.isIncoming&&it.status=="pending"}.take(3).forEach{invite->
+                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                        Text(invite.challengerName,modifier=Modifier.weight(1f),fontWeight=FontWeight.Medium)
+                                        TextButton(enabled=invite.id !in friendsState.respondingIds,onClick={viewModel.respondToFriendChallenge(invite.id,true)}){Text("قبول")}
+                                        TextButton(enabled=invite.id !in friendsState.respondingIds,onClick={viewModel.respondToFriendChallenge(invite.id,false)}){Text("رفض")}
+                                    }
+                                }
+                            }
                             val shareTitle = stringResource(R.string.pulse_labs_share_today)
                             val shareText = stringResource(R.string.pulse_labs_share_text, activePrompt.title, activePrompt.description)
                             TextButton(onClick = {
