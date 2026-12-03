@@ -92,6 +92,7 @@ internal fun PulseLeagueScreen(
     var mine by remember { mutableStateOf<JsonObject?>(null) }
     var ownEntry by remember { mutableStateOf<JsonObject?>(null) }
     var stream by remember { mutableStateOf<JsonObject?>(null) }
+    var finalResult by remember { mutableStateOf<JsonObject?>(null) }
     var vote by remember { mutableStateOf("") }
     var uid by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
@@ -165,6 +166,7 @@ internal fun PulseLeagueScreen(
                         val currentEvent = read("event", selectedId).firstOrNull()
                         if (currentEvent == null) failed = true
                         else events = (events.filterNot { it.str("id") == selectedId } + currentEvent)
+                        finalResult=if(currentEvent?.endTime()?.isBefore(Instant.now())==true)read("final_result",selectedId).firstOrNull() else null
                         entries = read("entries", selectedId, offset)
                         hasMore = entries.size == 40
                         mine = read("members", selectedId).firstOrNull()
@@ -185,7 +187,7 @@ internal fun PulseLeagueScreen(
                 error = failed
                 loading = false
             }
-            if (section in setOf("live","votes") || selectedId.isNotBlank()) delay(15000) else break
+            if (section in setOf("live","votes","duel") || selectedId.isNotBlank()) delay(15000) else break
         } while (true)
     }
     fun action(name: String, value: String = "", extra: String = "", actionKind: String = selected?.str("kind").orEmpty(), done: () -> Unit = {}) {
@@ -244,14 +246,23 @@ internal fun PulseLeagueScreen(
                 }
                 if (!loading && filtered.isEmpty()) item { Text("لا توجد منافسات في هذه الصفحة.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (section == "duel" && duels.isNotEmpty()) {
-                    item { Text("نتائج تحديات أصدقائك المقبولة", style = MaterialTheme.typography.titleLarge) }
+                    item { Text("مواجهات الأصدقاء والنتائج المثبتة", style = MaterialTheme.typography.titleLarge) }
                     items(duels, key = { "duel"+it.str("id") }) { d ->
                         val a = d.num("challenger_votes")
                         val b = d.num("challenged_votes")
                         PulseGlassCard(accent = pink) {
                             Text(d.str("title"), fontWeight = FontWeight.Bold)
                             Text(d.str("challenger_name") + "  " + a + "  VS  " + b + "  " + d.str("challenged_name"), color = gold)
-                            Text(if (d.endTime()?.isAfter(Instant.now()) == true) "المنافسة مستمرة" else if (a == b) "تعادل" else "الفائز: " + if (a > b) d.str("challenger_name") else d.str("challenged_name"))
+                            LinearProgressIndicator(progress={if(a+b>0)(a.toFloat()/(a+b).toFloat()).coerceIn(0f,1f) else .5f},modifier=Modifier.fillMaxWidth())
+                            Text(when(d.str("outcome")){
+                                "WIN_A"->"🏆 الفائز: "+d.str("challenger_name")
+                                "WIN_B"->"🏆 الفائز: "+d.str("challenged_name")
+                                "DRAW"->"تعادل — نتيجة مثبتة"
+                                "NO_CONTEST"->"لا فائز: لم يشارك الطرفان"
+                                "EXPIRED"->"انتهت الدعوة دون قبول"
+                                else->if(d.endTime()?.isAfter(Instant.now())==true)"المواجهة مستمرة • أصوات المجتمع" else "بانتظار اعتماد النتيجة من الخادم"
+                            })
+                            if(d.str("outcome").startsWith("WIN"))Text("مكافأة الفائز: 25 عملة (مرة واحدة لكل تحدٍّ يومي)",color=gold)
                         }
                     }
                 }
@@ -266,6 +277,15 @@ internal fun PulseLeagueScreen(
                         val left = event.endTime()?.let { Duration.between(Instant.now(), it).toHours().coerceAtLeast(0) } ?: 0
                         val remainingMinutes = event.endTime()?.let { Duration.between(Instant.now(),it).toMinutes().coerceAtLeast(0) } ?: 0
                         Text(if (open) "متبقي: ${left} ساعة و${remainingMinutes%60} دقيقة" else "انتهت المنافسة", color = gold)
+                        if(!open && event.started() && event.str("kind") !in setOf("cup","cup_qualifier","private")){
+                            val result=finalResult
+                            Text(when(result?.str("outcome")){
+                                "WIN"->if(result.str("winner_id")==uid)"🏆 فزت! أضيفت 50 عملة إلى محفظتك" else if(result.str("winning_group").isNotBlank())"🏆 المجموعة الفائزة: "+(groups.firstOrNull{it.str("group_id")==result.str("winning_group")}?.str("group_name")?:result.str("winning_group")) else "🏆 فائز المنافسة: "+(entries.firstOrNull{it.str("user_id")==result.str("winner_id")}?.str("display_name")?:"مشارك مؤهل")
+                                "DRAW"->"تعادل — النتيجة مثبتة"
+                                "NO_CONTEST"->"لا فائز: لا أصوات مؤهلة"
+                                else->"بانتظار اعتماد النتيجة"
+                            },color=gold,fontWeight=FontWeight.Bold)
+                        }
                         if(event.str("kind")=="live"){
                             val url=stream?.takeIf{it.str("enabled")=="true"}?.str("stream_url").orEmpty()
                             if(open&&url.isNotBlank()){
