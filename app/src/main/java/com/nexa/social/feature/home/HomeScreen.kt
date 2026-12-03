@@ -138,6 +138,7 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val remoteMode = rememberRemoteMode()
+    val online by com.nexa.social.core.ui.rememberAppContainer().isOnline.collectAsStateWithLifecycle(initialValue = true)
     val shareFailedMessage = stringResource(R.string.post_share_failed)
     val listState = rememberLazyListState()
     val shouldLoadMore by remember(listState) {
@@ -171,6 +172,13 @@ fun HomeScreen(
             )
         }
 
+        if (remoteMode && !online) {
+            item(key = "offline_read_notice") {
+                Text("بدون إنترنت • عرض المحتوى المحمّل سابقًا", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
+            }
+        }
         if (!remoteMode) {
             item {
                 LocalDataBanner(
