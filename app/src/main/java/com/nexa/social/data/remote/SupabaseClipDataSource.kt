@@ -104,6 +104,16 @@ class SupabaseClipDataSource(
         }
     }
 
+    suspend fun profileClips(authorId: String, offset: Int): List<Clip>? {
+        val token = accessToken() ?: return null
+        val uid = currentUid()
+        val rows = fetchRows("clips?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)&author_id=eq."+encode(authorId)+"&order=created_at.desc,id.desc&limit=30&offset="+offset.coerceAtLeast(0), token) ?: return null
+        return rows.mapNotNull { row ->
+            val clip = parseClip(row, emptySet(), emptySet(), uid) ?: return@mapNotNull null
+            clip.copy(coverUrl = resolveStoredUrl(MediaBucket.CLIP_COVERS, row.string("cover_url") ?: clip.coverUrl, uid))
+        }
+    }
+
     /** Resolves a shared reel even if it is older than the loaded feed pages. */
     suspend fun fetchClipById(id: String): Clip? {
         val token = accessToken() ?: return null
