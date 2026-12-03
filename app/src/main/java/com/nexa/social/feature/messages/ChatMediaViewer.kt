@@ -100,12 +100,10 @@ private fun Message.saveName():String {
     var saving by remember{mutableStateOf(false)}
     var status by remember(selectedId){mutableStateOf("")}
     var exportId by remember{mutableStateOf<String?>(null)}
-    val lifecycle=LocalLifecycleOwner.current
     LaunchedEffect(selectedId,retry,selected?.attachmentPath){
         loading=true
         url=null
-        if(selected!=null)url=onResolve(selectedId)
-        loading=false
+        try{if(selected!=null)url=onResolve(selectedId)}finally{loading=false}
     }
     LaunchedEffect(selected){if(selected==null)onClose()}
     val saveLauncher=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
@@ -148,7 +146,7 @@ private fun Message.saveName():String {
                 }
                 IconButton(enabled=url!=null&&!saving,onClick={
                     exportId=selectedId
-                    saveLauncher.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type=selected.attachmentMime?.takeIf{it.contains('/')}?:"application/octet-stream";putExtra(Intent.EXTRA_TITLE,selected.saveName())})
+                    runCatching{saveLauncher.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type=selected.attachmentMime?.takeIf{it.contains('/')}?:"application/octet-stream";putExtra(Intent.EXTRA_TITLE,selected.saveName())})}.onFailure{exportId=null;status="لا يوجد تطبيق لحفظ الملف"}
                 }){Icon(Icons.Default.Download,"حفظ المرفق",tint=Color.White)}
             }
             Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){
