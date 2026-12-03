@@ -133,6 +133,7 @@ fun MessagesScreen(
     var showChatRooms by rememberSaveable { mutableStateOf(false) }
     var selectionMode by rememberSaveable { mutableStateOf(false) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
+    var showRestricted by rememberSaveable { mutableStateOf(false) }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
     var pinnedOnly by rememberSaveable { mutableStateOf(false) }
     val requestCount by viewModel.requestCount.collectAsStateWithLifecycle()
@@ -153,9 +154,14 @@ fun MessagesScreen(
     var noteDuration by rememberSaveable { mutableStateOf(24) }
     var selectedNote by remember { mutableStateOf<UserNote?>(null) }
     var noteReply by rememberSaveable { mutableStateOf("") }
-    val displayedConversations = conversations.filter { it.archivedLocally == showArchived && (!unreadOnly || it.unreadCount > 0) && (!pinnedOnly || it.pinnedLocally) }.distinctBy { it.id }.sortedWith(compareByDescending<Conversation> { it.pinnedLocally }.thenByDescending { it.lastTimestamp })
-
     val roomSource = com.nexa.social.core.ui.rememberAppContainer().ownerAdminDataSource
+    var restrictedIds by remember(accountId) { mutableStateOf(emptySet<String>()) }
+    androidx.compose.runtime.LaunchedEffect(accountId,online,roomSource,refreshing) {
+        if(accountId==null || !online || roomSource==null)return@LaunchedEffect
+        while(true){roomSource.restrictedChatIds()?.let{restrictedIds=it};kotlinx.coroutines.delay(3000)}
+    }
+    val displayedConversations = conversations.filter { ((it.participant.id in restrictedIds) == showRestricted) && (showRestricted || it.archivedLocally == showArchived) && (!unreadOnly || it.unreadCount > 0) && (!pinnedOnly || it.pinnedLocally) }.distinctBy { it.id }.sortedWith(compareByDescending<Conversation> { it.pinnedLocally }.thenByDescending { it.lastTimestamp })
+
     var inboxRooms by remember(accountId) { mutableStateOf(emptyList<com.google.gson.JsonObject>()) }
     var selectedRoom by remember(accountId) { mutableStateOf<com.google.gson.JsonObject?>(null) }
     androidx.compose.runtime.LaunchedEffect(accountId, online, roomSource, refreshing, showChatRooms) {
@@ -167,7 +173,7 @@ fun MessagesScreen(
     }
     fun roomValue(room: com.google.gson.JsonObject, key: String): String =
         room.get(key)?.takeUnless { it.isJsonNull }?.asString.orEmpty()
-    val visibleRooms = if (showArchived || unreadOnly || pinnedOnly || selectionMode) emptyList() else
+    val visibleRooms = if (showRestricted || showArchived || unreadOnly || pinnedOnly || selectionMode) emptyList() else
         inboxRooms.filter { search.isBlank() || roomValue(it, "title").contains(search, true) || roomValue(it, "last_message").contains(search, true) }
     val inbox = (displayedConversations.map { Triple(it.lastTimestamp, it, null as com.google.gson.JsonObject?) } +
         visibleRooms.map { room -> Triple(runCatching { java.time.OffsetDateTime.parse(roomValue(room, "last_at")).toInstant().toEpochMilli() }.getOrDefault(0L), null as Conversation?, room) })
@@ -343,19 +349,20 @@ fun MessagesScreen(
                     ) {
                         item {
                             FilterChip(
-                                selected = !showArchived && !unreadOnly && !pinnedOnly,
-                                onClick = { showArchived = false; unreadOnly = false; pinnedOnly = false },
+                                selected = !showRestricted && !showArchived && !unreadOnly && !pinnedOnly,
+                                onClick = { showRestricted=false; showArchived = false; unreadOnly = false; pinnedOnly = false },
                                 label = { Text("الكل") }
                             )
                         }
                         item {
                             FilterChip(
                                 selected = unreadOnly,
-                                onClick = { showArchived = false; unreadOnly = true; pinnedOnly = false },
+                                onClick = { showRestricted=false; showArchived = false; unreadOnly = true; pinnedOnly = false },
                                 label = { Text("غير المقروءة") }
                             )
                         }
-                        item { FilterChip(selected=pinnedOnly,onClick={showArchived=false;unreadOnly=false;pinnedOnly=true},label={Text("المثبتة")}) }
+                        item { FilterChip(selected=showRestricted,onClick={showRestricted=true;showArchived=false;unreadOnly=false;pinnedOnly=false},label={Text("المقيّدة")}) }
+                        item { FilterChip(selected=pinnedOnly,onClick={showRestricted=false;showArchived=false;unreadOnly=false;pinnedOnly=true},label={Text("المثبتة")}) }
                         item {
                             FilterChip(
                                 selected = false,
@@ -366,7 +373,7 @@ fun MessagesScreen(
                         item {
                             FilterChip(
                                 selected = showArchived,
-                                onClick = { showArchived = true; unreadOnly = false; pinnedOnly = false },
+                                onClick = { showRestricted=false; showArchived = true; unreadOnly = false; pinnedOnly = false },
                                 label = { Text("المؤرشفة") }
                             )
                         }
@@ -432,6 +439,7 @@ fun MessagesScreen(
                             Text(
                                 text = when {
                                     search.isNotBlank() -> "لا توجد نتائج مطابقة"
+                                    showRestricted -> "لا توجد محادثات مقيّدة"
                                     showArchived -> "لا توجد دردشات مؤرشفة"
                                     unreadOnly -> "لا توجد رسائل غير مقروءة"
                                     pinnedOnly -> "لا توجد محادثات مثبتة"
