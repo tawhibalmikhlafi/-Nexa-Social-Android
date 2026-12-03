@@ -2064,7 +2064,6 @@ private fun EditPostDialog(
     onSave: (String, List<String>, Audience) -> Unit
 ) {
     var text by remember(initialPost) { mutableStateOf(initialPost.text) }
-    var tagsText by remember(initialPost) { mutableStateOf(initialPost.tags.joinToString(", ")) }
     var audience by remember(initialPost) { mutableStateOf(initialPost.audience) }
 
     AlertDialog(
@@ -2076,19 +2075,15 @@ private fun EditPostDialog(
                     value = text,
                     onValueChange = { text = it },
                     label = stringResource(R.string.post_content_hint),
-                    singleLine = false
-                )
-                NexaTextField(
-                    value = tagsText,
-                    onValueChange = { tagsText = it },
-                    label = stringResource(R.string.post_tags_hint)
+                    singleLine = false,
+                    visualTransformation = com.nexa.social.ui.components.socialTransformation(if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF64B5FF) else Color(0xFF0055B8))
                 )
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    val parsedTags = tagsText.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                    val parsedTags = com.nexa.social.ui.components.typedHashtags(text)
                     onSave(text.trim(), parsedTags, audience)
                 },
                 enabled = text.isNotBlank()
