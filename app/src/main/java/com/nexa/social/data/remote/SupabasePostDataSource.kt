@@ -88,7 +88,7 @@ class SupabasePostDataSource(
 
             val rows = fetchRows(
                 "posts?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)" +
-                    "&author_id=eq.${encode(authorId)}&order=created_at.desc&limit=100"
+                    "&author_id=eq.${encode(authorId)}&order=profile_pinned.desc,created_at.desc&limit=100"
             )
 
             val reactions = uid?.let { fetchMyReactions(it) } ?: emptyMap()
