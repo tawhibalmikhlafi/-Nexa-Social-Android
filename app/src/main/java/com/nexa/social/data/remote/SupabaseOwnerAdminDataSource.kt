@@ -380,6 +380,19 @@ class SupabaseOwnerAdminDataSource(
 
 
     /** Public delivery endpoint: server filters active campaigns and hidden ads. */
+    suspend fun profileOverview(id: String): JsonObject? =
+        rpc("nexa_profile_overview", JsonObject().apply { addProperty("p_user", id) })?.let {
+            runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull()
+        }
+
+    suspend fun profileArchive(): List<JsonObject>? =
+        rpc("nexa_profile_archive")?.let {
+            runCatching { JsonParser.parseString(it).asJsonArray.map { row -> row.asJsonObject } }.getOrNull()
+        }
+
+    suspend fun profilePostAction(id: String, action: String): Boolean =
+        rpc("nexa_profile_set_post", JsonObject().apply { addProperty("p_post", id); addProperty("p_action", action) })?.trim() == "true"
+
     suspend fun restrictedChatIds(): Set<String>? {
         val raw = rpc("nexa_chat_restricted_ids") ?: return null
         return runCatching { JsonParser.parseString(raw).asJsonArray.map { it.asString }.toSet() }.getOrNull()
