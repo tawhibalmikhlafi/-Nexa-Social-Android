@@ -191,6 +191,7 @@ fun ProfileScreen(
     val profileExperienceDataSource = rememberAppContainer().profileExperienceDataSource
     val ownerAdminDataSource = rememberAppContainer().ownerAdminDataSource
     val safetyRepository = rememberAppContainer().safetyRepository
+    val blockedIds by remember(safetyRepository){safetyRepository.observeBlockedIds()}.collectAsStateWithLifecycle(initialValue=emptySet())
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var fullImageUri by remember { mutableStateOf<String?>(null) }
@@ -338,16 +339,17 @@ fun ProfileScreen(
         }
     }
 
+    val profileBlocked = current.id in blockedIds
     val blockProfile: () -> Unit = {
         if (!blockBusy && !showOwnerTools && !isOwnProfile) {
             scope.launch {
                 blockBusy = true
-                val result = runCatching { safetyRepository.block(UserSummary.from(current)) }.getOrNull()
+                val result = runCatching { if(profileBlocked) safetyRepository.unblock(current.id) else safetyRepository.block(UserSummary.from(current)) }.getOrNull()
                 blockBusy = false
                 showBlockConfirmation = false
                 if (result is Resource.Success<*>) {
-                    snackbarHost?.showSnackbar(blockSuccessMessage)
-                    onBack?.invoke()
+                    snackbarHost?.showSnackbar(if(profileBlocked) "تم إلغاء الحظر" else blockSuccessMessage)
+                    if(!profileBlocked)onBack?.invoke()
                 } else {
                     snackbarHost?.showSnackbar(blockFailedMessage)
                 }
@@ -440,11 +442,11 @@ fun ProfileScreen(
     if (showBlockConfirmation) {
         AlertDialog(
             onDismissRequest = { if (!blockBusy) showBlockConfirmation = false },
-            title = { Text(stringResource(R.string.profile_block_confirm_title)) },
-            text = { Text(stringResource(R.string.profile_block_confirm_message, current.displayName.ifBlank { current.username })) },
+            title = { Text(if(profileBlocked) "إلغاء الحظر؟" else stringResource(R.string.profile_block_confirm_title)) },
+            text = { Text(if(profileBlocked) "يمكن لهذا الشخص التواصل معك حسب إعدادات الخصوصية." else stringResource(R.string.profile_block_confirm_message, current.displayName.ifBlank { current.username })) },
             confirmButton = {
                 TextButton(onClick = blockProfile, enabled = !blockBusy) {
-                    Text(if (blockBusy) stringResource(R.string.profile_block_busy) else stringResource(R.string.profile_block))
+                    Text(if (blockBusy) stringResource(R.string.profile_block_busy) else if(profileBlocked) "إلغاء الحظر" else stringResource(R.string.profile_block))
                 }
             },
             dismissButton = {
@@ -576,7 +578,7 @@ fun ProfileScreen(
                         ) {
                             if (!showOwnerTools && !isOwnProfile) {
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.profile_block)) },
+                                    text = { Text(if(profileBlocked) "إلغاء الحظر" else stringResource(R.string.profile_block)) },
                                     leadingIcon = { Icon(Icons.Filled.Block, contentDescription = null) },
                                     onClick = {
                                         showProfileActions = false
@@ -982,7 +984,7 @@ fun ProfileScreen(
         }
 
         // 4. Action Buttons (Follow / Message)
-        if (!showOwnerTools && !isGuest) {
+        if (!showOwnerTools && !isGuest && !profileBlocked) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(
                     modifier = Modifier
@@ -1004,6 +1006,16 @@ fun ProfileScreen(
                             NexaSecondaryButton(text = stringResource(R.string.profile_message), onClick = viewModel::startConversation, icon = Icons.AutoMirrored.Filled.Chat, enabled = !messageBusy)
                         }
                     }
+                }
+            }
+        }
+
+        if(!showOwnerTools && !isGuest) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                TextButton(onClick={showBlockConfirmation=true},enabled=!blockBusy,modifier=Modifier.fillMaxWidth().padding(horizontal=NexaSpacing.lg)) {
+                    Icon(Icons.Filled.Block,contentDescription=null,tint=MaterialTheme.colorScheme.error)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if(profileBlocked) "إلغاء الحظر" else "حظر هذا الحساب",color=MaterialTheme.colorScheme.error)
                 }
             }
         }
