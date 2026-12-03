@@ -1,0 +1,69 @@
+package com.nexa.social.feature.profile
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.google.gson.JsonObject
+import com.nexa.social.data.remote.SupabaseOwnerAdminDataSource
+import com.nexa.social.domain.model.User
+import kotlinx.coroutines.launch
+
+internal fun JsonObject?.profileValue(key:String):String? = this?.get(key)?.takeUnless{it.isJsonNull}?.asString
+
+@Composable
+internal fun ProfileOverviewCard(user:User,overview:JsonObject?,owner:Boolean,onAchievements:()->Unit,onDetails:()->Unit){
+    val badges=overview?.getAsJsonArray("badges")?.mapNotNull{it.asJsonObject.profileValue("code")}.orEmpty()
+    val names=mapOf("FIRST_POST" to "أول منشور","ACTIVE_CREATOR" to "صانع محتوى","HELPFUL_VOICE" to "صوت مؤثر","WORLD_EXPLORER" to "مستكشف","WORLD_BUILDER" to "منشئ مجتمع","SOCIAL_CONNECTOR" to "متواصل","CLIP_MAKER" to "صانع ريلز","STORYTELLER" to "راوي قصص","RISING_STAR" to "نجم صاعد")
+    val completion=listOf(user.displayName.isNotBlank(),user.bio.isNotBlank(),!user.avatarUri.isNullOrBlank(),!user.coverUri.isNullOrBlank(),!user.city.isNullOrBlank(),!user.birthDate.isNullOrBlank(),!user.skills.isNullOrEmpty(),!user.hobbies.isNullOrEmpty()).count{it}
+    if(badges.isEmpty()&&!owner&&overview.profileValue("mutual_count")==null)return
+    Card(Modifier.fillMaxWidth().padding(horizontal=16.dp),shape=RoundedCornerShape(16.dp)){
+        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            if(badges.isNotEmpty()){
+                Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.EmojiEvents,null,tint=MaterialTheme.colorScheme.primary);Spacer(Modifier.width(8.dp));Text("الأوسمة والإنجازات",fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));if(owner)TextButton(onClick=onAchievements){Text("عرض الكل")}}
+                badges.take(3).forEach{Text("🏅 "+(names[it]?:it),style=MaterialTheme.typography.bodyMedium)}
+            }
+            if(owner){
+                overview.profileValue("balance")?.let{Text("🪙 محفظة نبض نيكسا: "+it,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)}
+                Text("اكتمال الملف: "+(completion*100/8)+"٪",style=MaterialTheme.typography.labelMedium)
+                LinearProgressIndicator(progress={completion/8f},modifier=Modifier.fillMaxWidth())
+                TextButton(onClick=onDetails){Text("تفاصيل الملف والإنجازات")}
+            }else overview.profileValue("mutual_count")?.toIntOrNull()?.takeIf{it>0}?.let{Text("حسابات تتابعانها معاً: "+it,style=MaterialTheme.typography.bodyMedium)}
+        }
+    }
+}
+
+@Composable
+internal fun ProfileArchiveDialog(source:SupabaseOwnerAdminDataSource?,onDismiss:()->Unit,onChanged:()->Unit){
+    val scope=rememberCoroutineScope()
+    var rows by remember{mutableStateOf<List<JsonObject>?>(null)}
+    var loading by remember{mutableStateOf(true)}
+    var busy by remember{mutableStateOf(false)}
+    var error by remember{mutableStateOf("")}
+    LaunchedEffect(source){rows=source?.profileArchive();loading=false}
+    AlertDialog(onDismissRequest={if(!busy)onDismiss()},title={Text("أرشيف المنشورات")},text={
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+            if(loading||busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(!loading&&rows==null)Text("تعذر تحميل الأرشيف")
+            if(rows?.isEmpty()==true)Text("لا توجد منشورات مؤرشفة")
+            if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+            LazyColumn(Modifier.heightIn(max=330.dp)){
+                items(rows.orEmpty(),key={it.profileValue("id").orEmpty()}){row->
+                    Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+                        Column(Modifier.weight(1f)){Text(row.profileValue("text").orEmpty().ifBlank{"منشور مصور"},maxLines=2);Text(row.profileValue("archived_at").orEmpty().take(10),style=MaterialTheme.typography.labelSmall)}
+                        TextButton(enabled=!busy,onClick={scope.launch{busy=true;try{if(source?.profilePostAction(row.profileValue("id").orEmpty(),"RESTORE")==true){rows=source.profileArchive();onChanged()}else error="تعذرت الاستعادة"}finally{busy=false}}}){Text("استعادة")}
+                    }
+                }
+            }
+        }
+    },confirmButton={TextButton(enabled=!busy,onClick=onDismiss){Text("إغلاق")}})
+}
