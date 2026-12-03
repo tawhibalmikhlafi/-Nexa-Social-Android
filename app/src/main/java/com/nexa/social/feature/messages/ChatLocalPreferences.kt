@@ -45,6 +45,8 @@ internal class ChatLocalPreferences(context:Context) {
     }
     fun shareActivity(user:String,conversation:String):Boolean=prefs.getBoolean("activity:"+user+":"+conversation,true)
     fun setShareActivity(user:String,conversation:String,value:Boolean){prefs.edit().putBoolean("activity:"+user+":"+conversation,value).apply()}
+    fun theme(user:String,conversation:String):String=prefs.getString("theme:"+user+":"+conversation,"BLUE")?:"BLUE"
+    fun setTheme(user:String,conversation:String,value:String){if(value in setOf("BLUE","VIOLET","TEAL"))prefs.edit().putString("theme:"+user+":"+conversation,value).apply()}
     fun pinned(user:String,conversation:String):String?=prefs.getString("pin:"+user+":"+conversation,null)
     fun setPinned(user:String,conversation:String,value:String?){prefs.edit().putString("pin:"+user+":"+conversation,value).apply()}
     companion object{private val lock=Any()}

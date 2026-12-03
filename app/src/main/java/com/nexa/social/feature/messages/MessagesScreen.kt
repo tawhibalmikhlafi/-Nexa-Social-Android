@@ -4,6 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.ExperimentalMaterialApi
+import androidx.compose.material.pullrefresh.PullRefreshIndicator
+import androidx.compose.material.pullrefresh.pullRefresh
+import androidx.compose.material.pullrefresh.rememberPullRefreshState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -100,6 +107,7 @@ data class QuickAction(
     val onClick: () -> Unit = {}
 )
 
+@OptIn(ExperimentalMaterialApi::class)
 @Composable
 fun MessagesScreen(
     onOpenConversation: (String) -> Unit,
@@ -128,6 +136,7 @@ fun MessagesScreen(
     var pinnedOnly by rememberSaveable { mutableStateOf(false) }
     val requestCount by viewModel.requestCount.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val pullRefreshState=rememberPullRefreshState(refreshing,viewModel::refreshInbox)
     val online by viewModel.online.collectAsStateWithLifecycle(initialValue=true)
     val accountId by viewModel.accountId.collectAsStateWithLifecycle()
     val context=androidx.compose.ui.platform.LocalContext.current
@@ -284,10 +293,10 @@ fun MessagesScreen(
                 }
             }
         ) { paddingValues ->
+            Box(Modifier.fillMaxSize().padding(paddingValues).pullRefresh(pullRefreshState)) {
             LazyColumn(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
+                    .fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 80.dp)
             ) {
                 item {
@@ -418,6 +427,7 @@ fun MessagesScreen(
                         ChatListItem(
                             conversation = conversation,
                             draft = drafts[conversation.id],
+                            onSwipe = { actionConversationId=conversation.id;showConversationActions=true },
                             presenceViewModel = presenceViewModel,
                             selectionMode = selectionMode,
                             selected = conversation.id in selectedConversationIds,
@@ -437,6 +447,8 @@ fun MessagesScreen(
                         )
                     }
                 }
+            }
+            PullRefreshIndicator(refreshing,pullRefreshState,Modifier.align(Alignment.TopCenter))
             }
         }
     }
@@ -575,14 +587,17 @@ fun ChatListItem(
     selectionMode: Boolean = false,
     selected: Boolean = false,
     onLongClick: () -> Unit = {},
-    draft: String? = null
+    draft: String? = null,
+    onSwipe: ()->Unit = onLongClick
 ) {
     val participant = conversation.participant
     val muted = conversation.mutedLocally
+    val currentSwipe by rememberUpdatedState(onSwipe)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .pointerInput(conversation.id,selectionMode){var drag=0f;detectHorizontalDragGestures(onDragStart={drag=0f},onHorizontalDrag={change,amount->drag+=amount;if(kotlin.math.abs(drag)>24f)change.consume()},onDragEnd={if(!selectionMode&&kotlin.math.abs(drag)>72.dp.toPx())currentSwipe()},onDragCancel={drag=0f})}
             .padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

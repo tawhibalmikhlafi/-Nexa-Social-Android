@@ -110,6 +110,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -264,9 +266,12 @@ fun ConversationScreen(
     val chatAudio = rememberChatAudio()
     val localPrefs = remember(context.applicationContext){ChatLocalPreferences(context.applicationContext)}
     val accountKey = accountId
+    var chatTheme by rememberSaveable(conversationId,accountId){mutableStateOf("BLUE")}
+    val darkChat=MaterialTheme.colorScheme.background.luminance()<0.5f
+    val palette=chatPalette(chatTheme,darkChat)
     var draftLoaded by remember(conversationId,accountKey){mutableStateOf(false)}
     LaunchedEffect(accountKey,conversationId){
-        if(accountKey!=null){if(input.isBlank())input=localPrefs.read(accountKey,conversationId);pinnedId=localPrefs.pinned(accountKey,conversationId);draftLoaded=true}
+        if(accountKey!=null){if(input.isBlank())input=localPrefs.read(accountKey,conversationId);pinnedId=localPrefs.pinned(accountKey,conversationId);chatTheme=localPrefs.theme(accountKey,conversationId);draftLoaded=true}
     }
     LaunchedEffect(accountKey,conversationId,input,editingId,draftLoaded){if(accountKey!=null&&draftLoaded&&editingId==null){localPrefs.write(accountKey,conversationId,input)}}
     LaunchedEffect(accountKey,conversationId,pinnedId,draftLoaded){if(accountKey!=null&&draftLoaded)localPrefs.setPinned(accountKey,conversationId,pinnedId)}
@@ -420,7 +425,7 @@ fun ConversationScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(palette.background)
             .imePadding()
     ) {
         val peer = conversation?.participant
@@ -505,6 +510,7 @@ fun ConversationScreen(
                         onSelect = {selectedIds=if(message.id in selectedIds)selectedIds-message.id else selectedIds+message.id},
                         quotedMessage = message.replyToMessageId?.let{byId[it]},
                         audio = chatAudio,
+                        palette = palette,
                         onReply = { if(!message.isDeleted&&!message.isLocal){editingId?.let{finishEditing()};replyId=message.id} },
                         onJumpReply = { val index=messages.indexOfFirst{it.id==message.replyToMessageId};if(index>=0)scope.launch{listState.animateScrollToItem(index+messageOffset)}else if(showOlder)viewModel.loadOlder() },
                         attachmentUrl = attachmentUrls[message.id],
@@ -775,7 +781,7 @@ fun ConversationScreen(
 
     if(showSchedule){ChatSchedulePanel(viewModel,input,onDismiss={showSchedule=false},onScheduled={if(input==it)input=""})}
     if(confirmSelectionDelete){AlertDialog(onDismissRequest={if(!selectBusy)confirmSelectionDelete=false},title={Text("حذف الرسائل المحددة؟")},text={Text("حذف لدي فقط يزيلها من عرضك. حذف لدى الجميع متاح فقط لرسائلك.")},confirmButton={TextButton(enabled=!selectBusy&&messages.filter{it.id in selectedIds}.all{it.isMine},onClick={selectBusy=true;viewModel.deleteSelected(selectedIds,true){ok,total->selectBusy=false;confirmSelectionDelete=false;selectedIds=emptySet();Toast.makeText(context,"تم حذف "+ok+" من "+total,Toast.LENGTH_SHORT).show()}}){Text("لدى الجميع")}},dismissButton={Row{TextButton(enabled=!selectBusy,onClick={selectBusy=true;viewModel.deleteSelected(selectedIds,false){ok,total->selectBusy=false;confirmSelectionDelete=false;selectedIds=emptySet();Toast.makeText(context,"تم حذف "+ok+" من "+total,Toast.LENGTH_SHORT).show()}}){Text("لدي فقط")};TextButton(enabled=!selectBusy,onClick={confirmSelectionDelete=false}){Text("إلغاء")}}})}
-    if(showInfo && conversation!=null){ConversationInfoPanel(conversation!!,messages,attachmentUrls,shareActivity=shareActivity,onToggleActivity={shareActivity=!shareActivity;accountId?.let{localPrefs.setShareActivity(it,conversationId,shareActivity)}},onSchedule=if(isRemote) ({showInfo=false;showSchedule=true}) else null,onDismiss={showInfo=false},onSearch={showInfo=false;searchOpen=true},onPin={viewModel.setPinned(!conversation!!.pinnedLocally)},onMute={viewModel.setMuted(!conversation!!.mutedLocally)},onOpenMessage={id->showInfo=false;val idx=messages.indexOfFirst{it.id==id};if(idx>=0)scope.launch{listState.animateScrollToItem(idx+messageOffset)}})}
+    if(showInfo && conversation!=null){ConversationInfoPanel(conversation!!,messages,attachmentUrls,shareActivity=shareActivity,onToggleActivity={shareActivity=!shareActivity;accountId?.let{localPrefs.setShareActivity(it,conversationId,shareActivity)}},theme=chatTheme,onTheme={style->chatTheme=style;accountId?.let{localPrefs.setTheme(it,conversationId,style)}},onSchedule=if(isRemote) ({showInfo=false;showSchedule=true}) else null,onDismiss={showInfo=false},onSearch={showInfo=false;searchOpen=true},onPin={viewModel.setPinned(!conversation!!.pinnedLocally)},onMute={viewModel.setMuted(!conversation!!.mutedLocally)},onOpenMessage={id->showInfo=false;val idx=messages.indexOfFirst{it.id==id};if(idx>=0)scope.launch{listState.animateScrollToItem(idx+messageOffset)}})}
     forwardMessage?.let{m->AlertDialog(onDismissRequest={if(!forwardBusy)forwardMessage=null},title={Text("إعادة توجيه النص")},text={Column{Text("سيتم إرسال النص فقط إلى المحادثة التي تختارها.");if(forwardError.isNotBlank())Text(forwardError,color=MaterialTheme.colorScheme.error);LazyColumn(Modifier.heightIn(max=320.dp)){itemsIndexed(forwardTargets,key={_,c->c.id}){_,c->TextButton(enabled=!forwardBusy,onClick={forwardBusy=true;viewModel.forwardText(c.id,m.text){ok->forwardBusy=false;if(ok){forwardMessage=null;Toast.makeText(context,"تم قبول الرسالة للإرسال",Toast.LENGTH_SHORT).show()}else forwardError="تعذر إرسال الرسالة"}}){Text(c.participant.displayName)}}}}},confirmButton={TextButton(enabled=!forwardBusy,onClick={forwardMessage=null}){Text("إغلاق")}})}
     selected?.let { message ->
         MessageActionSheet(
@@ -888,6 +894,7 @@ private fun MessageBubble(
     onSelect: () -> Unit,
     quotedMessage: Message?,
     audio: ChatAudioController,
+    palette: ChatPalette,
     onReply: () -> Unit,
     onJumpReply: () -> Unit,
     attachmentUrl: String?,
@@ -905,21 +912,10 @@ private fun MessageBubble(
 ) {
     val contextForMessageSave = LocalContext.current
     val mine = message.isMine
-    val bubbleColor = if (mine) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
-    }
-    val contentColor = if (mine) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val mutedColor = if (mine) {
-        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f)
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val bubbleColor = if(mine)palette.outgoing else palette.incoming
+    val contentColor = if(mine)Color.White else palette.incomingText
+    val mutedColor = contentColor.copy(alpha=0.83f)
+    val currentReply by rememberUpdatedState(onReply)
     val shape = RoundedCornerShape(
         topStart = 18.dp,
         topEnd = 18.dp,
@@ -982,10 +978,10 @@ private fun MessageBubble(
                         onLongClick = onOpenActions,
                         onLongClickLabel = stringResource(R.string.chat_message_actions),
                     )
-                    .pointerInput(message.id,selecting,onReply){var drag=0f;detectHorizontalDragGestures(onDragStart={drag=0f},onHorizontalDrag={change,amount->drag+=amount;if(kotlin.math.abs(drag)>24f)change.consume()},onDragEnd={if(!selecting&&kotlin.math.abs(drag)>72.dp.toPx())onReply()},onDragCancel={drag=0f})}
+                    .pointerInput(message.id,selecting){var drag=0f;detectHorizontalDragGestures(onDragStart={drag=0f},onHorizontalDrag={change,amount->drag+=amount;if(kotlin.math.abs(drag)>24f)change.consume()},onDragEnd={if(!selecting&&kotlin.math.abs(drag)>72.dp.toPx())currentReply()},onDragCancel={drag=0f})}
                     .padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.sm)
             ) {
-                if(message.replyToMessageId!=null){Column(Modifier.clip(RoundedCornerShape(8.dp)).background(contentColor.copy(alpha=0.12f)).clickable(onClick=onJumpReply).padding(horizontal=8.dp,vertical=5.dp)){Text(if(quotedMessage?.isMine==true)"أنت" else if(quotedMessage!=null)senderDisplayName else "رسالة سابقة",color=if(mine)androidx.compose.ui.graphics.Color(0xFFB9D7FF) else MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium);Text(quotedMessage?.text?.ifBlank{quotedMessage.attachmentName?:"مرفق"}?:"اضغط لتحميل الرسالة إن كانت متاحة",color=contentColor,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)};Spacer(Modifier.height(5.dp))}
+                if(message.replyToMessageId!=null){Column(Modifier.clip(RoundedCornerShape(8.dp)).background(contentColor.copy(alpha=0.12f)).clickable(onClick=onJumpReply).padding(horizontal=8.dp,vertical=5.dp)){Text(if(quotedMessage?.isMine==true)"أنت" else if(quotedMessage!=null)senderDisplayName else "رسالة سابقة",color=if(mine)Color(0xFFC5E0FF) else palette.reply,style=MaterialTheme.typography.labelMedium);Text(quotedMessage?.text?.ifBlank{quotedMessage.attachmentName?:"مرفق"}?:"اضغط لتحميل الرسالة إن كانت متاحة",color=contentColor,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)};Spacer(Modifier.height(5.dp))}
                 if (message.replyToStoryId != null) {
                     Row(
                         modifier = Modifier
@@ -1151,7 +1147,7 @@ private fun MessageBubble(
                                 if (message.isRead) R.string.message_status_read
                                 else R.string.message_status_sent
                             ),
-                            tint = if (message.isRead) mutedColor else mutedColor.copy(alpha = 0.5f),
+                            tint = if (message.isRead) Color(0xFFB9EFFF) else mutedColor,
                             modifier = Modifier.size(14.dp)
                         )
                     }

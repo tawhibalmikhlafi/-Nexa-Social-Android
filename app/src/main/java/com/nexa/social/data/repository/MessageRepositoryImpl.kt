@@ -273,8 +273,10 @@ class MessageRepositoryImpl(
                     val item=PendingMessage(clientMessageId,conversationId,senderId,text.trim(),System.currentTimeMillis(),localAttachmentUri=backup.path,attachmentMime=backup.mimeType,attachmentName=backup.displayName,replyToMessageId=replyToMessageId)
                     // Persist before network work. The WorkManager worker owns the upload and the same client ID.
                     val optimistic=Message(clientMessageId,conversationId,senderId,text.trim(),item.createdAt,true,true,true,backup.path,backup.mimeType,backup.displayName,replyToMessageId=replyToMessageId)
-                    pendingMessages.update{current->current+(conversationId to (current[conversationId].orEmpty()+optimistic).takeLast(50))}
-                    enqueue(item)
+                    withContext(kotlinx.coroutines.NonCancellable){
+                        enqueue(item)
+                        pendingMessages.update{current->current+(conversationId to (current[conversationId].orEmpty().filterNot{it.id==optimistic.id}+optimistic).takeLast(50))}
+                    }
                     return Resource.Success(optimistic)
                 }
                 else -> copyLocalAttachment(attachmentUri) ?: return Resource.Failure(FailureReason.UNSUPPORTED_FILE)
@@ -860,8 +862,8 @@ class MessageRepositoryImpl(
         outboxLock.lock()
         try {
             val next = outbox.value.filterNot { it.id == item.id } + item
-            outbox.value = next
             withContext(Dispatchers.IO) { local.writeOutbox(next) }
+            outbox.value = next
             scheduleOfflineSync()
         } finally {
             outboxLock.unlock()
