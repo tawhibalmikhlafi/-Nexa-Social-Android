@@ -60,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -222,7 +223,7 @@ fun PostCard(
                 if (post.text.isNotBlank()) {
                     Spacer(Modifier.height(NexaSpacing.xs))
                     Text(
-                        text = post.text,
+                        text = socialAnnotated(post.text, if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF64B5FF) else Color(0xFF0055B8)),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = if (expanded) Int.MAX_VALUE else 6,
