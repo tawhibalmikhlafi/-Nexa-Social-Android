@@ -11,6 +11,9 @@ import com.nexa.social.domain.repository.WellbeingRepository
 import com.nexa.social.domain.model.accountUserId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -75,6 +78,19 @@ class HomeViewModel(
     val nextGathering: StateFlow<Gathering?> = gatheringRepository.observeUpcoming()
         .map { it.firstOrNull() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    init {
+        viewModelScope.launch {
+            feed.map { posts -> posts.filter { it.commentCount > 0 }.take(12).map { it.id } }
+                .distinctUntilChanged().collectLatest { ids ->
+                    for (id in ids) {
+                        try { commentRepository.prefetchOfflineComments(id) }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { }
+                    }
+                }
+        }
+    }
 
     fun setFeedType(type: FeedType) {
         viewModelScope.launch { preferenceStorage.setFeedType(type) }
