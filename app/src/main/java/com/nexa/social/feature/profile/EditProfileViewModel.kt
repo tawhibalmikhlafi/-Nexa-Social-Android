@@ -39,6 +39,8 @@ class EditProfileViewModel(
             null
         )
 
+    private val _coverPostFailed = MutableStateFlow(false)
+    val coverPostFailed = _coverPostFailed.asStateFlow()
     private val _saved = MutableStateFlow(false)
     val saved: StateFlow<Boolean> = _saved.asStateFlow()
 
@@ -52,6 +54,13 @@ class EditProfileViewModel(
     private val _error = MutableStateFlow<Int?>(null)
     val error: StateFlow<Int?> = _error.asStateFlow()
 
+    suspend fun usernameAvailable(raw:String): Boolean? {
+        val canonical=com.nexa.social.core.common.Validators.canonicalUsername(raw)
+        if(canonical==user.value?.username)return true
+        if(!com.nexa.social.core.common.Validators.isValidUsername(canonical)||com.nexa.social.core.common.Validators.isReservedUsername(canonical))return false
+        return !userRepository.usernameTakenLocally(canonical)
+    }
+
     fun save(
         displayName: String,
         username: String,
@@ -64,7 +73,9 @@ class EditProfileViewModel(
         currentResidence: String = "",
         birthDate: String? = null,
         skills: List<String> = emptyList(),
-        hobbies: List<String> = emptyList()
+        hobbies: List<String> = emptyList(),
+        city: String = "",
+        website: String = ""
     ) {
         if (_saving.value) return
 
@@ -87,6 +98,9 @@ class EditProfileViewModel(
             _error.value = R.string.error_username_reserved
             return
         }
+        if (website.isNotBlank() && !runCatching { val u=java.net.URI(website.trim()); u.scheme=="https" && !u.host.isNullOrBlank() }.getOrDefault(false)) {
+            _error.value=R.string.edit_profile_error_unexpected;return
+        }
         if (!birthDate.isNullOrBlank()) {
             val parsedBirthDate = runCatching { LocalDate.parse(birthDate) }.getOrNull()
             if (parsedBirthDate == null || parsedBirthDate.isAfter(LocalDate.now())) {
@@ -98,6 +112,7 @@ class EditProfileViewModel(
         viewModelScope.launch {
             _saving.value = true
             _saved.value = false
+            _coverPostFailed.value = false
             _error.value = null
 
             try {
@@ -107,8 +122,8 @@ class EditProfileViewModel(
                     bio = bio.trim(),
                     avatarUri = avatarUri,
                     coverUri = coverUri,
-                    city = current.city,
-                    website = current.website,
+                    city = city.trim(),
+                    website = website.trim(),
                     username = canonicalUsername,
                     placeOfOrigin = placeOfOrigin,
                     currentResidence = currentResidence,
@@ -129,7 +144,7 @@ class EditProfileViewModel(
                                 is Resource.Success -> Unit
                                 is Resource.Failure -> {
                                     _error.value = failureMessageRes(publishResult.reason)
-                                    return@launch
+                                    _coverPostFailed.value = true
                                 }
                                 Resource.Loading -> Unit
                             }
