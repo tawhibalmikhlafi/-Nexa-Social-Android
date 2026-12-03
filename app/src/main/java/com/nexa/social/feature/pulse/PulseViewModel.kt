@@ -246,7 +246,7 @@ class PulseViewModel(
             onResult(ok)
             _friendsState.update {
                 it.copy(submitting = false, successMessage = ok,
-                    message = if (ok) "تم إرسال التحدي إلى صديقك." else "تعذر إرسال التحدي. تحقق من المتابعة المتبادلة.")
+                    message = if (ok) "تم إرسال التحدي أو يوجد طلب معلّق بالفعل." else "تعذر إرسال التحدي. تحقق من اتصالك وأهلية الصديق وأن التحدي ما زال مفتوحًا.")
             }
             if (ok) refreshFriends(promptId)
         }
