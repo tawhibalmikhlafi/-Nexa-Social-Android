@@ -1,6 +1,8 @@
 package com.nexa.social.feature.messages
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -19,7 +21,7 @@ import com.google.mlkit.common.model.DownloadConditions
     var error by remember{mutableStateOf("")}
     val client=remember{mutableStateOf<com.google.mlkit.nl.translate.Translator?>(null)}
     DisposableEffect(Unit){onDispose{client.value?.close();client.value=null}}
-    AlertDialog(onDismissRequest=onDismiss,title={Text("ترجمة على الجهاز")},text={Column(verticalArrangement=Arrangement.spacedBy(5.dp)){
+    AlertDialog(onDismissRequest=onDismiss,title={Text("ترجمة على الجهاز")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(5.dp)){
         Text("قد يحتاج تنزيل نموذج اللغة أول مرة؛ لا يُرسل نص الرسالة إلى خدمة ترجمة خارجية.",style=MaterialTheme.typography.bodySmall)
         Text("من:");languages.forEach{(code,label)->FilterChip(selected=source==code,enabled=!busy,onClick={source=code;translated=""},label={Text(label)})}
         Text("إلى:");Row(horizontalArrangement=Arrangement.spacedBy(3.dp)){languages.take(3).forEach{(code,label)->FilterChip(selected=target==code,enabled=!busy,onClick={target=code;translated=""},label={Text(label)})}}

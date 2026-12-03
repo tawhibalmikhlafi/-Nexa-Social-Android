@@ -256,6 +256,7 @@ fun ConversationScreen(
     var showSchedule by remember{mutableStateOf(false)}
     var showExtras by remember{mutableStateOf(false)}
     var translateText by remember{mutableStateOf<String?>(null)}
+    var transcriptionMessage by remember{mutableStateOf<Message?>(null)}
     var showStickerPicker by remember{mutableStateOf(false)}
     var shareKind by remember{mutableStateOf<String?>(null)}
     var selectedIds by remember{mutableStateOf<Set<String>>(emptySet())}
@@ -809,6 +810,7 @@ fun ConversationScreen(
     }
 
     translateText?.let{ChatTranslationDialog(it,onDismiss={translateText=null})}
+    transcriptionMessage?.let{m->ChatTranscriptionDialog(attachmentUrls[m.id],m.attachmentMime,onDismiss={transcriptionMessage=null})}
     if(showStickerPicker){ChatStickerDialog(onDismiss={showStickerPicker=false},onPick={input=(input+it).take(8000);showStickerPicker=false})}
     shareKind?.let{kind->ChatShareDialog(kind,onDismiss={shareKind=null},onShare={input=(input+if(input.isBlank())it else "\n"+it).take(8000);shareKind=null})}
     if(showExtras){ChatExtrasPanel(conversationId,viewModel::chatExtended,onDismiss={showExtras=false})}
@@ -824,6 +826,7 @@ fun ConversationScreen(
             onPin = { pinnedId=if(pinnedId==message.id)null else message.id;selected=null },
             onForward = { forwardMessage=message;forwardError="";selected=null },
             onTranslate={translateText=message.text;selected=null},
+            onTranscribe={transcriptionMessage=message;selected=null},
             onSelect = {selectedIds=setOf(message.id);selected=null},
             onRetry = {viewModel.retryMessage(message.id);selected=null},
             onCopy = {
@@ -1310,6 +1313,7 @@ private fun MessageActionSheet(
     onPin: () -> Unit,
     onForward: () -> Unit,
     onTranslate: () -> Unit,
+    onTranscribe: () -> Unit,
     onSelect: () -> Unit,
     onRetry: () -> Unit,
     onCopy: () -> Unit,
@@ -1363,6 +1367,7 @@ private fun MessageActionSheet(
             }
         }
         HorizontalDivider()
+        if(message.attachmentMime?.startsWith("audio/")==true)NexaOptionRow(icon=Icons.Filled.Mic,label="تحويل الصوت إلى نص (تجريبي)",onClick=onTranscribe)
         NexaOptionRow(icon=Icons.Filled.Reply,label="رد على الرسالة",onClick=onReply)
         NexaOptionRow(icon=Icons.Filled.Check,label="تحديد عدة رسائل",onClick=onSelect)
         NexaOptionRow(icon=Icons.Filled.Star,label="تثبيت / إلغاء التثبيت على هذا الجهاز",onClick=onPin)
