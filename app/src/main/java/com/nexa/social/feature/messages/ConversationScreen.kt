@@ -212,6 +212,7 @@ fun ConversationScreen(
     val canSend by viewModel.canSend.collectAsStateWithLifecycle()
     val isRemote by viewModel.isRemote.collectAsStateWithLifecycle()
     val currentUserId by viewModel.currentUserId.collectAsStateWithLifecycle()
+    val accountId by viewModel.accountId.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     val attachmentUrls by viewModel.attachmentUrls.collectAsStateWithLifecycle()
     val sending by viewModel.sending.collectAsStateWithLifecycle()
@@ -219,7 +220,7 @@ fun ConversationScreen(
     val peerActivity by viewModel.peerActivity.collectAsStateWithLifecycle()
     val loadingOlder by viewModel.loadingOlder.collectAsStateWithLifecycle()
     val hasOlder by viewModel.hasOlder.collectAsStateWithLifecycle()
-    var input by rememberSaveable(conversationId,currentUserId) { mutableStateOf("") }
+    var input by rememberSaveable(conversationId,accountId) { mutableStateOf("") }
     var attachmentUri by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
     var attachmentKind by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
     var showAttachmentMenu by remember { mutableStateOf(false) }
@@ -241,7 +242,7 @@ fun ConversationScreen(
     var forwardBusy by remember{mutableStateOf(false)}
     var forwardError by remember{mutableStateOf("")}
     val forwardTargets by viewModel.forwardTargets.collectAsStateWithLifecycle()
-    var pinnedId by rememberSaveable(conversationId,currentUserId) { mutableStateOf<String?>(null) }
+    var pinnedId by rememberSaveable(conversationId,accountId) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
@@ -262,7 +263,7 @@ fun ConversationScreen(
     val context = LocalContext.current
     val chatAudio = rememberChatAudio()
     val localPrefs = remember(context.applicationContext){ChatLocalPreferences(context.applicationContext)}
-    val accountKey = currentUserId ?: if(!isRemote&&canSend) "local" else null
+    val accountKey = accountId
     var draftLoaded by remember(conversationId,accountKey){mutableStateOf(false)}
     LaunchedEffect(accountKey,conversationId){
         if(accountKey!=null){if(input.isBlank())input=localPrefs.read(accountKey,conversationId);pinnedId=localPrefs.pinned(accountKey,conversationId);draftLoaded=true}
@@ -271,7 +272,8 @@ fun ConversationScreen(
     LaunchedEffect(accountKey,conversationId,pinnedId,draftLoaded){if(accountKey!=null&&draftLoaded)localPrefs.setPinned(accountKey,conversationId,pinnedId)}
     var isRecording by remember { mutableStateOf(false) }
     var isRecordingPaused by remember { mutableStateOf(false) }
-    var shareActivity by rememberSaveable(conversationId){mutableStateOf(true)}
+    var shareActivity by rememberSaveable(conversationId,accountId){mutableStateOf(false)}
+    LaunchedEffect(accountId){accountId?.let{shareActivity=localPrefs.shareActivity(it,conversationId)}}
     var lastInputAt by remember(conversationId){mutableStateOf(0L)}
     LaunchedEffect(isRemote,online,shareActivity,conversationId){
         if(isRemote&&online){while(true){val state=when{!shareActivity->"idle";isRecording&&!isRecordingPaused->"recording";input.isNotBlank()&&android.os.SystemClock.elapsedRealtime()-lastInputAt<5000->"typing";else->"idle"};viewModel.activity(state);delay(3500)}}
@@ -429,7 +431,7 @@ fun ConversationScreen(
         }
 
         if(selectedIds.isNotEmpty()){Surface(color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){Text("المحدد: "+selectedIds.size,modifier=Modifier.weight(1f));TextButton(enabled=!selectBusy,onClick={clipboard.setText(AnnotatedString(messages.filter{it.id in selectedIds}.joinToString("\n"){it.text}));selectedIds=emptySet()}){Text("نسخ")};TextButton(enabled=!selectBusy,onClick={confirmSelectionDelete=true}){Text("حذف")};IconButton(enabled=!selectBusy,onClick={selectedIds=emptySet()}){Icon(Icons.Filled.Close,contentDescription="إلغاء التحديد")}}}}
-        if(peerActivity=="typing"||peerActivity=="recording"){Text(if(peerActivity=="typing")conversation?.participant?.displayName.orEmpty()+" يكتب الآن…" else conversation?.participant?.displayName.orEmpty()+" يسجل رسالة صوتية…",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium,modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=4.dp))}
+        if(online&&(peerActivity=="typing"||peerActivity=="recording")){Text(if(peerActivity=="typing")conversation?.participant?.displayName.orEmpty()+" يكتب الآن…" else conversation?.participant?.displayName.orEmpty()+" يسجل رسالة صوتية…",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium,modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=4.dp))}
         pinnedMessage?.let{p -> Surface(color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()) { Row(Modifier.padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f).clickable{val index=messages.indexOfFirst{it.id==p.id};if(index>=0)scope.launch{listState.animateScrollToItem(index+messageOffset)}}){Text("📌 رسالة مثبتة على هذا الجهاز",color=androidx.compose.ui.graphics.Color(0xFF80ACFF),style=MaterialTheme.typography.labelSmall);Text(p.text.ifBlank{p.attachmentName?:"مرفق"},maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick={pinnedId=null}){Icon(Icons.Filled.Close,contentDescription="إلغاء التثبيت")}} } }
         if (searchOpen) {
             ConversationSearchPanel(
@@ -773,7 +775,7 @@ fun ConversationScreen(
 
     if(showSchedule){ChatSchedulePanel(viewModel,input,onDismiss={showSchedule=false},onScheduled={if(input==it)input=""})}
     if(confirmSelectionDelete){AlertDialog(onDismissRequest={if(!selectBusy)confirmSelectionDelete=false},title={Text("حذف الرسائل المحددة؟")},text={Text("حذف لدي فقط يزيلها من عرضك. حذف لدى الجميع متاح فقط لرسائلك.")},confirmButton={TextButton(enabled=!selectBusy&&messages.filter{it.id in selectedIds}.all{it.isMine},onClick={selectBusy=true;viewModel.deleteSelected(selectedIds,true){ok,total->selectBusy=false;confirmSelectionDelete=false;selectedIds=emptySet();Toast.makeText(context,"تم حذف "+ok+" من "+total,Toast.LENGTH_SHORT).show()}}){Text("لدى الجميع")}},dismissButton={Row{TextButton(enabled=!selectBusy,onClick={selectBusy=true;viewModel.deleteSelected(selectedIds,false){ok,total->selectBusy=false;confirmSelectionDelete=false;selectedIds=emptySet();Toast.makeText(context,"تم حذف "+ok+" من "+total,Toast.LENGTH_SHORT).show()}}){Text("لدي فقط")};TextButton(enabled=!selectBusy,onClick={confirmSelectionDelete=false}){Text("إلغاء")}}})}
-    if(showInfo && conversation!=null){ConversationInfoPanel(conversation!!,messages,attachmentUrls,shareActivity=shareActivity,onToggleActivity={shareActivity=!shareActivity},onSchedule=if(isRemote){{showInfo=false;showSchedule=true}}else null,onDismiss={showInfo=false},onSearch={showInfo=false;searchOpen=true},onPin={viewModel.setPinned(!conversation!!.pinnedLocally)},onMute={viewModel.setMuted(!conversation!!.mutedLocally)},onOpenMessage={id->showInfo=false;val idx=messages.indexOfFirst{it.id==id};if(idx>=0)scope.launch{listState.animateScrollToItem(idx+messageOffset)}})}
+    if(showInfo && conversation!=null){ConversationInfoPanel(conversation!!,messages,attachmentUrls,shareActivity=shareActivity,onToggleActivity={shareActivity=!shareActivity;accountId?.let{localPrefs.setShareActivity(it,conversationId,shareActivity)}},onSchedule=if(isRemote) ({showInfo=false;showSchedule=true}) else null,onDismiss={showInfo=false},onSearch={showInfo=false;searchOpen=true},onPin={viewModel.setPinned(!conversation!!.pinnedLocally)},onMute={viewModel.setMuted(!conversation!!.mutedLocally)},onOpenMessage={id->showInfo=false;val idx=messages.indexOfFirst{it.id==id};if(idx>=0)scope.launch{listState.animateScrollToItem(idx+messageOffset)}})}
     forwardMessage?.let{m->AlertDialog(onDismissRequest={if(!forwardBusy)forwardMessage=null},title={Text("إعادة توجيه النص")},text={Column{Text("سيتم إرسال النص فقط إلى المحادثة التي تختارها.");if(forwardError.isNotBlank())Text(forwardError,color=MaterialTheme.colorScheme.error);LazyColumn(Modifier.heightIn(max=320.dp)){itemsIndexed(forwardTargets,key={_,c->c.id}){_,c->TextButton(enabled=!forwardBusy,onClick={forwardBusy=true;viewModel.forwardText(c.id,m.text){ok->forwardBusy=false;if(ok){forwardMessage=null;Toast.makeText(context,"تم قبول الرسالة للإرسال",Toast.LENGTH_SHORT).show()}else forwardError="تعذر إرسال الرسالة"}}){Text(c.participant.displayName)}}}}},confirmButton={TextButton(enabled=!forwardBusy,onClick={forwardMessage=null}){Text("إغلاق")}})}
     selected?.let { message ->
         MessageActionSheet(
@@ -783,6 +785,7 @@ fun ConversationScreen(
             onPin = { pinnedId=if(pinnedId==message.id)null else message.id;selected=null },
             onForward = { forwardMessage=message;forwardError="";selected=null },
             onSelect = {selectedIds=setOf(message.id);selected=null},
+            onRetry = {viewModel.retryMessage(message.id);selected=null},
             onCopy = {
                 if (message.text.isNotBlank()) {
                     clipboard.setText(AnnotatedString(message.text))
@@ -979,7 +982,7 @@ private fun MessageBubble(
                         onLongClick = onOpenActions,
                         onLongClickLabel = stringResource(R.string.chat_message_actions),
                     )
-                    .pointerInput(message.id){var drag=0f;detectHorizontalDragGestures(onDragStart={drag=0f},onHorizontalDrag={change,amount->drag+=amount;if(kotlin.math.abs(drag)>24f)change.consume()},onDragEnd={if(!selecting&&kotlin.math.abs(drag)>72.dp.toPx())onReply()},onDragCancel={drag=0f})}
+                    .pointerInput(message.id,selecting,onReply){var drag=0f;detectHorizontalDragGestures(onDragStart={drag=0f},onHorizontalDrag={change,amount->drag+=amount;if(kotlin.math.abs(drag)>24f)change.consume()},onDragEnd={if(!selecting&&kotlin.math.abs(drag)>72.dp.toPx())onReply()},onDragCancel={drag=0f})}
                     .padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.sm)
             ) {
                 if(message.replyToMessageId!=null){Column(Modifier.clip(RoundedCornerShape(8.dp)).background(contentColor.copy(alpha=0.12f)).clickable(onClick=onJumpReply).padding(horizontal=8.dp,vertical=5.dp)){Text(if(quotedMessage?.isMine==true)"أنت" else if(quotedMessage!=null)senderDisplayName else "رسالة سابقة",color=if(mine)androidx.compose.ui.graphics.Color(0xFFB9D7FF) else MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium);Text(quotedMessage?.text?.ifBlank{quotedMessage.attachmentName?:"مرفق"}?:"اضغط لتحميل الرسالة إن كانت متاحة",color=contentColor,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)};Spacer(Modifier.height(5.dp))}
@@ -1134,7 +1137,7 @@ private fun MessageBubble(
                     )
                     if (message.isLocal && mine) {
                         Spacer(Modifier.width(4.dp))
-                        Text("بانتظار الإرسال", style = MaterialTheme.typography.labelSmall, color = mutedColor)
+                        Text(if(message.deliveryFailed)"تعذر رفع المرفق" else if(message.attachmentPath!=null)"بانتظار الرفع والإرسال" else "بانتظار الإرسال", style = MaterialTheme.typography.labelSmall, color = mutedColor)
                     }
                     if (mine && !message.isLocal) {
                         Spacer(Modifier.width(3.dp))
@@ -1277,6 +1280,7 @@ private fun MessageActionSheet(
     onPin: () -> Unit,
     onForward: () -> Unit,
     onSelect: () -> Unit,
+    onRetry: () -> Unit,
     onCopy: () -> Unit,
     onReact: (String) -> Unit,
     onEdit: () -> Unit,
@@ -1287,7 +1291,8 @@ private fun MessageActionSheet(
 ) {
     if (message.isLocal) {
         NexaBottomSheet(onDismiss = onDismiss) {
-            SheetTitle("رسالة بانتظار الإرسال")
+            SheetTitle(if(message.deliveryFailed)"تعذر رفع المرفق" else "رسالة بانتظار الإرسال")
+            NexaOptionRow(icon=Icons.Filled.Check,label="إعادة محاولة الإرسال",onClick=onRetry)
             NexaOptionRow(
                 icon = Icons.Filled.Delete,
                 label = "إلغاء الرسالة المعلقة",

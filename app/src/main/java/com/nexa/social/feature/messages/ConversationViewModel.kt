@@ -39,6 +39,7 @@ class ConversationViewModel(
         .map { it.isAccount }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    val accountId = preferences.session.map{when(it){is SessionState.RemoteAccount->it.userId;is SessionState.LocalAccount->it.userId;else->null}}.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),null)
     val currentUserId: StateFlow<String?> = preferences.session
         .map { (it as? SessionState.RemoteAccount)?.userId }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -212,7 +213,8 @@ class ConversationViewModel(
     }
     fun setPinned(value:Boolean){viewModelScope.launch{messageRepository.setPinned(conversationId,value)}}
     fun setMuted(value:Boolean){viewModelScope.launch{messageRepository.setMuted(conversationId,value)}}
-    fun retrySync(){viewModelScope.launch{messageRepository.refresh()}}
+    fun retrySync(){viewModelScope.launch{try{messageRepository.refresh()}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(_:Exception){_failure.value=FailureReason.NETWORK}}}
+    fun retryMessage(id:String){viewModelScope.launch{if(!messageRepository.retryMessage(conversationId,id))_failure.value=FailureReason.GENERIC}}
     fun blockUser(user: com.nexa.social.domain.model.UserSummary) {
         viewModelScope.launch {
             safetyRepository.block(user)

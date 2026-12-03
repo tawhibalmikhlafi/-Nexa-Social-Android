@@ -43,6 +43,8 @@ internal class ChatLocalPreferences(context:Context) {
             prefs.edit().putString(name,Base64.encodeToString(cipher.iv,Base64.NO_WRAP)+":"+Base64.encodeToString(bytes,Base64.NO_WRAP)).apply()
         };Unit
     }
+    fun shareActivity(user:String,conversation:String):Boolean=prefs.getBoolean("activity:"+user+":"+conversation,true)
+    fun setShareActivity(user:String,conversation:String,value:Boolean){prefs.edit().putBoolean("activity:"+user+":"+conversation,value).apply()}
     fun pinned(user:String,conversation:String):String?=prefs.getString("pin:"+user+":"+conversation,null)
     fun setPinned(user:String,conversation:String,value:String?){prefs.edit().putString("pin:"+user+":"+conversation,value).apply()}
     companion object{private val lock=Any()}

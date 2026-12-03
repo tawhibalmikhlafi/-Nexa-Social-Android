@@ -380,6 +380,7 @@ interface MessageRepository {
     ): Resource<Message>
     suspend fun sendReply(conversationId: String, text: String, attachmentUri: String?, replyToMessageId: String): Resource<Message> =
         Resource.Failure(FailureReason.NOT_CONFIGURED)
+    suspend fun retryMessage(conversationId:String,id:String):Boolean = false
     suspend fun exchangeActivity(conversationId:String,state:String?):String? = null
     suspend fun scheduledMessage(conversationId:String,op:String,text:String?=null,at:String?=null,id:String?=null):com.google.gson.JsonElement? = null
     suspend fun resolveAttachmentUrl(message: Message): String?

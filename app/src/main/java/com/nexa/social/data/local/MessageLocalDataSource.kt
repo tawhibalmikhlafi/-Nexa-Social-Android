@@ -111,7 +111,8 @@ data class PendingMessage(
     val attachmentMime: String? = null,
     val attachmentName: String? = null,
     val replyToStoryId: String? = null,
-    val replyToMessageId: String? = null
+    val replyToMessageId: String? = null,
+    val uploadFailed: Boolean = false
 )
 
 /** Pending participant pair, created locally and replayed with the same conversation ID. */

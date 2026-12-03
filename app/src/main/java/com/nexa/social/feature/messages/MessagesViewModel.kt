@@ -64,7 +64,7 @@ class MessagesViewModel(
     private val _noteError = MutableStateFlow<String?>(null)
     val noteError: StateFlow<String?> = _noteError.asStateFlow()
     val currentUserId: String? get() = notesDataSource?.currentUserId()
-    val accountId = preferenceStorage.session.map{when(it){is com.nexa.social.domain.model.SessionState.RemoteAccount->it.userId;is com.nexa.social.domain.model.SessionState.LocalAccount->"local";else->null}}.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5_000),null)
+    val accountId = preferenceStorage.session.map{when(it){is com.nexa.social.domain.model.SessionState.RemoteAccount->it.userId;is com.nexa.social.domain.model.SessionState.LocalAccount->it.userId;else->null}}.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5_000),null)
 
     init {
         viewModelScope.launch {
@@ -97,7 +97,7 @@ class MessagesViewModel(
     fun refreshInbox() {
         if (_refreshing.value) return
         _refreshing.value = true
-        viewModelScope.launch { try { messageRepository.refresh(); refreshNotes() } finally { _refreshing.value = false } }
+        viewModelScope.launch { try { messageRepository.refresh() } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(_:Exception){} finally { refreshNotes(); _refreshing.value = false } }
     }
     fun setPinned(id: String, value: Boolean) { viewModelScope.launch { messageRepository.setPinned(id,value) } }
     fun setMuted(id: String, value: Boolean) { viewModelScope.launch { messageRepository.setMuted(id,value) } }

@@ -14,3 +14,5 @@ internal fun isOwnedMessageAttachment(candidate: File, filesDir: File, cacheDir:
             target.startsWith(prefix)
         }
     }.getOrDefault(false)
+
+internal fun isSupportedChatAttachment(mime:String,size:Long):Boolean = size in 1..(25L*1024L*1024L) && (mime.startsWith("image/")||mime.startsWith("audio/")||mime.startsWith("video/")||mime=="application/pdf")

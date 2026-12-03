@@ -37,7 +37,8 @@ data class Message(
     val isStarred: Boolean = false,
     /** Exact Postgres timestamp for stable cursor pagination across equal timestamps. */
     val serverCreatedAt: String? = null,
-    val replyToMessageId: String? = null
+    val replyToMessageId: String? = null,
+    val deliveryFailed: Boolean = false
 ) {
     val canEdit: Boolean
         get() = isMine && !isDeleted && !isLocal &&
