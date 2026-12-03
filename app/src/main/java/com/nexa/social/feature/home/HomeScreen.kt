@@ -103,6 +103,11 @@ import com.nexa.social.ui.share.sharePost
 import com.nexa.social.ui.theme.NexaRadius
 import com.nexa.social.ui.theme.NexaSpacing
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collect
+import com.nexa.social.data.remote.OwnerAdRow
+import androidx.compose.ui.platform.LocalUriHandler
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -141,6 +146,51 @@ fun HomeScreen(
     val online by com.nexa.social.core.ui.rememberAppContainer().isOnline.collectAsStateWithLifecycle(initialValue = true)
     val shareFailedMessage = stringResource(R.string.post_share_failed)
     val listState = rememberLazyListState()
+    val adSource = com.nexa.social.core.ui.rememberAppContainer().ownerAdminDataSource
+    val uriHandler = LocalUriHandler.current
+    var ads by remember(userId) { mutableStateOf<List<OwnerAdRow>>(emptyList()) }
+    var hiddenAds by remember(userId) { mutableStateOf(setOf<String>()) }
+    var hidingAds by remember(userId) { mutableStateOf(setOf<String>()) }
+    var seenAds by remember(userId) { mutableStateOf(setOf<String>()) }
+    LaunchedEffect(userId, online, adSource) {
+        ads = emptyList()
+        if (userId == null || !online || adSource == null) return@LaunchedEffect
+        while (true) {
+            ads = adSource.feedAds().orEmpty()
+            delay(30_000L)
+        }
+    }
+    val eligibleAds = ads.filterNot { it.id in hiddenAds }
+    val visibleAds = eligibleAds.take(eligibleAds.firstOrNull()?.frequencyPerSession?.coerceIn(1, 10) ?: 0)
+    val topAds = visibleAds.filter { it.placement == "FEED_TOP" }.take(1)
+    val inlineAds = visibleAds.filter { it.placement == "FEED_INLINE" }
+    LaunchedEffect(listState, userId, adSource) {
+        if (adSource == null || userId == null) return@LaunchedEffect
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
+            val key = info.key as? String ?: return@mapNotNull null
+            if (key.startsWith("feed_ad:")) key.removePrefix("feed_ad:") else null
+        } }.collect { ids ->
+            for (id in ids) if (id !in seenAds && adSource.recordFeedAd(id, "IMPRESSION")) seenAds = seenAds + id
+        }
+    }
+    val hideAd: (OwnerAdRow) -> Unit = { ad ->
+        if (adSource != null && ad.id !in hidingAds) {
+            hidingAds = hidingAds + ad.id
+            scope.launch {
+                try {
+                    if (adSource.hideFeedAd(ad.id)) hiddenAds = hiddenAds + ad.id
+                    else snackbarHost?.showSnackbar("تعذر إخفاء الإعلان، حاول مجدداً")
+                } finally { hidingAds = hidingAds - ad.id }
+            }
+        }
+    }
+    val openAd: (OwnerAdRow) -> Unit = { ad ->
+        if (ad.clickUrl.startsWith("https://", ignoreCase = true)) {
+            runCatching { uriHandler.openUri(ad.clickUrl) }.onSuccess {
+                scope.launch { adSource?.recordFeedAd(ad.id, "CLICK") }
+            }.onFailure { scope.launch { snackbarHost?.showSnackbar("تعذر فتح رابط الإعلان") } }
+        }
+    }
     val shouldLoadMore by remember(listState) {
         derivedStateOf {
             val layout = listState.layoutInfo
@@ -206,7 +256,15 @@ fun HomeScreen(
                 onGathering = onOpenGatherings.takeIf { showGatheringShortcut })
         }
 
+        topAds.forEach { ad ->
+            item(key = "feed_ad:" + ad.id) {
+                FeedAdvertisementCard(ad, { hideAd(ad) }, { openAd(ad) }, ad.id in hidingAds)
+            }
+        }
         if (feed.isEmpty()) {
+            inlineAds.firstOrNull()?.let { ad ->
+                item(key = "feed_ad:" + ad.id) { FeedAdvertisementCard(ad, { hideAd(ad) }, { openAd(ad) }, ad.id in hidingAds) }
+            }
             item {
                 NexaEmptyState(
                     icon = Icons.Filled.Groups,
@@ -216,7 +274,8 @@ fun HomeScreen(
                 )
             }
         } else {
-            items(feed, key = { it.id }) { post ->
+            feed.forEachIndexed { index, post ->
+              item(key = post.id) {
                 val previewFlow = remember(post.id, post.commentCount, userId) { viewModel.observeCommentPreview(post.id, post.commentCount) }
                 val commentPreview by previewFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                 PostCard(
@@ -244,6 +303,15 @@ fun HomeScreen(
                     onOpenPost = { onOpenPost(post.id) },
                     modifier = Modifier.fillMaxWidth()
                 )
+              }
+              // First campaign after three posts; subsequent campaigns at least six posts apart.
+              val adIndex = if (index == minOf(2, feed.lastIndex)) 0
+                  else if (index >= 8 && (index - 2) % 6 == 0) (index - 2) / 6 else -1
+              inlineAds.getOrNull(adIndex)?.let { ad ->
+                  item(key = "feed_ad:" + ad.id) {
+                      FeedAdvertisementCard(ad, { hideAd(ad) }, { openAd(ad) }, ad.id in hidingAds)
+                  }
+              }
             }
         }
     }
