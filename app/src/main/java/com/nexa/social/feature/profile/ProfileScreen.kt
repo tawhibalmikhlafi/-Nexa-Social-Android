@@ -252,6 +252,11 @@ fun ProfileScreen(
     var gridPosts by rememberSaveable(current?.id) { mutableStateOf(false) }
     var previewVisitor by rememberSaveable(current?.id) { mutableStateOf(false) }
     var showArchive by remember { mutableStateOf(false) }
+    var showQr by remember { mutableStateOf(false) }
+    var showReport by remember { mutableStateOf(false) }
+    var reportReason by remember { mutableStateOf(com.nexa.social.domain.model.ReportReason.HARASSMENT) }
+    var reportNote by remember { mutableStateOf("") }
+    var reportBusy by remember { mutableStateOf(false) }
     var showPostAction by remember { mutableStateOf<Post?>(null) }
     var actionBusy by remember { mutableStateOf(false) }
     var reelRows by remember(current?.id) { mutableStateOf<List<com.nexa.social.domain.model.Clip>?>(null) }
@@ -556,6 +561,15 @@ fun ProfileScreen(
         }
     }
 
+    if(showQr)ProfileQrDialog(current.id,{showQr=false},{launchProfileShare(false)})
+    if(showReport)AlertDialog(onDismissRequest={if(!reportBusy)showReport=false},title={Text("الإبلاغ عن الحساب")},text={
+        Column {
+            listOf(com.nexa.social.domain.model.ReportReason.HARASSMENT to "مضايقة",com.nexa.social.domain.model.ReportReason.SPAM to "رسائل مزعجة",com.nexa.social.domain.model.ReportReason.IMPERSONATION to "انتحال شخصية",com.nexa.social.domain.model.ReportReason.OTHER to "سبب آخر").forEach{(reason,label)->
+                Row(Modifier.fillMaxWidth().clickable{reportReason=reason},verticalAlignment=Alignment.CenterVertically){androidx.compose.material3.RadioButton(selected=reportReason==reason,onClick={reportReason=reason});Text(label)}
+            }
+            androidx.compose.material3.OutlinedTextField(reportNote,{reportNote=it.take(1000)},label={Text("تفاصيل اختيارية")})
+        }
+    },confirmButton={TextButton(enabled=!reportBusy,onClick={scope.launch{reportBusy=true;try{val result=safetyRepository.submitReport(com.nexa.social.domain.model.ReportTargetType.USER,current.id,reportReason,reportNote);if(result is Resource.Success<*>){showReport=false;reportNote="";snackbarHost?.showSnackbar("تم إرسال البلاغ")}else snackbarHost?.showSnackbar("تعذر إرسال البلاغ")}finally{reportBusy=false}}}){Text("إرسال")}},dismissButton={TextButton(enabled=!reportBusy,onClick={showReport=false}){Text("إلغاء")}})
     if(showArchive && ownerActions) ProfileArchiveDialog(ownerAdminDataSource,onDismiss={showArchive=false},onChanged={profileRefresh++})
     showPostAction?.let { post ->
         AlertDialog(onDismissRequest={if(!actionBusy)showPostAction=null},title={Text("إدارة المنشور")},text={
@@ -618,6 +632,8 @@ fun ProfileScreen(
                                     }
                                 )
                             }
+                            DropdownMenuItem(text={Text("رمز QR")},onClick={showProfileActions=false;showQr=true})
+                            if(!showOwnerTools&&!isGuest) DropdownMenuItem(text={Text("إبلاغ عن الحساب",color=MaterialTheme.colorScheme.error)},onClick={showProfileActions=false;showReport=true})
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.profile_copy_link)) },
                                 leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
@@ -902,6 +918,7 @@ fun ProfileScreen(
                     }
 
                     Spacer(Modifier.height(NexaSpacing.sm))
+                    if (allowedContent && !current.website.isNullOrBlank() && current.website.startsWith("https://")) Text(current.website, color=MaterialTheme.colorScheme.primary, modifier=Modifier.clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(current.website))) } },maxLines=1,overflow=TextOverflow.Ellipsis)
                     Column(verticalArrangement = Arrangement.spacedBy(NexaSpacing.xxs)) {
                         if (!current.city.isNullOrBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(NexaSpacing.xs)) {
@@ -1049,7 +1066,7 @@ fun ProfileScreen(
         }
         if(ownerActions) item(span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick={showArchive=true},modifier=Modifier.weight(1f)){Text("الأرشيف")}
+                OutlinedButton(onClick={showArchive=true},modifier=Modifier.weight(1f),enabled=remoteMode){Text("الأرشيف")}
                 OutlinedButton(onClick={selectedTab=0;previewVisitor=true},modifier=Modifier.weight(1f)){Text("معاينة الزائر")}
                 OutlinedButton(onClick={launchProfileShare(false)},modifier=Modifier.weight(1f)){Text("مشاركة")}
             }
