@@ -161,6 +161,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
     private val appContext = context.applicationContext
     private val jsonStore = JsonFileStore(appContext)
+    private val offlineReadCache = com.nexa.social.core.storage.OfflineReadCache(appContext)
 
     override val preferenceStorage = PreferenceStorage(appContext)
 
@@ -207,7 +208,8 @@ class DefaultAppContainer(context: Context) : AppContainer {
             http = supabaseHttp,
             accessToken = { supabaseTokens.currentSession()?.accessToken },
             currentUid = { supabaseTokens.currentSession()?.userId },
-            emailProvider = { supabaseTokens.currentSession()?.email }
+            emailProvider = { supabaseTokens.currentSession()?.email },
+            offlineCache = offlineReadCache
         )
     } else {
         null
@@ -311,7 +313,8 @@ class DefaultAppContainer(context: Context) : AppContainer {
             config = supabaseConfig,
             http = supabaseHttp,
             accessToken = { supabaseTokens.currentSession()?.accessToken },
-            currentUid = { supabaseTokens.currentSession()?.userId }
+            currentUid = { supabaseTokens.currentSession()?.userId },
+            offlineCache = offlineReadCache
         )
     } else {
         null
@@ -322,7 +325,8 @@ class DefaultAppContainer(context: Context) : AppContainer {
             http = supabaseHttp,
             accessToken = { supabaseTokens.currentSession()?.accessToken },
             currentUid = { supabaseTokens.currentSession()?.userId },
-            mediaStorage = mediaStorage
+            mediaStorage = mediaStorage,
+            offlineCache = offlineReadCache
         )
     } else {
         null
@@ -343,7 +347,8 @@ class DefaultAppContainer(context: Context) : AppContainer {
             config = supabaseConfig,
             http = supabaseHttp,
             accessToken = { supabaseTokens.currentSession()?.accessToken },
-            currentUid = { supabaseTokens.currentSession()?.userId }
+            currentUid = { supabaseTokens.currentSession()?.userId },
+            offlineCache = offlineReadCache
         )
     } else {
         null
