@@ -57,6 +57,7 @@ internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseReposi
     var balance by remember { mutableStateOf<Long?>(null) }
     var catalog by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var orders by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var competitionAwards by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var equipped by remember { mutableStateOf<JsonObject?>(null) }
     var progress by remember { mutableStateOf<JsonObject?>(null) }
     var radar by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
@@ -107,6 +108,7 @@ internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseReposi
                     "shop","wallet","gifts","identity" -> {
                         val wallet=repo.cityWallet(); balance=wallet?.number("balance"); if(wallet==null)failed=true
                         catalog=read("catalog"); orders=read("orders"); equipped=read("equipped").firstOrNull()
+                        if(section=="wallet")competitionAwards=read("competition_awards")
                         if(section=="identity"){progress=repo.leagueProgress(); if(progress==null)failed=true}
                         if(section=="gifts"){val f=repo.loadMutualFriends(); if(f==null)failed=true; friends=f.orEmpty()}
                     }
@@ -222,7 +224,10 @@ internal fun PulseCityExtras(section:String, repository:SupabaseDailyPulseReposi
                 }
             }
             if(section=="wallet"){
-                item{Text("سجل العمليات",style=MaterialTheme.typography.titleLarge)}
+                item{Text("الجوائز التلقائية",style=MaterialTheme.typography.titleLarge)}
+                if(competitionAwards.isEmpty())item{Text("لا توجد جوائز منافسات مستلمة بعد")}
+                items(competitionAwards,key={it.txt("source_kind")+":"+it.txt("source_id")}){award->PulseGlassCard(accent=cityGold){Text(when(award.txt("source_kind")){"DUEL_DAILY"->"🏆 فوز بتحدي صديق";"CUP"->"🏆 كأس نيكسا";else->"🏅 جائزة منافسة"});Text("+${award.number("coins")} عملة • ${award.txt("created_at").take(10)}",color=cityGold)}}
+                item{Text("سجل المشتريات",style=MaterialTheme.typography.titleLarge)}
                 if(orders.none{it.txt("buyer_id")==uid})item{Text("لا توجد عمليات شراء بعد.")}
                 items(orders.filter{it.txt("buyer_id")==uid},key={it.txt("id")}){o->PulseGlassCard{
                     Text(catalog.firstOrNull{it.txt("id")==o.txt("item_id")}?.txt("title")?:o.txt("item_id"),fontWeight=FontWeight.Bold)
