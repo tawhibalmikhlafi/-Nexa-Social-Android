@@ -99,6 +99,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1468,16 +1473,6 @@ private fun CommentRow(
                     .combinedClickable(onClick = {}, onLongClick = { showActions = true })
                     .padding(vertical = 2.dp)
             ) {
-                if (replyToName != null) {
-                    Text(
-                        text = stringResource(R.string.comment_reply_to_name, replyToName),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(NexaSpacing.xs))
-                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = authorName,
@@ -1492,12 +1487,24 @@ private fun CommentRow(
                     )
                     Text(relativeTimeLabel(comment.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
-                if (comment.text.isNotBlank()) {
+                if (comment.text.isNotBlank() || !replyToName.isNullOrBlank()) {
                     Spacer(Modifier.height(6.dp))
+                    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                    val replyNameColor = if (darkSurface) Color(0xFF64B5FF) else Color(0xFF0055B8)
+                    val replyBodyColor = if (darkSurface) Color.White else Color(0xFF111111)
+                    val inlineReply = buildAnnotatedString {
+                        if (!replyToName.isNullOrBlank()) {
+                            withStyle(SpanStyle(color = replyNameColor, fontWeight = FontWeight.Bold)) {
+                                append(replyToName)
+                            }
+                            if (comment.text.isNotBlank()) append("  ")
+                        }
+                        append(comment.text)
+                    }
                     Text(
-                        text = comment.text,
+                        text = inlineReply,
                         style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = replyBodyColor,
                         maxLines = if (expandedText) Int.MAX_VALUE else 6,
                         overflow = TextOverflow.Ellipsis,
                         onTextLayout = { if (!expandedText) truncatedText = it.hasVisualOverflow }
