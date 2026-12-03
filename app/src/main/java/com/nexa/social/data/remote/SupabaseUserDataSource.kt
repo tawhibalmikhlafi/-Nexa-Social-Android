@@ -97,7 +97,17 @@ class SupabaseUserDataSource(
         if (uid.isBlank()) return null
         val rows = fetchProfiles("select=*&id=eq.${encode(uid)}&limit=1") ?: return null
         val row = rows.firstOrNull() ?: return null
-        val email = if (includePrivate || currentUid() == uid) emailProvider() else null
+        val email = if (currentUid() == uid) emailProvider() else null
+        val token=accessToken()
+        if(token!=null){
+            val response=execute(http.authenticatedRequest("$restUrl/rpc/nexa_profile_personal_fields",token).post(http.jsonBody(JsonObject().apply{addProperty("p_user",uid)})).build())
+            val fields=if(response?.successful==true)runCatching{JsonParser.parseString(response.body).asJsonObject}.getOrNull() else null
+            if(fields!=null){
+                listOf("bio","city","website","place_of_origin","current_residence","birth_date","skills","hobbies").forEach{key->
+                    row.remove(key);fields.get(key)?.let{row.add(key,it)}
+                }
+            }
+        }
         return SupabaseUserMapper.toUser(row, email)
     }
 
@@ -203,8 +213,11 @@ class SupabaseUserDataSource(
             add("hobbies", com.google.gson.JsonArray().apply { hobbies.forEach { add(it) } })
             addProperty("updated_at", Instant.now().toString())
         }
-        val failure = patchProfile(uid, body)
-        if (failure != null) return Resource.Failure(failure)
+        if(currentUid()!=uid)return Resource.Failure(FailureReason.PERMISSION_DENIED)
+        val token=accessToken()?:return Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+        val response=execute(http.authenticatedRequest("$restUrl/rpc/nexa_profile_update_details",token).post(http.jsonBody(JsonObject().apply{add("p_values",body)})).build())?:return Resource.Failure(FailureReason.NETWORK)
+        if(!response.successful)return Resource.Failure(http.failureReason(response))
+        if(response.body.trim()!="true")return Resource.Failure(FailureReason.GENERIC)
         val profile = getProfile(uid, includePrivate = true)
             ?: return Resource.Failure(FailureReason.GENERIC)
         return Resource.Success(profile)
