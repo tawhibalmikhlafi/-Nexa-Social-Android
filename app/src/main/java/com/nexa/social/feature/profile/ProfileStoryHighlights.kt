@@ -31,6 +31,10 @@ internal fun ProfileStoryHighlights(profileId:String,owner:Boolean,activeStory:(
     var archive by remember(profileId){mutableStateOf<List<JsonObject>?>(null)}
     var showArchive by remember(profileId){mutableStateOf(false)}
     var selected by remember(profileId){mutableStateOf<JsonObject?>(null)}
+    var album by remember(profileId){mutableStateOf<String?>(null)}
+    var albumRename by remember(profileId){mutableStateOf(false)}
+    var albumTitle by remember(profileId){mutableStateOf("")}
+    val albums=highlights.orEmpty().groupBy{it.profileValue("title").orEmpty().ifBlank{"قصص مميزة"}}
     var edit by remember(profileId){mutableStateOf<JsonObject?>(null)}
     var title by remember(profileId){mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
@@ -47,15 +51,33 @@ internal fun ProfileStoryHighlights(profileId:String,owner:Boolean,activeStory:(
             if(owner&&highlights==null)Text("تعذر تحميل القصص المميزة",color=MaterialTheme.colorScheme.onSurfaceVariant)
             LazyRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
                 if(owner)item{Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.clickable(onClick=activeStory)){Box(Modifier.size(60.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),contentAlignment=Alignment.Center){Text("+",style=MaterialTheme.typography.headlineMedium)};Text("قصة جديدة",style=MaterialTheme.typography.labelSmall)}}
-                items(highlights.orEmpty(),key={it.profileValue("id").orEmpty()}){row->
-                    Column(Modifier.width(75.dp).clickable{selected=row},horizontalAlignment=Alignment.CenterHorizontally){
-                        StoryThumb(row,Modifier.size(60.dp).clip(CircleShape))
-                        Text(row.profileValue("title").orEmpty(),maxLines=1,style=MaterialTheme.typography.labelSmall)
+                items(albums.entries.toList(),key={it.key}){entry->
+                    Column(Modifier.width(85.dp).clickable{album=entry.key},horizontalAlignment=Alignment.CenterHorizontally){
+                        StoryThumb(entry.value.first(),Modifier.size(60.dp).clip(CircleShape))
+                        Text(entry.key,maxLines=1,style=MaterialTheme.typography.labelSmall)
+                        Text(entry.value.size.toString()+" قصة",style=MaterialTheme.typography.labelSmall)
                     }
                 }
             }
         }
     }
+    album?.let{name->
+        AlertDialog(onDismissRequest={album=null},title={Text(name)},text={
+            Column{
+                if(owner)TextButton(onClick={albumTitle=name;albumRename=true}){Text("إعادة تسمية الألبوم")}
+                LazyColumn(Modifier.heightIn(max=350.dp)){
+                    items(albums[name].orEmpty(),key={it.profileValue("id").orEmpty()}){row->
+                        Row(Modifier.fillMaxWidth().clickable{selected=row;album=null}.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                            StoryThumb(row,Modifier.size(64.dp).clip(CircleShape))
+                            Column(Modifier.weight(1f).padding(8.dp)){Text(row.profileValue("text").orEmpty().ifBlank{"قصة مصورة"},maxLines=2);Text(row.profileValue("created_at").orEmpty().take(10),style=MaterialTheme.typography.labelSmall)}
+                            if(owner)TextButton(onClick={edit=row;title=name;album=null}){Text("نقل / إزالة")}
+                        }
+                    }
+                }
+            }
+        },confirmButton={TextButton(onClick={album=null}){Text("إغلاق")}})
+    }
+    if(albumRename&&owner)AlertDialog(onDismissRequest={if(!busy)albumRename=false},title={Text("اسم الألبوم")},text={Column{OutlinedTextField(albumTitle,{albumTitle=it.take(40)},singleLine=true);if(status.isNotBlank())Text(status)}},confirmButton={TextButton(enabled=!busy&&albumTitle.isNotBlank(),onClick={scope.launch{busy=true;try{if(source?.renameProfileAlbum(album.orEmpty(),albumTitle.trim())==true){album=albumTitle.trim();albumRename=false;reload++;status=""}else status="تعذرت إعادة التسمية"}finally{busy=false}}}){Text("حفظ")}},dismissButton={TextButton(enabled=!busy,onClick={albumRename=false}){Text("إلغاء")}})
     if(showArchive&&owner)AlertDialog(onDismissRequest={showArchive=false},title={Text("أرشيف القصص")},text={
         Column{
             if(archive==null)Text("جارٍ التحميل أو تعذر الاتصال")
@@ -80,7 +102,7 @@ internal fun ProfileStoryHighlights(profileId:String,owner:Boolean,activeStory:(
             row.profileValue("text")?.takeIf{it.isNotBlank()}?.let{Text(it)}
         }
     },confirmButton={TextButton(onClick={selected=null}){Text("إغلاق")}},dismissButton={if(owner)TextButton(onClick={edit=row;title=row.profileValue("title").orEmpty();selected=null}){Text("إدارة")}})}
-    edit?.let{row->AlertDialog(onDismissRequest={if(!busy)edit=null},title={Text("قصة مميزة")},text={Column{OutlinedTextField(title,{title=it.take(40)},label={Text("اسم القصة المميزة")},singleLine=true);if(status.isNotBlank())Text(status,color=MaterialTheme.colorScheme.error)}},confirmButton={TextButton(enabled=!busy&&title.isNotBlank(),onClick={scope.launch{busy=true;try{if(source?.profileHighlight(row.profileValue("id").orEmpty(),title.trim())==true){reload++;edit=null;status=""}else status="تعذر الحفظ"}finally{busy=false}}}){Text("حفظ")}},dismissButton={Row{if(row.profileValue("title")!=null)TextButton(enabled=!busy,onClick={scope.launch{busy=true;try{if(source?.profileHighlight(row.profileValue("id").orEmpty(),null)==true){reload++;edit=null;status=""}else status="تعذر الإزالة"}finally{busy=false}}}){Text("إزالة التمييز")};TextButton(enabled=!busy,onClick={edit=null;status=""}){Text("إلغاء")}}})}
+    edit?.let{row->AlertDialog(onDismissRequest={if(!busy)edit=null},title={Text("قصة مميزة")},text={Column{OutlinedTextField(title,{title=it.take(40)},label={Text("اسم ألبوم جديد أو موجود")},singleLine=true);albums.keys.forEach{existing->TextButton(onClick={title=existing}){Text(existing)}};if(status.isNotBlank())Text(status,color=MaterialTheme.colorScheme.error)}},confirmButton={TextButton(enabled=!busy&&title.isNotBlank(),onClick={scope.launch{busy=true;try{if(source?.profileHighlight(row.profileValue("id").orEmpty(),title.trim())==true){reload++;edit=null;status=""}else status="تعذر الحفظ"}finally{busy=false}}}){Text("حفظ")}},dismissButton={Row{if(row.profileValue("title")!=null)TextButton(enabled=!busy,onClick={scope.launch{busy=true;try{if(source?.profileHighlight(row.profileValue("id").orEmpty(),null)==true){reload++;edit=null;status=""}else status="تعذر الإزالة"}finally{busy=false}}}){Text("إزالة التمييز")};TextButton(enabled=!busy,onClick={edit=null;status=""}){Text("إلغاء")}}})}
 }
 
 @Composable private fun StoryThumb(row:JsonObject,modifier:Modifier,scale:ContentScale=ContentScale.Crop){
