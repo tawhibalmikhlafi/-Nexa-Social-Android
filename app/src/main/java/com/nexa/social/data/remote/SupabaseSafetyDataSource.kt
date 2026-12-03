@@ -56,8 +56,8 @@ class SupabaseSafetyDataSource(
             addProperty("created_at", Instant.now().toString())
         }
         val response = http.execute(
-            http.authenticatedRequest("$restUrl/blocks", token)
-                .header("Prefer", "resolution=merge-duplicates,return=minimal")
+            http.authenticatedRequest("$restUrl/blocks?on_conflict=blocker_id,blocked_id", token)
+                .header("Prefer", "resolution=ignore-duplicates,return=minimal")
                 .post(http.jsonBody(body))
                 .build()
         ).getOrNull()
