@@ -1,6 +1,7 @@
 package com.nexa.social.feature.pulse
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -118,7 +119,9 @@ fun PulseScreen(
     onMyProfile: () -> Unit = {},
     onAI: () -> Unit = {}
 ) {
-    var leagueSection by rememberSaveable { mutableStateOf<String?>(null) }
+    var cityTab by rememberSaveable { mutableStateOf(PulseCityTab.TODAY) }
+    var cityStack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val leagueSection = cityStack.lastOrNull()
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val archive by viewModel.archiveState.collectAsStateWithLifecycle()
     var showArchive by rememberSaveable { mutableStateOf(false) }
@@ -180,20 +183,47 @@ fun PulseScreen(
         scope.launch { listState.animateScrollToItem(index) }
     }
 
+    val popCity: () -> Unit = {
+        if (cityStack.isNotEmpty()) cityStack = ArrayList(cityStack.dropLast(1))
+        else if (cityTab != PulseCityTab.TODAY) cityTab = PulseCityTab.TODAY
+        else onBack()
+    }
+    val openCity: (String) -> Unit = { key ->
+        when {
+            key.startsWith("tab:") -> {
+                cityTab = PulseCityTab.valueOf(key.removePrefix("tab:"))
+                cityStack = arrayListOf()
+            }
+            key == "notifications" -> onNotifications()
+            key == "archive" -> { cityStack = ArrayList(cityStack + "daily"); openArchive() }
+            else -> if(cityStack.lastOrNull()!=key) cityStack = ArrayList(cityStack + key)
+        }
+    }
+    BackHandler(enabled = cityStack.isNotEmpty() || cityTab != PulseCityTab.TODAY, onBack = popCity)
     MaterialTheme(colorScheme = PulsePalette.scheme) {
+    Column(Modifier.fillMaxSize().background(PulseCityDesign.background)) {
+    Box(Modifier.weight(1f).fillMaxWidth()) {
     val activeLeague = leagueSection
-    if (activeLeague != null) {
-        PulseLeagueScreen(section = activeLeague, repository = viewModel.leagueRepository,
-            onBack = { leagueSection = null }, onSection = { leagueSection = it },
-            onProfile = onOpenProfile, onFriendChallenges = { leagueSection = null; showFriendChallengeDialog = true },
-            onAI = onAI)
+    if (activeLeague == null) {
+        PulseCityDashboard(cityTab,prompt?.title,prompt?.description,openCity)
+    } else if(activeLeague in setOf("community","media")) {
+        PulseCityCommunity(popCity,openCity,media=activeLeague=="media")
+    } else if(activeLeague in setOf("calendar","missions","passport","museum","inventory")) {
+        PulseCityHistory(activeLeague,viewModel.leagueRepository,popCity,openCity)
+    } else if (activeLeague != "daily") {
+        androidx.compose.runtime.key(activeLeague) {
+            PulseLeagueScreen(section = activeLeague, repository = viewModel.leagueRepository,
+                onBack = popCity, onSection = openCity,
+                onProfile = onOpenProfile, onFriendChallenges = { cityStack = ArrayList(cityStack + "daily"); showFriendChallengeDialog = true },
+                onAI = onAI)
+        }
     } else {
     Column(modifier = Modifier.fillMaxSize().background(
         Brush.verticalGradient(listOf(PulsePalette.Night, Color(0xFF151337), PulsePalette.Night))
     )) {
         NexaTopBar(
             title = stringResource(R.string.pulse_title),
-            onBack = onBack,
+            onBack = popCity,
             actions = {
                 IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, contentDescription = pulseText("بحث", "Search")) }
                 IconButton(onClick = onNotifications) { Icon(Icons.Filled.Notifications, contentDescription = pulseText("الإشعارات", "Notifications")) }
@@ -401,7 +431,7 @@ fun PulseScreen(
             }
             item {
                 Column(Modifier.padding(horizontal = NexaSpacing.lg), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PulseLeagueLauncher(onOpen = { leagueSection = it })
+                    PulseLeagueLauncher(onOpen = openCity)
                     PulseGlassCard(accent = PulsePalette.Pink) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("⚔️", fontSize = 38.sp)
@@ -863,6 +893,9 @@ fun PulseScreen(
         )
     }
     } // Daily Pulse
+    } // weighted content
+    PulseCityNav(cityTab) { tab -> cityTab=tab; cityStack=arrayListOf() }
+    } // city shell
     } // Pulse-only MaterialTheme
 
 }
