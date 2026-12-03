@@ -5,6 +5,8 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.nexa.social.core.supabase.SupabaseHttp
 import com.nexa.social.core.common.Ids
+import com.nexa.social.core.common.FailureReason
+import com.nexa.social.core.common.Resource
 import com.nexa.social.core.supabase.string
 import com.nexa.social.domain.model.Community
 import com.nexa.social.domain.model.CommunityCategory
@@ -118,10 +120,10 @@ class SupabaseWorldDataSource(
         }
     }
 
-    suspend fun create(name: String, description: String, category: CommunityCategory, privacy: WorldPrivacy, rules: List<String>): Community? =
+    suspend fun create(name: String, description: String, category: CommunityCategory, privacy: WorldPrivacy, rules: List<String>): Resource<Community> =
         withContext(Dispatchers.IO) {
-            val access = token() ?: return@withContext null
-            val userId = uid() ?: return@withContext null
+            val access = token() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            val userId = uid() ?: return@withContext Resource.Failure(FailureReason.NOT_AUTHENTICATED)
             val payload = JsonObject().apply {
                 addProperty("owner_id", userId)
                 addProperty("name", name.trim())
@@ -133,11 +135,11 @@ class SupabaseWorldDataSource(
             val request = http.authenticatedRequest(endpoint, access)
                 .header("Prefer", "return=representation")
                 .post(http.jsonBody(payload)).build()
-            val response = http.execute(request).getOrNull() ?: return@withContext null
-            if (!response.successful) return@withContext null
+            val response = http.execute(request).getOrElse { return@withContext Resource.Failure(http.transportFailure(it)) }
+            if (!response.successful) return@withContext Resource.Failure(http.failureReason(response))
             val row = runCatching { JsonParser.parseString(response.body).asJsonArray.first().asJsonObject }.getOrNull()
-                ?: return@withContext null
-            mapWorld(row, userId)
+                ?: return@withContext Resource.Failure(FailureReason.GENERIC)
+            Resource.Success(mapWorld(row, userId))
         }
 
     suspend fun setMembership(worldId: String, joined: Boolean): Boolean = withContext(Dispatchers.IO) {
