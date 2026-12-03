@@ -1,6 +1,16 @@
 package com.nexa.social.feature.messages
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Surface
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -21,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -141,6 +152,7 @@ fun MessagesScreen(
     val pullRefreshState=rememberPullRefreshState(refreshing,viewModel::refreshInbox)
     val online by viewModel.online.collectAsStateWithLifecycle(initialValue=true)
     val accountId by viewModel.accountId.collectAsStateWithLifecycle()
+    var searchExpanded by rememberSaveable(accountId){mutableStateOf(false)}
     val context=androidx.compose.ui.platform.LocalContext.current
     val draftStore=remember(context.applicationContext){ChatLocalPreferences(context.applicationContext)}
     val drafts by androidx.compose.runtime.produceState<Map<String,String>>(emptyMap(),accountId,conversations){value=emptyMap();val uid=accountId;if(uid!=null)value=conversations.take(150).mapNotNull{c->draftStore.read(uid,c.id).takeIf{it.isNotBlank()}?.let{c.id to it}}.toMap()}
@@ -152,8 +164,11 @@ fun MessagesScreen(
     var noteDraft by rememberSaveable { mutableStateOf("") }
     var noteVisibility by rememberSaveable { mutableStateOf("FOLLOWING") }
     var noteDuration by rememberSaveable { mutableStateOf(24) }
-    var selectedNote by remember { mutableStateOf<UserNote?>(null) }
-    var noteReply by rememberSaveable { mutableStateOf("") }
+    var selectedNote by remember(accountId) { mutableStateOf<UserNote?>(null) }
+    var noteReply by rememberSaveable(accountId) { mutableStateOf("") }
+    var noteInteractionBusy by remember(accountId){mutableStateOf(false)}
+    var noteInteractionStatus by remember(accountId){mutableStateOf("")}
+    LaunchedEffect(accountId){showNotesEditor=false;noteDraft="";viewModel.setSearch("")}
     val roomSource = com.nexa.social.core.ui.rememberAppContainer().ownerAdminDataSource
     var restrictedIds by remember(accountId) { mutableStateOf(emptySet<String>()) }
     androidx.compose.runtime.LaunchedEffect(accountId,online,roomSource,refreshing) {
@@ -229,82 +244,52 @@ fun MessagesScreen(
                 }
             )
         }
-        if (selectedNote != null) {
-            val note = selectedNote!!
-            AlertDialog(
-                onDismissRequest = { selectedNote = null; noteReply = "" },
-                title = { Text(note.displayName + " · @" + note.username) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(note.note, style = MaterialTheme.typography.titleMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("❤️", "😂", "🔥", "👏", "😍").forEach { emoji ->
-                                TextButton(onClick = { viewModel.interactWithNote(note.userId, "REACTION", emoji) }) { Text(emoji, fontSize = 20.sp) }
-                            }
+        selectedNote?.let { note ->
+            AlertDialog(onDismissRequest={if(!noteInteractionBusy){selectedNote=null;noteReply=""}},
+                title={Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    NotePortrait(note.displayName,note.avatarUrl,44.dp)
+                    Column(Modifier.weight(1f)){Text(note.displayName,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Bold);Text("@"+note.username,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                }},
+                text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+                    Surface(shape=RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()){
+                        Column(Modifier.padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            Text(note.note,style=MaterialTheme.typography.titleLarge,textAlign=TextAlign.Center,color=MaterialTheme.colorScheme.onSurface)
+                            Text(noteRemaining(note),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        OutlinedTextField(value = noteReply, onValueChange = { noteReply = it.take(200) }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("اكتب رداً على الملاحظة") }, trailingIcon = {
-                            TextButton(enabled = noteReply.isNotBlank(), onClick = { viewModel.interactWithNote(note.userId, "REPLY", noteReply) { if (it) { noteReply = ""; selectedNote = null } } }) { Text("إرسال") }
-                        })
                     }
-                },
-                confirmButton = { TextButton(onClick = { selectedNote = null }) { Text("إغلاق") } }
-            )
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
+                        listOf("❤️","😂","🔥","👏","😍").forEach{emoji->
+                            Surface(shape=CircleShape,color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.size(43.dp).clip(CircleShape).clickable(enabled=!noteInteractionBusy){
+                                noteInteractionBusy=true;noteInteractionStatus=""
+                                viewModel.interactWithNote(note.userId,"REACTION",emoji){ok->noteInteractionBusy=false;noteInteractionStatus=if(ok)"تم إرسال التفاعل" else "تعذر إرسال التفاعل"}
+                            }){Box(contentAlignment=Alignment.Center){Text(emoji,fontSize=21.sp)}}
+                        }
+                    }
+                    OutlinedTextField(value=noteReply,onValueChange={noteReply=it.take(200)},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp),placeholder={Text("ردّ على الملاحظة")},maxLines=3,enabled=!noteInteractionBusy)
+                    if(noteInteractionBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if(noteInteractionStatus.isNotBlank())Text(noteInteractionStatus,color=MaterialTheme.colorScheme.onSurface)
+                }},confirmButton={Button(enabled=noteReply.isNotBlank()&&!noteInteractionBusy,onClick={
+                    noteInteractionBusy=true;viewModel.interactWithNote(note.userId,"REPLY",noteReply){ok->noteInteractionBusy=false;if(ok){noteReply="";selectedNote=null}else noteInteractionStatus="تعذر إرسال الرد"}
+                }){Text("إرسال الرد")}},dismissButton={TextButton(enabled=!noteInteractionBusy,onClick={selectedNote=null;noteReply=""}){Text("إغلاق")}})
         }
-        if (showNotesEditor) {
-            AlertDialog(
-                onDismissRequest = { if (!noteSaving) { showNotesEditor = false; viewModel.clearNoteError() } },
-                title = { Text("ملاحظتك") },
-                text = {
-                    Column {
-                        Text("شارك فكرة قصيرة تظهر لأصدقائك في شاشة الرسائل لمدة 24 ساعة.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                        Text("من يمكنه مشاهدة الملاحظة؟", fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            listOf("FOLLOWING" to "الذين تتابعهم", "FOLLOWERS" to "المتابعين", "EVERYONE" to "الجميع").forEach { (value, label) ->
-                                TextButton(onClick = { noteVisibility = value }) { Text(if (noteVisibility == value) "✓ " + label else label, fontSize = 10.sp) }
-                            }
-                        }
-                        Text("مدة ظهور الملاحظة", fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            listOf(1, 6, 12, 24, 48).forEach { hours ->
-                                TextButton(onClick = { noteDuration = hours }) { Text((if (noteDuration == hours) "✓ " else "") + hours + "س", fontSize = 10.sp) }
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedTextField(
-                            value = noteDraft,
-                            onValueChange = { noteDraft = it.take(60) },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("بماذا تفكر؟") },
-                            supportingText = { Text("${noteDraft.length}/60") },
-                            maxLines = 3,
-                            enabled = !noteSaving
-                        )
-                        if (noteError != null) {
-                            Text(noteError.orEmpty(), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                        }
+        if(showNotesEditor){
+            AlertDialog(onDismissRequest={if(!noteSaving){showNotesEditor=false;viewModel.clearNoteError()}},
+                title={Text("ملاحظتك",fontWeight=FontWeight.Bold)},
+                text={Column(Modifier.heightIn(max=460.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                    Text("شارك فكرة قصيرة مع الجمهور الذي تختاره.",color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodyMedium)
+                    OutlinedTextField(value=noteDraft,onValueChange={noteDraft=it.take(60)},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(18.dp),placeholder={Text("بماذا تفكر؟")},supportingText={Text("${noteDraft.length}/60")},maxLines=4,enabled=!noteSaving)
+                    Text("الجمهور",fontWeight=FontWeight.SemiBold)
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        listOf("FOLLOWING" to "من تتابعهم","FOLLOWERS" to "المتابعون","EVERYONE" to "الجميع").forEach{(code,label)->FilterChip(selected=noteVisibility==code,onClick={noteVisibility=code},label={Text(label)},enabled=!noteSaving)}
                     }
-                },
-                confirmButton = {
-                    TextButton(
-                        enabled = !noteSaving,
-                        onClick = {
-                            viewModel.saveNote(noteDraft, noteVisibility, noteDuration) { success ->
-                                if (success) showNotesEditor = false
-                            }
-                        }
-                    ) { Text(if (noteSaving) "جارٍ الحفظ..." else "مشاركة") }
-                },
-                dismissButton = {
-                    Row {
-                        if (myNote.isNotBlank()) {
-                            TextButton(enabled = !noteSaving, onClick = {
-                                viewModel.saveNote("") { success -> if (success) { noteDraft = ""; showNotesEditor = false } }
-                            }) { Text("حذف") }
-                        }
-                        TextButton(onClick = { showNotesEditor = false; viewModel.clearNoteError() }, enabled = !noteSaving) { Text("إلغاء") }
+                    Text("مدة الظهور",fontWeight=FontWeight.SemiBold)
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        listOf(1,6,12,24,48).forEach{hours->FilterChip(selected=noteDuration==hours,onClick={noteDuration=hours},label={Text("$hours س")},enabled=!noteSaving)}
                     }
-                }
-            )
+                    if(noteSaving)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    noteError?.let{Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)}
+                }},confirmButton={Button(enabled=!noteSaving&&noteDraft.isNotBlank(),onClick={viewModel.saveNote(noteDraft,noteVisibility,noteDuration){if(it)showNotesEditor=false}}){Text(if(noteSaving)"جارٍ الحفظ…" else "مشاركة")}},
+                dismissButton={Row{if(myNote.isNotBlank())TextButton(enabled=!noteSaving,onClick={viewModel.saveNote(""){if(it){noteDraft="";showNotesEditor=false}}}){Text("حذف",color=MaterialTheme.colorScheme.error)};TextButton(enabled=!noteSaving,onClick={showNotesEditor=false;viewModel.clearNoteError()}){Text("إلغاء")}}})
         }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -330,15 +315,16 @@ fun MessagesScreen(
                         unreadCount = unreadNotifications,
                         onOpenProfile = onOpenProfile,
                         onNotifications = onNotifications,
-                        onSettings = onNotificationSettings
+                        onSettings = onNotificationSettings,
+                        onSearchClick={searchExpanded=!searchExpanded;if(!searchExpanded)viewModel.setSearch("")}
                     )
                 }
                 if(!online)item{Text("دون اتصال • عرض المحادثات المحمّلة",color=MaterialTheme.colorScheme.onSurface,modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp),fontSize=12.sp)}
-                item {
+                if(searchExpanded || search.isNotBlank()) item {
                     SearchBarSection(
                         search = search,
                         onSearchChange = viewModel::setSearch,
-                        onSearchClick = onSearch
+                        onSearchClick = {searchExpanded=false;viewModel.setSearch("")}
                     )
                 }
 
@@ -406,17 +392,18 @@ fun MessagesScreen(
                         Text(bulkActionMessage.orEmpty(), modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
                 }
-                if (!showArchived && !unreadOnly && !pinnedOnly && search.isBlank()) item {
+                if (!showRestricted && !showArchived && !unreadOnly && !pinnedOnly && !selectionMode && search.isBlank() && !searchExpanded) item {
                     NotesSection(
                         notes = notes,
-                        currentUserId = viewModel.currentUserId,
+                        currentUserId = accountId,
                         onMyNoteClick = {
                             noteDraft = myNote
-                            notes.firstOrNull { it.userId == viewModel.currentUserId }?.let { noteVisibility = it.visibility; noteDuration = it.durationHours }
+                            val own=notes.firstOrNull { it.userId == accountId }
+                            noteVisibility=own?.visibility?:"FOLLOWING";noteDuration=own?.durationHours?:24
                             viewModel.clearNoteError()
                             showNotesEditor = true
                         },
-                        onNoteClick = { selectedNote = it }
+                        onNoteClick = { noteReply="";noteInteractionStatus="";selectedNote = it }
                     )
                 }
                 item {
@@ -502,7 +489,8 @@ fun TopBarSection(
     unreadCount: Int,
     onOpenProfile: () -> Unit,
     onNotifications: () -> Unit,
-    onSettings: () -> Unit = {}
+    onSettings: () -> Unit = {},
+    onSearchClick: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
@@ -521,6 +509,7 @@ fun TopBarSection(
 
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick=onSearchClick,modifier=Modifier.size(44.dp)) { Icon(Icons.Default.Search,"بحث المحادثات",modifier=Modifier.size(19.dp),tint=MaterialTheme.colorScheme.onSurface) }
             IconButton(onClick = onSettings) {
                 Icon(
                     Icons.Filled.Settings,
@@ -558,31 +547,20 @@ fun TopBarSection(
 }
 
 @Composable
-fun SearchBarSection(
-    search: String,
-    onSearchChange: (String) -> Unit,
-    onSearchClick: () -> Unit
-) {
-    OutlinedTextField(
-        value = search,
-        onValueChange = onSearchChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        placeholder = { Text("ابحث عن محادثة أو محتوى رسالة...", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "بحث", tint = MaterialTheme.colorScheme.onSurface) },
-        trailingIcon = { if(search.isNotEmpty()) IconButton(onClick={onSearchChange("")}){Icon(Icons.Default.Close,contentDescription="مسح البحث")} },
-        singleLine = true,
-        shape = RoundedCornerShape(12.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-            focusedTextColor = MaterialTheme.colorScheme.onSurface,
-            unfocusedTextColor = MaterialTheme.colorScheme.onSurface
-        )
-    )
+fun SearchBarSection(search:String,onSearchChange:(String)->Unit,onSearchClick:()->Unit){
+    val focus=remember{FocusRequester()}
+    LaunchedEffect(Unit){focus.requestFocus()}
+    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=4.dp).height(44.dp)
+        .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+        .border(1.dp,MaterialTheme.colorScheme.outline.copy(alpha=.4f),RoundedCornerShape(16.dp))
+        .padding(start=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        Icon(Icons.Default.Search,null,modifier=Modifier.size(18.dp),tint=MaterialTheme.colorScheme.onSurface)
+        BasicTextField(value=search,onValueChange=onSearchChange,singleLine=true,modifier=Modifier.weight(1f).focusRequester(focus),
+            textStyle=MaterialTheme.typography.bodyMedium.copy(color=MaterialTheme.colorScheme.onSurface),
+            cursorBrush=SolidColor(MaterialTheme.colorScheme.primary),
+            decorationBox={inner->Box{if(search.isBlank())Text("ابحث عن محادثة أو رسالة",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant);inner()}})
+        IconButton(onClick=onSearchClick,modifier=Modifier.size(44.dp)){Icon(Icons.Default.Close,"إغلاق البحث",modifier=Modifier.size(18.dp))}
+    }
 }
 
 @Composable
@@ -710,113 +688,61 @@ fun ChatListItem(
 
 
 @Composable
-private fun NotesSection(
-    notes: List<UserNote>,
-    currentUserId: String?,
-    onMyNoteClick: () -> Unit,
-    onNoteClick: (UserNote) -> Unit
-) {
-    val ordered = notes.filterNot { it.userId == currentUserId } 
-        .let { others -> listOfNotNull(notes.firstOrNull { it.userId == currentUserId }) + others }
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("الملاحظات", color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Text("ملاحظات مؤقتة", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+private fun noteRemaining(note:UserNote):String{
+    var now by remember(note.expiresAt){mutableStateOf(java.time.Instant.now())}
+    LaunchedEffect(note.expiresAt){while(true){kotlinx.coroutines.delay(60000);now=java.time.Instant.now()}}
+    val end=runCatching{java.time.Instant.parse(note.expiresAt.orEmpty())}.getOrNull()?:return "ملاحظة مؤقتة"
+    val minutes=java.time.Duration.between(now,end).toMinutes()
+    return when{end<=now->"انتهت";minutes<1->"أقل من دقيقة";minutes<60->"متبقي $minutes د";else->"متبقي ${minutes/60} س"}
+}
+
+@Composable
+private fun NotePortrait(title:String,url:String?,size:androidx.compose.ui.unit.Dp){
+    Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),contentAlignment=Alignment.Center){
+        if(!url.isNullOrBlank())AsyncImage(url,title,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+        else Text(initialsOf(title),color=MaterialTheme.colorScheme.onPrimaryContainer,fontWeight=FontWeight.Bold,fontSize=16.sp)
+    }
+}
+
+@Composable
+private fun NotesSection(notes:List<UserNote>,currentUserId:String?,onMyNoteClick:()->Unit,onNoteClick:(UserNote)->Unit){
+    var now by remember{mutableStateOf(java.time.Instant.now())}
+    LaunchedEffect(Unit){while(true){kotlinx.coroutines.delay(60000);now=java.time.Instant.now()}}
+    val active=notes.filter{note->runCatching{java.time.Instant.parse(note.expiresAt.orEmpty()).isAfter(now)}.getOrDefault(true)}
+    val own=active.firstOrNull{it.userId==currentUserId}
+    val others=active.filterNot{it.userId==currentUserId}.distinctBy{it.userId}
+    Column(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically){
+            Text("الملاحظات",color=MaterialTheme.colorScheme.onSurface,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Text("لحظات قصيرة",color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
         }
-        Spacer(Modifier.height(10.dp))
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item(key = "my-note") {
-                NoteAvatar(
-                    title = ordered.firstOrNull { it.userId == currentUserId }?.displayName ?: "ملاحظتك",
-                    note = ordered.firstOrNull { it.userId == currentUserId }?.note.orEmpty(),
-                    avatarUrl = ordered.firstOrNull { it.userId == currentUserId }?.avatarUrl,
-                    isMine = true,
-                    onClick = onMyNoteClick
-                )
-            }
-            items(ordered.filterNot { it.userId == currentUserId }.distinctBy { it.userId }, key = { "note:${it.userId}" }) { entry ->
-                NoteAvatar(
-                    title = entry.displayName,
-                    note = entry.note,
-                    avatarUrl = entry.avatarUrl,
-                    isMine = false,
-                    onClick = { onNoteClick(entry) }
-                )
-            }
+        LazyRow(contentPadding=PaddingValues(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            if(currentUserId!=null)item(key="my-note"){NoteAvatar(own,true,onMyNoteClick)}
+            items(others,key={"note:"+it.userId}){note->NoteAvatar(note,false){onNoteClick(note)}}
         }
     }
 }
 
 @Composable
-private fun NoteAvatar(
-    title: String,
-    note: String,
-    avatarUrl: String?,
-    isMine: Boolean,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier.width(76.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(modifier = Modifier.height(66.dp).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-            if (note.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(43.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(if (isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-                        .padding(horizontal = 5.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = note,
-                        color = if (isMine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                        fontSize = 10.sp,
-                        lineHeight = 12.sp,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            } else if (isMine) {
-                Box(
-                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(40.dp)
-                        .clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), RoundedCornerShape(13.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("+ اكتب ملاحظة", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
-            }
-            Box(
-                modifier = Modifier.size(42.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(if (isMine) 2.dp else 1.dp, if (isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!avatarUrl.isNullOrBlank()) {
-                    AsyncImage(model = avatarUrl, contentDescription = title, modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-                } else {
-                    Text(title.take(1).ifBlank { "N" }, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
-                }
-            }
+private fun NoteAvatar(note:UserNote?,isMine:Boolean,onClick:()->Unit){
+    val shape=RoundedCornerShape(18.dp)
+    val accent=MaterialTheme.colorScheme.primary
+    Column(Modifier.width(108.dp).clip(shape).clickable(onClick=onClick).background(MaterialTheme.colorScheme.surfaceVariant)
+        .border(1.dp,if(isMine)accent.copy(alpha=.75f) else MaterialTheme.colorScheme.outline.copy(alpha=.32f),shape)
+        .padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)){
+        Box(Modifier.fillMaxWidth().height(53.dp).clip(RoundedCornerShape(12.dp))
+            .background(if(isMine)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+            .padding(horizontal=6.dp,vertical=4.dp),contentAlignment=Alignment.Center){
+            Text(note?.note?.takeIf{it.isNotBlank()}?:"أضف ملاحظة",fontSize=12.sp,lineHeight=15.sp,
+                color=if(isMine)MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                fontWeight=FontWeight.Medium,textAlign=TextAlign.Center,maxLines=3,overflow=TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.height(5.dp))
-        Text(
-            text = if (isMine) "ملاحظتك" else title,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Box(contentAlignment=Alignment.Center){
+            NotePortrait(note?.displayName?:"أنا",note?.avatarUrl,44.dp)
+            if(isMine)Box(Modifier.align(Alignment.BottomEnd).offset(x=4.dp,y=2.dp).size(19.dp).background(accent,CircleShape).border(1.dp,MaterialTheme.colorScheme.surface,CircleShape),contentAlignment=Alignment.Center){Icon(if(note==null)Icons.Default.Add else Icons.Outlined.Edit,null,tint=MaterialTheme.colorScheme.onPrimary,modifier=Modifier.size(12.dp))}
+        }
+        Text(if(isMine)"ملاحظتك" else note?.displayName.orEmpty(),color=MaterialTheme.colorScheme.onSurface,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+        Text(if(note!=null)noteRemaining(note) else "شارك الآن",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=10.sp,maxLines=1)
     }
 }
