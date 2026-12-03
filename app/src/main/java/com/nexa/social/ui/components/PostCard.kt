@@ -33,6 +33,11 @@ import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.ThumbUpOffAlt
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.AddCircleOutline
+import com.nexa.social.feature.post.relativeTimeLabel
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.People
@@ -97,17 +102,19 @@ fun PostCard(
     onOpenPost: () -> Unit = {},
     modifier: Modifier = Modifier,
     commentPreview: List<PostComment> = emptyList(),
-    previewLimit: Int = 2
+    previewLimit: Int = 2,
+    onQuickComment: (() -> Unit)? = null
 ) {
     var expanded by remember(post.id) { mutableStateOf(false) }
     var textOverflowing by remember(post.id) { mutableStateOf(false) }
     var showOptions by remember(post.id) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val cardShape = RoundedCornerShape(18.dp)
+    val cardShape = RoundedCornerShape(0.dp)
     val editedLabel = stringResource(R.string.post_edited)
     val authorName = post.author.displayName.trim().takeIf { it.isNotBlank() } ?: post.author.username
+    val time = relativeTimeLabel(post.createdAt)
     val meta = buildString {
-        append(TimeUtils.relativeFromNow(post.createdAt))
+        append(time)
         if (post.isEdited) {
             append(" · ")
             append(editedLabel)
@@ -119,7 +126,6 @@ fun PostCard(
         shape = cardShape,
         color = colors.surface,
         contentColor = colors.onSurface,
-        border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column {
             Column(modifier = Modifier.padding(start = NexaSpacing.lg, end = NexaSpacing.lg, top = NexaSpacing.xs, bottom = NexaSpacing.sm)) {
@@ -135,12 +141,11 @@ fun PostCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
-                            modifier = Modifier.size(50.dp).clip(CircleShape)
-                                .border(1.dp, colors.primary.copy(alpha = 0.45f), CircleShape)
+                            modifier = Modifier.size(42.dp).clip(CircleShape)
                                 .clearAndSetSemantics { },
                             contentAlignment = Alignment.Center,
                         ) {
-                            NexaAvatar(displayName = authorName, avatarUri = post.author.avatarUri, size = 44.dp)
+                            NexaAvatar(displayName = authorName, avatarUri = post.author.avatarUri, size = 42.dp)
                         }
                         Spacer(Modifier.width(NexaSpacing.sm))
                         Column(Modifier.weight(1f).padding(vertical = NexaSpacing.xs)) {
@@ -177,7 +182,7 @@ fun PostCard(
                     Box {
                         IconButton(onClick = { showOptions = true }) {
                             Icon(
-                                Icons.Filled.MoreVert,
+                                Icons.Filled.MoreHoriz,
                                 contentDescription = stringResource(R.string.post_menu),
                                 tint = colors.onSurfaceVariant,
                             )
@@ -205,7 +210,7 @@ fun PostCard(
                     Spacer(Modifier.height(NexaSpacing.sm))
                     Text(
                         text = post.title,
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
@@ -215,7 +220,7 @@ fun PostCard(
                 }
 
                 if (post.text.isNotBlank()) {
-                    Spacer(Modifier.height(NexaSpacing.md))
+                    Spacer(Modifier.height(NexaSpacing.xs))
                     Text(
                         text = post.text,
                         style = MaterialTheme.typography.bodyLarge,
@@ -270,62 +275,29 @@ fun PostCard(
                 PostImageGrid(
                     images = images,
                     onOpenPost = onOpenPost,
-                    modifier = Modifier.padding(horizontal = NexaSpacing.md)
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            if (post.likeCount > 0 || post.commentCount > 0 || post.shareCount > 0) {
-                Spacer(Modifier.height(NexaSpacing.md))
-                PostStats(post)
-            }
-
-            BoxWithConstraints(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.sm),
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                val fontScale = LocalDensity.current.fontScale
-                val withLabels = maxWidth >= 290.dp && fontScale <= 1.20f
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(colors.surfaceVariant.copy(alpha = 0.52f))
-                        .padding(NexaSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(NexaSpacing.xs),
-                ) {
-                    ReactionLikeButton(
-                        likedByMe = post.likedByMe,
-                        myReaction = post.myReaction,
-                        onLike = onLike,
-                        onReaction = onReaction,
-                        withLabel = withLabels,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val commentLabel = stringResource(R.string.post_comment)
-                    val shareLabel = stringResource(R.string.post_share)
-                    val saveLabel = stringResource(if (post.savedByMe) R.string.post_unsave else R.string.post_save)
-                    PostAction(
-                        icon = Icons.Filled.ChatBubbleOutline,
-                        label = commentLabel.takeIf { withLabels },
-                        contentDescription = commentLabel,
-                        onClick = onComment,
-                        modifier = Modifier.weight(1f),
-                    )
-                    PostAction(
-                        icon = Icons.AutoMirrored.Filled.Send,
-                        label = shareLabel.takeIf { withLabels },
-                        contentDescription = shareLabel,
-                        onClick = onShare,
-                        modifier = Modifier.weight(1f),
-                    )
-                    PostAction(
-                        icon = if (post.savedByMe) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                        label = saveLabel.takeIf { withLabels },
-                        contentDescription = saveLabel,
-                        active = post.savedByMe,
-                        onClick = onSave,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                ReactionLikeButton(
+                    likedByMe = post.likedByMe, myReaction = post.myReaction,
+                    onLike = onLike, onReaction = onReaction,
+                    withLabel = true, count = post.likeCount,
+                    modifier = Modifier.weight(1f)
+                )
+                PostAction(icon = Icons.Filled.ChatBubbleOutline, label = post.commentCount.toString(),
+                    contentDescription = stringResource(R.string.post_comment), onClick = onComment,
+                    modifier = Modifier.weight(1f))
+                PostAction(icon = Icons.Filled.Share, label = post.shareCount.toString(),
+                    contentDescription = stringResource(R.string.post_share), onClick = onShare,
+                    modifier = Modifier.weight(1f))
+                PostAction(icon = if (post.savedByMe) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                    contentDescription = stringResource(if (post.savedByMe) R.string.post_unsave else R.string.post_save),
+                    onClick = onSave, active = post.savedByMe, modifier = Modifier.weight(0.8f))
             }
             if (commentPreview.isNotEmpty() || post.commentCount > 0) {
                 HorizontalDivider(
@@ -335,23 +307,21 @@ fun PostCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     commentPreview.take(previewLimit.coerceIn(0,2)).forEach { comment ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f))
-                                .clickable { onOpenPost() }
-                                .padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.sm),
+                                .clickable { onComment() }
+                                .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.Top
                         ) {
                             NexaAvatar(
                                 displayName = comment.author.displayName.ifBlank { comment.author.username },
                                 avatarUri = comment.author.avatarUri,
-                                size = 34.dp
+                                size = 32.dp
                             )
                             Spacer(Modifier.width(NexaSpacing.sm))
                             Column(modifier = Modifier.weight(1f)) {
@@ -359,7 +329,7 @@ fun PostCard(
                                     text = comment.author.displayName.ifBlank { comment.author.username },
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1
                                 )
                                 Text(
@@ -387,11 +357,23 @@ fun PostCard(
                         modifier = Modifier
                             .align(Alignment.End)
                             .heightIn(min = 44.dp)
-                            .clickable(role = Role.Button) { onOpenPost() }
-                            .padding(vertical = NexaSpacing.md)
+                            .clickable(role = Role.Button) { onComment() }
+                            .padding(vertical = 8.dp)
                     )
                 }
             }
+            onQuickComment?.let { open ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(24.dp)).background(colors.surfaceVariant)
+                    .clickable(role = Role.Button, onClick = open).heightIn(min = 44.dp)
+                    .padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.post_comment_hint), color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Icon(Icons.Filled.AddCircleOutline, contentDescription = null, tint = colors.onSurfaceVariant)
+                }
+            }
+            HorizontalDivider(thickness = 6.dp, color = colors.background)
+
         }
     }
 }
@@ -453,7 +435,7 @@ private fun PostImageGrid(
 ) {
     val shown = images.take(4)
     val more = images.size - shown.size
-    val mediaShape = RoundedCornerShape(19.dp)
+    val mediaShape = RoundedCornerShape(0.dp)
     val photoDescription = stringResource(R.string.feed_open_media)
     Box(
         modifier.fillMaxWidth()
@@ -532,6 +514,7 @@ private fun ReactionLikeButton(
     onLike: () -> Unit,
     onReaction: (String) -> Unit,
     withLabel: Boolean,
+    count: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     var showPicker by remember { mutableStateOf(false) }
@@ -544,7 +527,7 @@ private fun ReactionLikeButton(
             PostAction(
                 emoji = displayEmoji,
                 active = true,
-                label = likeLabel.takeIf { withLabel },
+                label = count.toString().takeIf { withLabel },
                 contentDescription = description,
                 onClick = onLike,
                 onLongClick = { showPicker = true },
@@ -600,12 +583,7 @@ private fun PinnedBadge() {
 
 @Composable
 private fun AudienceBadge(audience: Audience) {
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-            .padding(6.dp)
-    ) {
+    Box {
         Icon(
             imageVector = when (audience) {
                 Audience.PUBLIC_LOCAL -> Icons.Filled.Public
@@ -613,8 +591,8 @@ private fun AudienceBadge(audience: Audience) {
                 Audience.ONLY_ME -> Icons.Filled.Lock
             },
             contentDescription = audienceLabel(audience),
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(15.dp)
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(13.dp)
         )
     }
 }
@@ -632,7 +610,7 @@ private fun PostAction(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val tint = if (active) colors.onPrimaryContainer else colors.onSurface
+    val tint = if (active) colors.primary else colors.onSurface
     val interaction = if (onLongClick != null) {
         Modifier.combinedClickable(
             onClick = onClick,
@@ -644,23 +622,22 @@ private fun PostAction(
         Modifier.clickable(role = Role.Button, onClick = onClick)
     }
     val actionDescription = contentDescription
-    Column(
+    Row(
         modifier = modifier.heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (active) colors.primaryContainer else Color.Transparent)
             .semantics {
                 this.contentDescription = actionDescription
                 if (active) selected = true
             }
             .then(interaction)
             .padding(horizontal = 2.dp, vertical = NexaSpacing.xs),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
     ) {
         if (emoji != null) {
             Text(emoji, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.clearAndSetSemantics { })
         } else if (icon != null) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
         }
         if (label != null) {
             Text(
