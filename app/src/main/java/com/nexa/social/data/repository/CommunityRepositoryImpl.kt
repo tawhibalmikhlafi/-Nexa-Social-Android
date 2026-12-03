@@ -316,10 +316,14 @@ class CommunityRepositoryImpl(
         if (session !is SessionState.RemoteAccount || remoteWorlds == null) {
             return Resource.Failure(FailureReason.NOT_CONFIGURED)
         }
-        val created = remoteWorlds.create(name, description, category, privacy, rules)
-            ?: return Resource.Failure(FailureReason.NETWORK)
-        _serverWorlds.value = listOf(created) + _serverWorlds.value
-        return Resource.Success(created)
+        return when (val result = remoteWorlds.create(name, description, category, privacy, rules)) {
+            is Resource.Success -> {
+                _serverWorlds.value = (listOf(result.data) + _serverWorlds.value).distinctBy { it.id }
+                result
+            }
+            is Resource.Failure -> result
+            Resource.Loading -> Resource.Failure(FailureReason.GENERIC)
+        }
     }
 
     override suspend fun updateCommunity(
