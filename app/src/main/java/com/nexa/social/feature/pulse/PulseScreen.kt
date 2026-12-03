@@ -122,6 +122,8 @@ fun PulseScreen(
     var cityTab by rememberSaveable { mutableStateOf(PulseCityTab.TODAY) }
     var cityStack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     val leagueSection = cityStack.lastOrNull()
+    var pulseOwner by remember { mutableStateOf(false) }
+    LaunchedEffect(viewModel) { pulseOwner=runCatching{viewModel.leagueRepository?.pulseModuleRpc("nexa_is_owner")?.asBoolean==true}.getOrDefault(false) }
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val archive by viewModel.archiveState.collectAsStateWithLifecycle()
     var showArchive by rememberSaveable { mutableStateOf(false) }
@@ -194,7 +196,8 @@ fun PulseScreen(
                 cityTab = PulseCityTab.valueOf(key.removePrefix("tab:"))
                 cityStack = arrayListOf()
             }
-            key == "notifications" -> onNotifications()
+            key == "global_notifications" -> onNotifications()
+            key == "notifications" -> if(cityStack.lastOrNull()!="pulse_notices") cityStack=ArrayList(cityStack+"pulse_notices")
             key == "archive" -> { cityStack = ArrayList(cityStack + "daily"); openArchive() }
             else -> if(cityStack.lastOrNull()!=key) cityStack = ArrayList(cityStack + key)
         }
@@ -208,13 +211,15 @@ fun PulseScreen(
         Column(Modifier.fillMaxSize()){
             NexaTopBar(title = if(cityTab==PulseCityTab.TODAY) "مدينة النبض" else cityTab.title, onBack=popCity, actions={
                 IconButton(onClick=onSearch){Icon(Icons.Filled.Search,contentDescription="بحث")}
-                IconButton(onClick=onNotifications){Icon(Icons.Filled.Notifications,contentDescription="الإشعارات")}
+                IconButton(onClick={openCity("pulse_notices")}){Icon(Icons.Filled.Notifications,contentDescription="إشعارات النبض")}
                 IconButton(onClick=onMyProfile){Icon(Icons.Filled.Person,contentDescription="ملفي الشخصي")}
             })
-            Box(Modifier.weight(1f)){PulseCityDashboard(cityTab,prompt?.title,prompt?.description,openCity)}
+            Box(Modifier.weight(1f)){PulseCityDashboard(cityTab,prompt?.title,prompt?.description,openCity,pulseOwner)}
         }
     } else if(activeLeague in setOf("community","media")) {
         PulseCityCommunity(popCity,openCity,media=activeLeague=="media")
+    } else if(activeLeague in setOf("kingdoms","academy","justice","pulse_notices","pulse_admin","projects")) {
+        androidx.compose.runtime.key(activeLeague){PulseAdvancedScreen(activeLeague,viewModel.leagueRepository,popCity,openCity)}
     } else if(activeLeague in setOf("calendar","missions","passport","museum","inventory")) {
         androidx.compose.runtime.key(activeLeague){PulseCityHistory(activeLeague,viewModel.leagueRepository,popCity,openCity)}
     } else if (activeLeague != "daily") {
