@@ -102,6 +102,7 @@ import com.nexa.social.feature.pulse.PulseAdvancedScreen
 fun OwnerDashboardScreen(onBack: () -> Unit) {
     val container = rememberAppContainer()
     val admin = container.ownerAdminDataSource
+    var mfaOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var allowed by remember { mutableStateOf<Boolean?>(null) }
     var ownerUserId by remember { mutableStateOf<String?>(null) }
@@ -193,7 +194,11 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
         }
     }
     LaunchedEffect(tab) { refresh(tab) }
-    BackHandler(enabled = tab != -1 && tab != 12) { tab = -1 }
+    BackHandler(enabled = tab != -1 && tab != 12 && !mfaOpen) { tab = -1 }
+    if (mfaOpen) {
+        NexaMfaScreen(container.authSession as? com.nexa.social.data.remote.SupabaseAuthDataSource, onBack = { mfaOpen = false; refresh(tab) }, onVerified = {})
+        return
+    }
     if (tab == 12 && allowed == true) {
         PulseAdvancedScreen("pulse_admin", container.dailyPulseRepository, { tab = -1 }, {})
         return
@@ -745,6 +750,8 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                         Text("الدخول محصور بمالك Nexa عبر nexa_is_owner(). عمليات الحظر والتقييد والحذف تمر عبر دوال محمية في Supabase.")
                         Text("حذف الحسابات يتم على الخادم عبر Edge Function ولا يُكشف مفتاح الخدمة داخل تطبيق Android.")
                         Text("يمكن التحكم في التسجيل والمنشورات والتعليقات والقصص والريلز من إعدادات المنصة.")
+                        OutlinedButton(onClick = { mfaOpen = true }) { Text("إدارة التحقق بخطوتين") }
+                        OutlinedButton(onClick = { tab = 17 }) { Text("المشرفون والصلاحيات المحدودة") }
                         OutlinedButton(onClick = { tab = 4 }) { Text("إعدادات التشغيل") }
                         OutlinedButton(onClick = { tab = 9 }) { Text("سجل التدقيق") }
                     }

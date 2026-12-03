@@ -121,10 +121,18 @@ fun SettingsScreen(
     var showClearCache by remember { mutableStateOf(false) }
     var showSupportDialog by remember { mutableStateOf(false) }
     var showNexaHelpdesk by remember { mutableStateOf(false) }
-    val ownerApi = com.nexa.social.core.ui.rememberAppContainer().ownerAdminDataSource
+    val appContainer = com.nexa.social.core.ui.rememberAppContainer()
+    val ownerApi = appContainer.ownerAdminDataSource
+    val mfaAuth = appContainer.authSession as? com.nexa.social.data.remote.SupabaseAuthDataSource
+    var mfaOpen by remember { mutableStateOf(false) }
+    var mfaRevision by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var staffRole by remember { mutableStateOf("") }
     var staffOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(session, ownerApi) { staffRole = runCatching { ownerApi?.helpdeskOperation("staff_role")?.takeUnless { it.isJsonNull }?.asString.orEmpty() }.getOrDefault("") }
+    LaunchedEffect(session, ownerApi, mfaRevision) { staffRole = runCatching { ownerApi?.helpdeskOperation("staff_role")?.takeUnless { it.isJsonNull }?.asString.orEmpty() }.getOrDefault("") }
+    if (mfaOpen) {
+        com.nexa.social.feature.admin.NexaMfaScreen(mfaAuth, onBack = { mfaOpen = false; mfaRevision++ }, onVerified = { mfaRevision++ })
+        return
+    }
     if (staffOpen && staffRole in setOf("SUPPORT","REVIEWER")) {
         androidx.activity.compose.BackHandler { staffOpen = false }
         Column(Modifier.fillMaxSize()) {
@@ -254,6 +262,7 @@ fun SettingsScreen(
                     showSupportDialog = true
                 }
             )
+            if (mfaAuth != null && session.isAccount) SettingsRow(icon = Icons.Filled.Security, title = "التحقق بخطوتين", subtitle = "إضافة تطبيق المصادقة أو تأكيد الجلسة الحالية", onClick = { mfaOpen = true })
             if (staffRole in setOf("SUPPORT","REVIEWER")) SettingsRow(icon = Icons.Filled.Security, title = "مهام المشرف", subtitle = "الوصول المحدود بعد التحقق الثنائي", onClick = { staffOpen = true })
             SettingsRow(icon = Icons.Filled.Info, title = "الدعم والاعتراضات داخل نيكسا", subtitle = "متابعة الطلبات والردود والاعتراضات", onClick = { showNexaHelpdesk = true })
             SettingsRow(
