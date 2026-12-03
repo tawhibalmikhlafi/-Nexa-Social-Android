@@ -756,6 +756,11 @@ class SupabaseDailyPulseRepository(
         val token = accessToken() ?: return@withContext null
         val uid = currentUid() ?: return@withContext null
         val query = when(resource) {
+            "passport" -> "pulse_league_members?select=event_id,joined_at,pulse_league_events(title,kind,starts_at,ends_at)&user_id=eq.${enc(uid)}&order=joined_at.desc&limit=100"
+            "daily_history" -> "pulse_entries?select=id,created_at,pulse_prompts(title)&user_id=eq.${enc(uid)}&order=created_at.desc&limit=100"
+            "museum" -> "pulse_user_badges?select=badge_id,earned_at&user_id=eq.${enc(uid)}&order=earned_at.desc&limit=100"
+            "mission_today" -> "pulse_entries?select=id&user_id=eq.${enc(uid)}&created_at=gte.${enc(java.time.LocalDate.now(java.time.ZoneOffset.UTC).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toString())}&limit=1"
+            "mission_week" -> "pulse_league_entries?select=id&user_id=eq.${enc(uid)}&created_at=gte.${enc(java.time.LocalDate.now(java.time.ZoneOffset.UTC).with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toString())}&limit=3"
             "cup_seasons" -> "pulse_cup_seasons?order=season.desc&limit=12"
             "cup_bracket" -> "pulse_cup_bracket?order=round.asc,slot.asc&limit=100"
             "cup_byes" -> "pulse_cup_byes?order=round.asc&limit=100"
