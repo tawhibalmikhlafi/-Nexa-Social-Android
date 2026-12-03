@@ -1,6 +1,7 @@
 package com.nexa.social.data.remote
 
 import com.google.gson.JsonObject
+import com.nexa.social.core.storage.OfflineReadCache
 import com.google.gson.JsonParser
 import com.nexa.social.core.common.Ids
 import com.nexa.social.core.supabase.SupabaseConfig
@@ -29,7 +30,8 @@ class SupabaseCommentDataSource(
     private val config: SupabaseConfig,
     private val http: SupabaseHttp,
     private val accessToken: () -> String?,
-    private val currentUid: () -> String?
+    private val currentUid: () -> String?,
+    private val offlineCache: OfflineReadCache? = null
 ) {
     private val restUrl: String get() = config.restUrl
     val pageSize = MutableStateFlow(100L)
@@ -43,44 +45,54 @@ class SupabaseCommentDataSource(
         pageSize.value = (pageSize.value + 50L).coerceAtMost(500L)
     }
 
-    fun observeComments(postId: String): Flow<List<PostComment>> = flow {
-        while (currentCoroutineContext().isActive) {
-            val uid = currentUid()
-            val limit = pageSize.value
-            val rows = fetchRows("comments?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)&post_id=eq.${encode(postId)}&order=created_at.asc&limit=$limit")
-            val myRows = uid?.let {
-                fetchRows("comment_likes?select=comment_id,emoji&user_id=eq.${encode(uid)}").orEmpty()
-            }.orEmpty()
-            val myReactions = myRows.mapNotNull { row ->
-                row.string("comment_id")?.let { id -> id to (row.string("emoji") ?: "❤️") }
-            }.toMap()
-            val liked = myReactions.keys
-            val postAuthorId = fetchRows("posts?select=author_id&id=eq.${encode(postId)}&limit=1")
-                ?.firstOrNull()
-                ?.string("author_id")
+    private suspend fun loadCommentsSnapshot(postId:String,limit:Long,uid:String):List<PostComment>? {
+        if(currentUid()!=uid)return null
+        val rows=fetchRows("comments?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)&post_id=eq.${encode(postId)}&order=created_at.asc&limit=$limit", denyAsEmpty=true) ?: return null
+        val ids=rows.mapNotNull { it.string("id") }
+        val reactions=ids.chunked(100).flatMap { chunk ->
+            fetchRows("comment_likes?select=comment_id,emoji&user_id=eq.${encode(uid)}&comment_id=in.(${chunk.joinToString(","){encode(it)}})").orEmpty()
+        }.mapNotNull { row -> row.string("comment_id")?.let { it to (row.string("emoji") ?: "❤️") } }.toMap()
+        val author=fetchRows("posts?select=author_id&id=eq.${encode(postId)}&limit=1")?.firstOrNull()?.string("author_id")
+        val result=rows.mapNotNull { parseComment(it,uid,reactions.keys,author,reactions) }
+        if(currentUid()!=uid)return null
+        offlineCache?.put(uid,"comments:$postId",result)
+        offlineCache?.prefetch(uid,result.take(50).flatMap{listOf(it.imageUri,it.author.avatarUri)})
+        return result
+    }
 
-            val comments = rows.orEmpty().mapNotNull { row ->
-                parseComment(row, uid, liked, postAuthorId, myReactions)
-            }
-            emit(comments)
+    fun observeComments(postId: String): Flow<List<PostComment>> = flow {
+        val uid=currentUid()
+        emit(uid?.let { offlineCache?.read(it,"comments:$postId",PostComment::class.java)
+            ?: offlineCache?.read(it,"preview:$postId",PostComment::class.java) }.orEmpty())
+        while(currentCoroutineContext().isActive && uid!=null && currentUid()==uid) {
+            loadCommentsSnapshot(postId,pageSize.value,uid)?.let { emit(it) }
             withTimeoutOrNull(POLL_MS) { refreshSignal.first() }
         }
     }
 
-    suspend fun getCommentPreview(postId: String): List<PostComment> {
-        val uid = currentUid()
-        val rows = fetchRows("comments?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)&post_id=eq.${encode(postId)}&order=created_at.desc&limit=2").orEmpty()
-        if (rows.isEmpty()) return emptyList()
-        val ids = rows.mapNotNull { it.string("id") }
-        val myRows = if (uid == null || ids.isEmpty()) emptyList() else {
-            fetchRows("comment_likes?select=comment_id,emoji&user_id=eq.${encode(uid)}&comment_id=in.(${ids.joinToString(",") { encode(it) }})").orEmpty()
-        }
-        val myReactions = myRows.mapNotNull { row ->
-            row.string("comment_id")?.let { id -> id to (row.string("emoji") ?: "❤️") }
+    // The home feed warms a bounded number of complete comment pages before the user opens them.
+    suspend fun prefetchOfflineComments(postId:String) {
+        val uid=currentUid() ?: return
+        val cache=offlineCache ?: return
+        if(cache.read(uid,"comments:$postId",PostComment::class.java)!=null)return
+        loadCommentsSnapshot(postId,100L,uid)
+    }
+
+    suspend fun getCommentPreview(postId:String):List<PostComment> {
+        val uid=currentUid() ?: return emptyList()
+        val cached=offlineCache?.read(uid,"preview:$postId",PostComment::class.java)
+            ?: offlineCache?.read(uid,"comments:$postId",PostComment::class.java)?.takeLast(2)
+        val rows=fetchRows("comments?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)&post_id=eq.${encode(postId)}&order=created_at.desc&limit=2",denyAsEmpty=true)
+            ?: return cached.orEmpty()
+        val ids=rows.mapNotNull { it.string("id") }
+        val reactions=if(ids.isEmpty())emptyMap() else fetchRows("comment_likes?select=comment_id,emoji&user_id=eq.${encode(uid)}&comment_id=in.(${ids.joinToString(","){encode(it)}})").orEmpty().mapNotNull { row ->
+            row.string("comment_id")?.let { it to (row.string("emoji") ?: "❤️") }
         }.toMap()
-        val liked = myReactions.keys
-        val postAuthorId = fetchRows("posts?select=author_id&id=eq.${encode(postId)}&limit=1")?.firstOrNull()?.string("author_id")
-        return rows.mapNotNull { parseComment(it, uid, liked, postAuthorId, myReactions) }.sortedBy { it.createdAt }
+        val result=rows.mapNotNull { parseComment(it,uid,reactions.keys,myReactions=reactions) }.sortedBy{it.createdAt}
+        if(currentUid()!=uid)return emptyList()
+        offlineCache?.put(uid,"preview:$postId",result)
+        offlineCache?.prefetch(uid,result.flatMap{listOf(it.imageUri,it.author.avatarUri)})
+        return result
     }
 
     suspend fun addComment(
@@ -274,7 +286,7 @@ class SupabaseCommentDataSource(
         )
     }
 
-    private suspend fun fetchRows(path: String): List<JsonObject>? {
+    private suspend fun fetchRows(path: String, denyAsEmpty:Boolean=false): List<JsonObject>? {
         val token = accessToken()
         val builder = if (token != null) {
             http.authenticatedRequest("$restUrl/$path", token).get()
@@ -282,7 +294,7 @@ class SupabaseCommentDataSource(
             http.request("$restUrl/$path").get()
         }
         val response = execute(builder.build()) ?: return null
-        if (!response.successful) return null
+        if (!response.successful) return if(denyAsEmpty && response.code==403)emptyList() else null
         return parseArray(response.body)
     }
 
