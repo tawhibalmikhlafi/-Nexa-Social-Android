@@ -13,6 +13,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -47,7 +49,8 @@ class HomeViewModel(
     private val storyRepository: StoryRepository,
     gatheringRepository: GatheringRepository,
     authRepository: AuthRepository,
-    wellbeingRepository: WellbeingRepository
+    wellbeingRepository: WellbeingRepository,
+    online: Flow<Boolean> = flowOf(true)
 ) : ViewModel() {
 
 
@@ -81,8 +84,9 @@ class HomeViewModel(
 
     init {
         viewModelScope.launch {
-            feed.map { posts -> posts.filter { it.commentCount > 0 }.take(12).map { it.id } }
-                .distinctUntilChanged().collectLatest { ids ->
+            combine(feed, online) { posts, connected ->
+                if (connected) posts.filter { it.commentCount > 0 }.take(12).map { it.id } else emptyList()
+            }.distinctUntilChanged().collectLatest { ids ->
                     for (id in ids) {
                         try { commentRepository.prefetchOfflineComments(id) }
                         catch (cancelled: CancellationException) { throw cancelled }
@@ -139,7 +143,8 @@ class HomeViewModel(
                     storyRepository = container.storyRepository,
                     gatheringRepository = container.gatheringRepository,
                     authRepository = container.authRepository,
-                    wellbeingRepository = container.wellbeingRepository
+                    wellbeingRepository = container.wellbeingRepository,
+                    online = container.isOnline
                 )
             }
         }
