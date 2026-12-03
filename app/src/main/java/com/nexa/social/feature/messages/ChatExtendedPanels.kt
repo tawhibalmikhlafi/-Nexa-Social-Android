@@ -86,7 +86,7 @@ private fun JsonElement?.ok()=this!=null&&!isJsonNull&&(!isJsonPrimitive||!asJso
                 if(room.str("owner")=="true"){Text("دعوة من محادثاتك الحالية");contacts.filter{c->members.none{it.str("id")==c.participant.id}}.take(20).forEach{c->TextButton(enabled=!busy,onClick={action("room_invite",args("room" to room.str("id"),"user" to c.participant.id))}){Text("+ "+c.participant.displayName)}}}
                 else TextButton(enabled=!busy,onClick={action("room_leave",args("room" to room.str("id"))){selected=null}}){Text("مغادرة الدردشة")}
             }
-            items(messages,key={it.str("id")}){m->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(9.dp)){Text(if(m.str("mine")=="true")"أنت" else m.str("name"),color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium);Text(m.str("body"))}}}
+            items(messages,key={it.str("id")}){m->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(9.dp)){Text(if(m.str("mine")=="true")"أنت" else m.str("name"),color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium);val body=m.str("body");if(body.startsWith("nexasocial://post/")&&!body.contains(' ')&&!body.contains('\n'))TextButton(onClick={onDismiss();com.nexa.social.core.navigation.DeepLinkRouter.handle(android.net.Uri.parse(body))}){Text("فتح المنشور المشترك")}else Text(body)}}}
             item{OutlinedTextField(input,{input=it.take(8000)},Modifier.fillMaxWidth(),label={Text("رسالة")});Button(enabled=!busy&&input.isNotBlank(),onClick={action("room_send",args("room" to room.str("id"),"body" to input)){input=""}}){Text("إرسال")};Text("دردشة جماعية نصية مباشرة؛ آخر 100 رسالة، تتطلب اتصالًا.",style=MaterialTheme.typography.bodySmall)}
         }
     }}
