@@ -785,7 +785,7 @@ class SupabaseDailyPulseRepository(
         getRows(query,token)
     }
     suspend fun pulseModuleRpc(name:String,args:JsonObject=JsonObject()):com.google.gson.JsonElement?=withContext(Dispatchers.IO){
-        if(name !in setOf("pulse_kingdom_action","pulse_academy_answer","pulse_owner_data","pulse_owner_action","nexa_is_owner","pulse_set_live_stream"))return@withContext null
+        if(name !in setOf("pulse_kingdom_action","pulse_academy_answer","pulse_owner_data","pulse_owner_action","nexa_is_owner","pulse_set_live_stream","pulse_challenge_catalog","pulse_my_challenge_rank","pulse_my_event_award","pulse_owner_schedule_event","pulse_owner_upcoming_events"))return@withContext null
         cityRpc(name,args)
     }
     suspend fun pulseModuleWrite(action:String,id:String="",value:String="",extra:String=""):Boolean=withContext(Dispatchers.IO){
