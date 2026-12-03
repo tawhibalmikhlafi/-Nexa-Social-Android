@@ -24,7 +24,7 @@ fun buildImageLoader(context: Context): ImageLoader {
         .diskCache {
             DiskCache.Builder()
                 .directory(File(appContext.cacheDir, "image_cache"))
-                .maxSizeBytes(128L * 1024L * 1024L)
+                .maxSizeBytes(256L * 1024L * 1024L)
                 .build()
         }
         .crossfade(180)
