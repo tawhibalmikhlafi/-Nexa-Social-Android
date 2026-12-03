@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,26 +46,27 @@ class SafetyRepositoryImpl(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
-        scope.launch { syncBlocksFromRemote() }
+        scope.launch {
+            prefs.session.collectLatest { session ->
+                // Never import another account's device-local block list into Supabase.
+                _blocked.value = emptyList()
+                if (session is SessionState.RemoteAccount && remote != null) {
+                    while (true) {
+                        val rows = remote.fetchBlocked()
+                        if (prefs.session.first() == session && rows != null) {
+                            _blocked.value = rows.distinctBy { it.userId }.sortedByDescending { it.blockedAt }
+                        }
+                        kotlinx.coroutines.delay(5000)
+                    }
+                } else if (session is SessionState.LocalAccount) {
+                    _blocked.value = local.readBlocked()
+                }
+            }
+        }
     }
 
     private suspend fun isRemoteSession(): Boolean =
         prefs.session.first() is SessionState.RemoteAccount
-
-    /** Server is the source of truth once signed in; blocks created offline are pushed up first. */
-    private suspend fun syncBlocksFromRemote() {
-        val remoteStore = remote ?: return
-        if (!isRemoteSession()) return
-        val remoteList = remoteStore.fetchBlocked() ?: return
-        val remoteIds = remoteList.map { it.userId }.toSet()
-        val localOnly = _blocked.value.filterNot { it.userId in remoteIds }
-        localOnly.forEach { runCatching { remoteStore.block(it.userId) } }
-        val merged = (remoteList + localOnly)
-            .distinctBy { it.userId }
-            .sortedByDescending { it.blockedAt }
-        _blocked.value = merged
-        local.writeBlocked(merged)
-    }
 
     override fun observeBlockedUsers(): Flow<List<BlockedUser>> =
         _blocked.asStateFlow().map { it.sortedByDescending { u -> u.blockedAt } }
@@ -81,28 +83,32 @@ class SafetyRepositoryImpl(
         _blocked.asStateFlow().map { list -> list.map { it.userId }.toSet() }
 
     override suspend fun block(user: UserSummary): Resource<Unit> {
-        if (_blocked.value.any { it.userId == user.id }) return Resource.Success(Unit)
+        val session = prefs.session.first()
         val remoteStore = remote
-        if (remoteStore != null && isRemoteSession() && !remoteStore.block(user.id)) {
-            return Resource.Failure(FailureReason.NETWORK)
+        if (session is SessionState.RemoteAccount) {
+            if (session.userId == user.id) return Resource.Failure(FailureReason.PERMISSION_DENIED)
+            if (remoteStore?.block(user.id) != true) return Resource.Failure(FailureReason.NETWORK)
+            if (prefs.session.first() != session) return Resource.Failure(FailureReason.PERMISSION_DENIED)
         }
+        if (_blocked.value.any { it.userId == user.id }) return Resource.Success(Unit)
         _blocked.value = _blocked.value + BlockedUser(
             userId = user.id,
             username = user.username,
             displayName = user.displayName,
             blockedAt = System.currentTimeMillis()
         )
-        withContext(Dispatchers.IO) { local.writeBlocked(_blocked.value) }
+        if (session is SessionState.LocalAccount) withContext(Dispatchers.IO) { local.writeBlocked(_blocked.value) }
         return Resource.Success(Unit)
     }
 
     override suspend fun unblock(userId: String): Resource<Unit> {
-        val remoteStore = remote
-        if (remoteStore != null && isRemoteSession() && !remoteStore.unblock(userId)) {
-            return Resource.Failure(FailureReason.NETWORK)
+        val session = prefs.session.first()
+        if (session is SessionState.RemoteAccount) {
+            if (remote?.unblock(userId) != true) return Resource.Failure(FailureReason.NETWORK)
+            if (prefs.session.first() != session) return Resource.Failure(FailureReason.PERMISSION_DENIED)
         }
         _blocked.value = _blocked.value.filterNot { it.userId == userId }
-        withContext(Dispatchers.IO) { local.writeBlocked(_blocked.value) }
+        if (session is SessionState.LocalAccount) withContext(Dispatchers.IO) { local.writeBlocked(_blocked.value) }
         return Resource.Success(Unit)
     }
 
