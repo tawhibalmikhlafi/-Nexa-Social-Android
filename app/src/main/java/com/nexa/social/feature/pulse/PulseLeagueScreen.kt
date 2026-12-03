@@ -278,8 +278,8 @@ internal fun PulseLeagueScreen(
                         val remainingMinutes = event.endTime()?.let { Duration.between(Instant.now(),it).toMinutes().coerceAtLeast(0) } ?: 0
                         Text(if (open) "متبقي: ${left} ساعة و${remainingMinutes%60} دقيقة" else "انتهت المنافسة", color = gold)
                         if(!open && event.started() && event.str("kind") !in setOf("cup","cup_qualifier","private")){
-                            val result=finalResult
-                            Text(when(result?.str("outcome")){
+                            val result=finalResult ?: JsonObject()
+                            Text(when(result.str("outcome")){
                                 "WIN"->if(result.str("winner_id")==uid)"🏆 فزت! أضيفت 50 عملة إلى محفظتك" else if(result.str("winning_group").isNotBlank())"🏆 المجموعة الفائزة: "+(groups.firstOrNull{it.str("group_id")==result.str("winning_group")}?.str("group_name")?:result.str("winning_group")) else "🏆 فائز المنافسة: "+(entries.firstOrNull{it.str("user_id")==result.str("winner_id")}?.str("display_name")?:"مشارك مؤهل")
                                 "DRAW"->"تعادل — النتيجة مثبتة"
                                 "NO_CONTEST"->"لا فائز: لا أصوات مؤهلة"
