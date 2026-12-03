@@ -1,6 +1,7 @@
 package com.nexa.social.feature.stories
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
@@ -8,8 +9,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -115,11 +120,22 @@ fun CreateStoryScreen(
     var showAudienceInfo by remember { mutableStateOf(false) }
     var publishing by remember { mutableStateOf(false) }
     var savingDraft by remember { mutableStateOf(false) }
-    var cameraTarget by remember { mutableStateOf<Uri?>(null) }
+    var cameraTarget by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var draftRestored by rememberSaveable { mutableStateOf(false) }
+    var confirmExit by remember { mutableStateOf(false) }
+    var previewUri by remember { mutableStateOf<String?>(null) }
+    var previewLoading by remember { mutableStateOf(false) }
+    var previewFailed by remember { mutableStateOf(false) }
+    val busy = publishing || savingDraft
 
     val hasArtwork = !imageUri.isNullOrBlank() || caption.isNotBlank() || sticker != null
+    fun requestExit() {
+        if (busy) return
+        if (hasArtwork) confirmExit = true else onBack()
+    }
+    BackHandler(enabled = !fullPreview && !showAudienceInfo && !confirmExit) { requestExit() }
     val photoPicker = rememberImagePicker { selected ->
-        if (selected != null) imageUri = selected.toString()
+        if (selected != null && !busy) imageUri = selected.toString()
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         if (success) cameraTarget?.let { imageUri = it.toString() }
@@ -141,6 +157,8 @@ fun CreateStoryScreen(
     }
 
     LaunchedEffect(Unit) {
+        if (draftRestored) return@LaunchedEffect
+        draftRestored = true
         StoryDraftStore.load(context)?.let { draft ->
             imageUri = draft.imageUri
             caption = draft.text
@@ -151,8 +169,24 @@ fun CreateStoryScreen(
         }
     }
 
+    LaunchedEffect(fullPreview) {
+        if (!fullPreview) return@LaunchedEffect
+        previewUri = null
+        previewFailed = false
+        previewLoading = true
+        val rendered = StoryArtworkExporter.render(context, imageUri, caption, sticker, palette, filter, cropFill)
+        previewUri = rendered
+        previewFailed = rendered == null
+        previewLoading = false
+    }
+    fun closePreview() {
+        fullPreview = false
+        previewUri?.let { value -> Uri.parse(value).path?.let { File(it).delete() } }
+        previewUri = null
+    }
+
     Column(
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.fillMaxSize().imePadding()
             .background(MaterialTheme.colorScheme.background)
     ) {
         // Compact, high-contrast header like the provided mockup.
@@ -161,7 +195,7 @@ fun CreateStoryScreen(
                 .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack, enabled = !publishing) {
+            IconButton(onClick = ::requestExit, enabled = !busy) {
                 Icon(Icons.Filled.Close, contentDescription = "إغلاق إنشاء القصة",
                     tint = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.size(26.dp))
@@ -216,11 +250,13 @@ fun CreateStoryScreen(
                     style = MaterialTheme.typography.labelMedium
                 )
             }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val canvasHeight = ((maxWidth - 78.dp) * (16f / 9f)).coerceIn(180.dp, 445.dp)
             Row(
-                modifier = Modifier.fillMaxWidth().height(445.dp),
+                modifier = Modifier.fillMaxWidth().height(canvasHeight),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(Modifier.weight(1f).fillMaxHeight()) {
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     StoryCanvasPreview(
                         imageUri = imageUri,
                         caption = caption,
@@ -228,11 +264,12 @@ fun CreateStoryScreen(
                         paletteIndex = palette,
                         filterIndex = filter,
                         cropFill = cropFill,
-                        modifier = Modifier.fillMaxSize().clickable { fullPreview = true }
+                        modifier = Modifier.fillMaxHeight().aspectRatio(9f / 16f, matchHeightConstraintsFirst = true)
+                            .clickable(enabled = hasArtwork && !busy) { fullPreview = true }
                     )
                     if (imageUri != null) {
                         IconButton(
-                            onClick = { imageUri = null },
+                            onClick = { imageUri = null }, enabled = !busy,
                             modifier = Modifier.align(Alignment.TopStart)
                                 .padding(8.dp).size(32.dp)
                                 .background(Color.Black.copy(alpha = 0.62f), CircleShape)
@@ -253,26 +290,26 @@ fun CreateStoryScreen(
                         .padding(vertical = 6.dp, horizontal = 3.dp),
                     verticalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    StoryTool(Icons.Filled.TextFields, "نص", activeTool == "text") {
+                    StoryTool(Icons.Filled.TextFields, "نص", activeTool == "text", enabled = !busy) {
                         activeTool = if (activeTool == "text") "" else "text"
                     }
-                    StoryTool(Icons.Filled.EmojiEmotions, "ملصقات", activeTool == "sticker") {
+                    StoryTool(Icons.Filled.EmojiEmotions, "ملصقات", activeTool == "sticker", enabled = !busy) {
                         activeTool = if (activeTool == "sticker") "" else "sticker"
                     }
-                    StoryTool(Icons.Filled.Filter, "فلتر", activeTool == "filter") {
+                    StoryTool(Icons.Filled.Filter, "فلتر", activeTool == "filter", enabled = !busy && imageUri != null) {
                         activeTool = if (activeTool == "filter") "" else "filter"
                     }
-                    StoryTool(Icons.Filled.Crop, "اقتصاص", !cropFill) {
+                    StoryTool(Icons.Filled.Crop, if (cropFill) "ملء" else "احتواء", !cropFill, enabled = !busy && imageUri != null) {
                         cropFill = !cropFill
                     }
-                    StoryTool(Icons.Filled.AlternateEmail, "إشارة", activeTool == "text") {
-                        activeTool = "text"
-                        if (!caption.endsWith("@")) caption = (caption + " @").take(180)
+                    StoryTool(Icons.Filled.Palette, "خلفية", activeTool == "palette", enabled = !busy) {
+                        activeTool = if (activeTool == "palette") "" else "palette"
                     }
                 }
             }
-            // Controls remain below the preview, leaving the composition unobstructed.
-            Surface(
+            }
+            // Show only the selected tool controls, keeping the editor compact.
+            if (activeTool == "palette") Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(18.dp),
                 border = BorderStroke(
@@ -296,7 +333,7 @@ fun CreateStoryScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.labelSmall)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         StoryArtworkExporter.palettes.forEachIndexed { index, colors ->
                             Box(
                                 modifier = Modifier.size(35.dp)
@@ -312,7 +349,7 @@ fun CreateStoryScreen(
                                         else MaterialTheme.colorScheme.outline,
                                         CircleShape
                                     )
-                                    .clickable { palette = index },
+                                    .clickable(enabled = !busy) { palette = index },
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (palette == index) Icon(Icons.Filled.Check, null,
@@ -331,6 +368,7 @@ fun CreateStoryScreen(
                     OutlinedTextField(
                         value = caption,
                         onValueChange = { caption = it.take(180) },
+                        enabled = !busy,
                         label = { Text("اكتب نص قصتك") },
                         placeholder = { Text("لحظة جميلة تستحق المشاركة…") },
                         modifier = Modifier.fillMaxWidth(),
@@ -352,24 +390,25 @@ fun CreateStoryScreen(
                                 color = if (sticker == emoji) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surfaceVariant,
                                 shape = RoundedCornerShape(13.dp),
-                                modifier = Modifier.clickable { sticker = if (sticker == emoji) null else emoji }
+                                modifier = Modifier.clickable(enabled = !busy) { sticker = if (sticker == emoji) null else emoji }
                             ) {
                                 Text(emoji, fontSize = 23.sp,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp))
                             }
                         }
                     }
-                    if (sticker != null) TextButton(onClick = { sticker = null }) {
+                    if (sticker != null) TextButton(onClick = { sticker = null }, enabled = !busy) {
                         Text("إزالة الملصق", color = MaterialTheme.colorScheme.error)
                     }
                 }
-                if (activeTool == "filter") {
+                if (activeTool == "filter" && imageUri != null) {
                     Text("فلتر الصورة", fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("أصلي", "أبيض وأسود", "دافئ").forEachIndexed { index, name ->
                             OutlinedButton(
                                 onClick = { filter = index },
+                                enabled = !busy,
                                 border = BorderStroke(
                                     1.dp,
                                     if (filter == index) MaterialTheme.colorScheme.primary
@@ -395,14 +434,14 @@ fun CreateStoryScreen(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Filled.Image,
                     label = "المعرض",
-                    enabled = !publishing,
+                    enabled = !busy,
                     onClick = photoPicker
                 )
                 StoryMediaAction(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Filled.CameraAlt,
                     label = "الكاميرا",
-                    enabled = !publishing,
+                    enabled = !busy,
                     onClick = ::openCamera
                 )
             }
@@ -423,7 +462,7 @@ fun CreateStoryScreen(
                     modifier = Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable { showAudienceInfo = true }
+                        .clickable(enabled = !busy) { showAudienceInfo = true }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -435,7 +474,7 @@ fun CreateStoryScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
-                    Text("المسجلون",
+                    Text("حسب الخصوصية",
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold)
@@ -443,7 +482,7 @@ fun CreateStoryScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = { fullPreview = true },
-                        enabled = hasArtwork && !publishing,
+                        enabled = hasArtwork && !busy,
                         modifier = Modifier.weight(1f).height(49.dp),
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
@@ -455,7 +494,7 @@ fun CreateStoryScreen(
                     }
                     Button(
                         onClick = {
-                            if (!hasArtwork || publishing) return@Button
+                            if (!hasArtwork || busy) return@Button
                             publishing = true
                             scope.launch {
                                 val artwork = StoryArtworkExporter.render(
@@ -478,7 +517,7 @@ fun CreateStoryScreen(
                                 }
                             }
                         },
-                        enabled = hasArtwork && !publishing,
+                        enabled = hasArtwork && !busy,
                         modifier = Modifier.weight(1.65f).height(49.dp),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -500,7 +539,7 @@ fun CreateStoryScreen(
     }
 
     if (fullPreview) {
-        Dialog(onDismissRequest = { fullPreview = false }) {
+        Dialog(onDismissRequest = ::closePreview) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -515,21 +554,49 @@ fun CreateStoryScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f))
-                        IconButton(onClick = { fullPreview = false }) {
+                        IconButton(onClick = ::closePreview) {
                             Icon(Icons.Filled.Close, "إغلاق المعاينة")
                         }
                     }
-                    StoryCanvasPreview(
-                        imageUri, caption, sticker, palette, filter, cropFill,
-                        Modifier.fillMaxWidth().heightIn(max = 490.dp).height(460.dp)
-                    )
-                    Text("هذه هي المعاينة التي ستظهر في القصة",
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(max = 460.dp).aspectRatio(9f / 16f)
+                            .clip(RoundedCornerShape(16.dp)).background(Color.Black),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when {
+                            previewLoading -> CircularProgressIndicator(color = Color.White)
+                            previewFailed -> Text("تعذر تجهيز المعاينة. تحقق من الصورة أو اختصر النص.", color = Color.White, modifier = Modifier.padding(16.dp), textAlign = TextAlign.Center)
+                            previewUri != null -> AsyncImage(model = previewUri, contentDescription = "الصورة النهائية للقصة", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                        }
+                    }
+                    Text("معاينة الصورة النهائية قبل رفعها",
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.fillMaxWidth(),
                         textAlign = TextAlign.Center)
                 }
             }
         }
+    }
+    if (confirmExit) {
+        AlertDialog(
+            onDismissRequest = { confirmExit = false },
+            title = { Text("مغادرة محرر القصة؟") },
+            text = { Text("يمكنك حفظ التعديلات كمسودة أو مغادرة المحرر دون حفظها.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmExit = false
+                    savingDraft = true
+                    scope.launch {
+                        val saved = StoryDraftStore.save(context, StoryDraft(imageUri, caption, palette, filter, sticker, cropFill))
+                        savingDraft = false
+                        if (saved) onBack() else snackbarHost?.showSnackbar("تعذر حفظ المسودة")
+                    }
+                }) { Text("حفظ ومغادرة") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmExit = false; onBack() }) { Text("مغادرة دون حفظ") }
+            }
+        )
     }
     if (showAudienceInfo) {
         AlertDialog(
@@ -567,6 +634,8 @@ private fun StoryCanvasPreview(
         contentAlignment = Alignment.Center
     ) {
         if (imageUri != null) {
+            var imageFailed by remember(imageUri) { mutableStateOf(false) }
+            var imageLoading by remember(imageUri) { mutableStateOf(true) }
             val photoFilter = if (filterIndex == 1)
                 ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
             else null
@@ -575,22 +644,16 @@ private fun StoryCanvasPreview(
                 contentDescription = "معاينة صورة القصة",
                 contentScale = if (cropFill) ContentScale.Crop else ContentScale.Fit,
                 colorFilter = photoFilter,
+                onLoading = { imageLoading = true; imageFailed = false },
+                onSuccess = { imageLoading = false; imageFailed = false },
+                onError = { imageLoading = false; imageFailed = true },
                 modifier = Modifier.fillMaxSize()
             )
             if (filterIndex == 2) Box(
                 Modifier.fillMaxSize().background(Color(0x22FFA863))
             )
-            Box(
-                modifier = Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.Transparent,
-                            Color(0x25100720),
-                            Color(0x770E0A22)
-                        )
-                    )
-                )
-            )
+            if (imageLoading) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(30.dp))
+            if (imageFailed) Text("تعذر فتح الصورة، اختر صورة أخرى", color = Color.White, modifier = Modifier.padding(12.dp), textAlign = TextAlign.Center)
         }
 
         if (caption.isNotBlank()) {
@@ -608,7 +671,7 @@ private fun StoryCanvasPreview(
                     fontWeight = FontWeight.ExtraBold,
                     lineHeight = 31.sp,
                     textAlign = TextAlign.Center,
-                    maxLines = 5,
+                    maxLines = 8,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -634,13 +697,7 @@ private fun StoryCanvasPreview(
             sticker, fontSize = 43.sp, color = Color.White,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 65.dp)
         )
-        Text(
-            "Nexa  ·  قصتك",
-            color = Color.White.copy(alpha = 0.9f),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.align(Alignment.TopEnd).padding(14.dp)
-        )
+
     }
 }
 
@@ -649,6 +706,7 @@ private fun StoryTool(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     selected: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Column(
@@ -658,7 +716,7 @@ private fun StoryTool(
                 if (selected) MaterialTheme.colorScheme.primaryContainer
                 else Color.Transparent
             )
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 6.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -666,7 +724,8 @@ private fun StoryTool(
         Icon(
             icon, contentDescription = label,
             modifier = Modifier.size(23.dp),
-            tint = if (selected) MaterialTheme.colorScheme.primary
+            tint = if (!enabled) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+                else if (selected) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurface
         )
         Text(
