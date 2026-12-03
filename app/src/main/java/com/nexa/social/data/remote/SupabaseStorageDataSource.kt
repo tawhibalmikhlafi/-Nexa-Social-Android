@@ -48,6 +48,9 @@ class SupabaseStorageDataSource(
 
     private val resolver: ContentResolver = context.applicationContext.contentResolver
     private val cacheDir: File = context.applicationContext.cacheDir
+    private val voiceContext = context.applicationContext
+    private val voiceCacheLock = kotlinx.coroutines.sync.Mutex()
+    private val voiceClient = OkHttpClient.Builder().callTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
 
     private data class FileInfo(
         val mimeType: String,
@@ -126,6 +129,61 @@ class SupabaseStorageDataSource(
             is Resource.Failure -> result
             Resource.Loading -> Resource.Loading
         }
+    }
+
+    override suspend fun cachedCommentVoice(userId: String, path: String): String? {
+        if (!Regex("^[0-9a-f-]{36}/[0-9a-f-]{36}[.]m4a$").matches(path)) return null
+        val token = accessToken() ?: return null
+        voiceCacheLock.lock()
+        try {
+            return withContext(Dispatchers.IO) {
+                val dir = File(cacheDir, "comment_voice").apply { mkdirs() }
+                val key = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest("$userId:$path".toByteArray()).joinToString("") { "%02x".format(it) }
+                val target = File(dir, "$key.m4a")
+                val valid = target.isFile && target.length() in 1L..2097152L &&
+                    System.currentTimeMillis() - target.lastModified() < 86400000L
+                val online = voiceContext.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork != null
+                if (!online) return@withContext if (valid) Uri.fromFile(target).toString() else null
+                val signed = when (val result = signedUrl(MediaBucket.COMMENT_VOICE, path, 120L)) {
+                    is Resource.Success -> result.data
+                    else -> return@withContext null
+                }
+                if (accessToken() != token) return@withContext null
+                if (valid) return@withContext Uri.fromFile(target).toString()
+                val tmp = File.createTempFile("voice-", ".tmp", dir)
+                try {
+                    val request = Request.Builder().url(signed).get().build()
+                    voiceClient.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) return@withContext null
+                        val body = response.body ?: return@withContext null
+                        body.byteStream().use { input ->
+                            tmp.outputStream().use { output ->
+                                val bytes = ByteArray(8192)
+                                var total = 0L
+                                while (true) {
+                                    val count = input.read(bytes)
+                                    if (count < 0) break
+                                    total += count
+                                    if (total > 2097152L) return@withContext null
+                                    output.write(bytes,0,count)
+                                }
+                            }
+                        }
+                    }
+                    if (accessToken() != token || tmp.length() == 0L) return@withContext null
+                    if (!tmp.renameTo(target)) return@withContext null
+                    var total = 0L
+                    dir.listFiles()?.filter { it.extension == "m4a" }?.sortedByDescending { it.lastModified() }?.forEach {
+                        total += it.length()
+                        if (it != target && (total > 64L * 1024 * 1024 || System.currentTimeMillis()-it.lastModified()>86400000L)) it.delete()
+                    }
+                    Uri.fromFile(target).toString()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { null }
+                finally { tmp.delete() }
+            }
+        } finally { voiceCacheLock.unlock() }
     }
 
     override suspend fun uploadCommentVoice(localUri: String, path: String): Resource<String> {
