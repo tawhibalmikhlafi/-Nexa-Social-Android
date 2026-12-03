@@ -1,6 +1,7 @@
 package com.nexa.social.data.remote
 
 import com.google.gson.JsonObject
+import com.nexa.social.core.storage.OfflineReadCache
 import com.google.gson.JsonParser
 import com.nexa.social.core.common.FailureReason
 import com.nexa.social.core.common.Ids
@@ -41,7 +42,8 @@ class SupabaseStoryDataSource(
     private val http: SupabaseHttp,
     private val accessToken: () -> String?,
     private val currentUid: () -> String?,
-    private val mediaStorage: MediaStorage? = null
+    private val mediaStorage: MediaStorage? = null,
+    private val offlineCache: OfflineReadCache? = null
 ) {
     private val signedUrlCache = ConcurrentHashMap<String, Pair<Long, String>>()
     private val restUrl: String get() = config.restUrl
@@ -52,23 +54,27 @@ class SupabaseStoryDataSource(
     }
 
     fun observeStories(): Flow<List<Story>> = flow {
-        while (currentCoroutineContext().isActive) {
-            val uid = currentUid()
-            val now = Instant.now().toString()
-            val rows = fetchRows(
-                "stories?select=*,author:profiles!author_id" +
-                    "(id,username,display_name,avatar_url,account_origin)" +
-                    "&expires_at=gt.${encode(now)}&order=created_at.asc"
-            )
-            val visibleStories = rows.orEmpty()
-                .mapNotNull { parseStory(it, uid) }
-                .filterNot { it.isExpired() }
-            emit(visibleStories.map { story ->
-                story.copy(
-                    imageUri = resolveStoredUrl(MediaBucket.STORIES, story.imageUri, uid)
-                )
-            })
-            withTimeoutOrNull(POLL_MS) { refreshSignal.first() }
+        val owner=currentUid()
+        var previous=owner?.let{offlineCache?.read(it,"stories",Story::class.java)}.orEmpty().filterNot{it.isExpired()}
+        emit(previous)
+        while(currentCoroutineContext().isActive && owner!=null && currentUid()==owner) {
+            val now=Instant.now().toString()
+            val rows=fetchRows("stories?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)&expires_at=gt.${encode(now)}&order=created_at.asc",denyAsEmpty=true)
+            if(rows!=null) {
+                val fresh=rows.mapNotNull{parseStory(it,owner)}.filterNot{it.isExpired()}.map{story->
+                    val resolved=resolveStoredUrl(MediaBucket.STORIES,story.imageUri,owner)
+                    story.copy(imageUri=resolved ?: previous.firstOrNull{it.id==story.id}?.imageUri)
+                }
+                if(currentUid()!=owner)break
+                previous=fresh
+                offlineCache?.put(owner,"stories",fresh)
+                offlineCache?.prefetch(owner,fresh.flatMap{listOf(it.imageUri,it.author.avatarUri)})
+                emit(fresh)
+            } else {
+                previous=previous.filterNot{it.isExpired()}
+                emit(previous)
+            }
+            withTimeoutOrNull(POLL_MS){refreshSignal.first()}
         }
     }
 
@@ -287,7 +293,7 @@ class SupabaseStoryDataSource(
         }
     }
 
-    private suspend fun fetchRows(path: String): List<JsonObject>? {
+    private suspend fun fetchRows(path: String, denyAsEmpty:Boolean=false): List<JsonObject>? {
         val token = accessToken()
         val builder = if (token != null) {
             http.authenticatedRequest("$restUrl/$path", token).get()
@@ -295,7 +301,7 @@ class SupabaseStoryDataSource(
             http.request("$restUrl/$path").get()
         }
         val response = http.execute(builder.build()).getOrNull() ?: return null
-        if (!response.successful) return null
+        if (!response.successful) return if(denyAsEmpty && response.code==403)emptyList() else null
         return parseArray(response.body)
     }
 
