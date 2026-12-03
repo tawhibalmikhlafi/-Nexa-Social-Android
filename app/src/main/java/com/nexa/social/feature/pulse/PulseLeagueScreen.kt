@@ -93,6 +93,7 @@ internal fun PulseLeagueScreen(
     var ownEntry by remember { mutableStateOf<JsonObject?>(null) }
     var stream by remember { mutableStateOf<JsonObject?>(null) }
     var finalResult by remember { mutableStateOf<JsonObject?>(null) }
+    var myEventAward by remember { mutableStateOf(0L) }
     var vote by remember { mutableStateOf("") }
     var uid by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
@@ -167,6 +168,7 @@ internal fun PulseLeagueScreen(
                         if (currentEvent == null) failed = true
                         else events = (events.filterNot { it.str("id") == selectedId } + currentEvent)
                         finalResult=if(currentEvent?.endTime()?.isBefore(Instant.now())==true)read("final_result",selectedId).firstOrNull() else null
+                        myEventAward=if(finalResult!=null)runCatching{repo.pulseModuleRpc("pulse_my_event_award",JsonObject().apply{addProperty("p_event",selectedId)})?.asLong?:0L}.getOrDefault(0L) else 0L
                         entries = read("entries", selectedId, offset)
                         hasMore = entries.size == 40
                         mine = read("members", selectedId).firstOrNull()
@@ -280,12 +282,13 @@ internal fun PulseLeagueScreen(
                         if(!open && event.started() && event.str("kind") !in setOf("cup","cup_qualifier","private")){
                             val result=finalResult ?: JsonObject()
                             Text(when(result.str("outcome")){
-                                "WIN"->if(result.str("winner_id")==uid)"🏆 فزت! أضيفت 50 عملة إلى محفظتك" else if(result.str("winning_group").isNotBlank())"🏆 المجموعة الفائزة: "+(groups.firstOrNull{it.str("group_id")==result.str("winning_group")}?.str("group_name")?:result.str("winning_group")) else "🏆 فائز المنافسة: "+(entries.firstOrNull{it.str("user_id")==result.str("winner_id")}?.str("display_name")?:"مشارك مؤهل")
+                                "WIN"->if(result.str("winner_id")==uid)"🏆 فزت بالمنافسة" else if(result.str("winning_group").isNotBlank())"🏆 المجموعة الفائزة: "+(groups.firstOrNull{it.str("group_id")==result.str("winning_group")}?.str("group_name")?:result.str("winning_group")) else "🏆 فائز المنافسة: "+(entries.firstOrNull{it.str("user_id")==result.str("winner_id")}?.str("display_name")?:"مشارك مؤهل")
                                 "DRAW"->"تعادل — النتيجة مثبتة"
                                 "NO_CONTEST"->"لا فائز: لا أصوات مؤهلة"
                                 else->"بانتظار اعتماد النتيجة"
                             },color=gold,fontWeight=FontWeight.Bold)
                         }
+                        if(myEventAward>0 && !open) Text("تمت إضافة "+myEventAward+" عملة إلى محفظتك",color=gold,fontWeight=FontWeight.Bold)
                         if(event.str("kind")=="live"){
                             val url=stream?.takeIf{it.str("enabled")=="true"}?.str("stream_url").orEmpty()
                             if(open&&url.isNotBlank()){
