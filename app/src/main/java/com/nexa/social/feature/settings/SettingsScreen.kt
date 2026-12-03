@@ -120,6 +120,16 @@ fun SettingsScreen(
     var showSignOut by remember { mutableStateOf(false) }
     var showClearCache by remember { mutableStateOf(false) }
     var showSupportDialog by remember { mutableStateOf(false) }
+    var showNexaHelpdesk by remember { mutableStateOf(false) }
+    val ownerApi = com.nexa.social.core.ui.rememberAppContainer().ownerAdminDataSource
+    if (showNexaHelpdesk) {
+        androidx.activity.compose.BackHandler { showNexaHelpdesk = false }
+        Column(Modifier.fillMaxSize()) {
+            NexaTopBar(title = "الدعم والاعتراضات", onBack = { showNexaHelpdesk = false })
+            com.nexa.social.feature.admin.OwnerHelpdeskPanel(ownerApi, false, Modifier.weight(1f).padding(12.dp))
+        }
+        return
+    }
     var feedbackMessage by remember { mutableStateOf("") }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -232,6 +242,7 @@ fun SettingsScreen(
                     showSupportDialog = true
                 }
             )
+            SettingsRow(icon = Icons.Filled.Info, title = "الدعم والاعتراضات داخل نيكسا", subtitle = "متابعة الطلبات والردود والاعتراضات", onClick = { showNexaHelpdesk = true })
             SettingsRow(
                 icon = Icons.Filled.Policy,
                 title = stringResource(R.string.settings_privacy_policy),

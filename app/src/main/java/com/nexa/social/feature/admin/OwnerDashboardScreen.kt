@@ -561,7 +561,8 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                         }
                         }
                     }
-                    5 -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    5 -> OwnerHelpdeskPanel(admin, true, Modifier.weight(1f))
+                    55 -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (support.isEmpty() && !loading && loadError == null) item { Text("لا توجد طلبات دعم", color = Color.White) }
                         items(support, key = { it.id }) { ticket ->
                             Card(Modifier.fillMaxWidth()) {
@@ -735,8 +736,9 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                     OwnerCommunityPanel(admin, if (tab == 10) "groups" else "worlds", Modifier.weight(1f))
                 }
                 if (tab == 13) {
-                    OwnerMetricsPanel(stats, Modifier.weight(1f))
+                    OwnerHistoryPanel(admin, stats, Modifier.weight(1f))
                 }
+                if (tab in 14..17) OwnerOperationsPanel(admin, tab, Modifier.weight(1f))
                 if (tab == 8) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("الصلاحيات والأمان", style = MaterialTheme.typography.titleLarge)

@@ -13,13 +13,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.google.gson.JsonObject
+import kotlinx.coroutines.launch
 import com.nexa.social.data.remote.SupabaseOwnerAdminDataSource
 
 private val sections = listOf(
     0 to "المستخدمون", 1 to "البلاغات", 6 to "المحتوى", 10 to "المجموعات",
     11 to "العوالم", 12 to "نبض نيكسا", 2 to "الإعلانات الرسمية", 3 to "المنشورات الرسمية",
     7 to "الحملات الإعلانية", 5 to "الدعم الفني", 4 to "إعدادات المنصة", 8 to "الأمان",
-    9 to "سجل العمليات", 13 to "التحليلات"
+    9 to "سجل العمليات", 13 to "التحليلات", 14 to "جدولة النشر", 15 to "العقوبات والاعتراضات", 16 to "صحة النظام", 17 to "المشرفون"
 )
 internal fun ownerSectionTitle(section: Int): String = sections.firstOrNull { it.first == section }?.second ?: "مركز قيادة Nexa"
 private fun JsonObject.value(key: String): String = runCatching { get(key)?.takeUnless { it.isJsonNull }?.asString.orEmpty() }.getOrDefault("")
@@ -93,12 +94,32 @@ private val metrics = listOf(
     var loading by remember(kind) { mutableStateOf(true) }
     var rows by remember(kind) { mutableStateOf<List<JsonObject>?>(null) }
     var error by remember(kind) { mutableStateOf<String?>(null) }
+    var holds by remember(kind) { mutableStateOf<Set<String>?>(null) }
+    var selected by remember(kind) { mutableStateOf<JsonObject?>(null) }
+    var reason by remember(kind) { mutableStateOf("") }
+    var busy by remember(kind) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(kind, submitted, page, revision) {
         loading = true
         error = null
         rows = admin?.communityDirectory(kind, submitted, page * 50)
         if (rows == null) error = admin?.lastError ?: "تعذر تحميل الدليل"
+        holds = admin?.ownerOperation("holds").asRows()?.filter { it.value("kind") == kind }?.map { it.value("entity_id") }?.toSet()
         loading = false
+    }
+    selected?.let { row ->
+        val frozen = row.value("id") in holds.orEmpty()
+        AlertDialog(onDismissRequest = { if (!busy) selected = null }, title = { Text(if (frozen) "رفع التجميد" else "تجميد النشاط الجديد") },
+            text = { Column { Text(row.value("name")); Text("يمنع التجميد إنشاء محتوى أو عضويات جديدة ولا يحذف البيانات."); OutlinedTextField(reason, { reason = it }, label = { Text("سبب الإجراء") }) } },
+            confirmButton = { TextButton(enabled = !busy && reason.trim().length >= 3, onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        val ok = admin?.ownerOperation(if (frozen) "release" else "hold", ownerArgs("id" to row.value("id"), "kind" to kind, "reason" to reason)).isTrue()
+                        if (ok) { selected = null; revision++ } else error = admin?.lastError ?: "لم يؤكد الخادم الإجراء"
+                    } finally { busy = false }
+                }
+            }) { Text("تأكيد") } }, dismissButton = { TextButton(onClick = { selected = null }, enabled = !busy) { Text("إلغاء") } })
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("دليل إداري • بيانات تعريفية وإحصائيات دون كشف المحتوى الخاص", color = Color(0xFFDFE7F4))
@@ -120,6 +141,7 @@ private val metrics = listOf(
                         Text("البلاغات: " + row.value("reports"))
                         if (kind == "groups") Text(if (row.value("archived") == "true") "مؤرشفة" else "غير مؤرشفة")
                         Text("الإنشاء: " + row.value("created_at"), style = MaterialTheme.typography.labelSmall)
+                        if (holds != null) OutlinedButton(onClick = { selected = row; reason = "" }, enabled = !busy) { Text(if (row.value("id") in holds.orEmpty()) "رفع تجميد النشاط" else "تجميد النشاط") }
                     }
                 }
             }

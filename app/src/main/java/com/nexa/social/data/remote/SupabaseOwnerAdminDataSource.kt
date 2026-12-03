@@ -92,6 +92,17 @@ class SupabaseOwnerAdminDataSource(
         return response.body
     }
 
+    suspend fun ownerOperation(operation: String, args: JsonObject = JsonObject()): com.google.gson.JsonElement? =
+        consoleRpc("nexa_owner_ops", operation, args)
+
+    suspend fun helpdeskOperation(operation: String, args: JsonObject = JsonObject()): com.google.gson.JsonElement? =
+        consoleRpc("nexa_helpdesk", operation, args)
+
+    private suspend fun consoleRpc(name: String, operation: String, args: JsonObject): com.google.gson.JsonElement? {
+        val raw = rpc(name, JsonObject().apply { addProperty("op", operation); add("args", args) }) ?: return null
+        return runCatching { JsonParser.parseString(raw) }.getOrElse { lastError = "تعذر قراءة استجابة الخادم"; null }
+    }
+
     suspend fun currentUserId(): String? = currentUid()
 
     suspend fun ownerAccess(): Boolean? {
