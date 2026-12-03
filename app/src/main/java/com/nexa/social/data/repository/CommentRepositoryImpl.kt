@@ -60,6 +60,10 @@ class CommentRepositoryImpl(
         }
     }
 
+    override suspend fun prefetchOfflineComments(postId: String) {
+        if (sessionFlow.first() is SessionState.RemoteAccount) remote?.prefetchOfflineComments(postId)
+    }
+
     override suspend fun getCommentPreview(postId: String): List<PostComment> {
         val session = sessionFlow.first()
         return if (session is SessionState.RemoteAccount && remote != null) {
