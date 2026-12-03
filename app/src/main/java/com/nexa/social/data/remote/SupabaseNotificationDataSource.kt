@@ -143,6 +143,8 @@ class SupabaseNotificationDataSource(
         )
     }
 
+    suspend fun fetchForDelivery(uid: String): List<NexaNotification>? = fetch(uid)
+
     private suspend fun fetch(uid: String): List<NexaNotification>? {
         val token = accessToken() ?: return null
         val query = "notifications?select=*,actor:profiles!notifications_actor_id_fkey(" +
