@@ -164,12 +164,13 @@ class SupabaseNotificationDataSource(
     private fun toNotification(row: JsonObject): NexaNotification? {
         val id = row.string("id") ?: return null
         val type = NotificationType.fromWire(row.string("type")) ?: return null
-        val actor = row.getAsJsonObject("actor")
+        val actor = row.get("actor")?.takeIf { it.isJsonObject }?.asJsonObject
         val actorName = actor?.string("display_name")?.takeIf { it.isNotBlank() }
             ?: actor?.string("username")
         val actorId = row.string("actor_id")
         val postId = row.string("post_id")
         val groupId = row.string("group_id")
+        val pulseNotice=type==NotificationType.SYSTEM && row.string("preview").orEmpty().startsWith("نبض نيكسا • ")
         val targetId = when (type) {
             NotificationType.LIKE,
             NotificationType.COMMENT,
@@ -184,6 +185,7 @@ class SupabaseNotificationDataSource(
             NotificationType.GROUP_JOIN_APPROVED,
             NotificationType.GROUP_JOIN_REJECTED,
             NotificationType.GROUP_POST_REPORT -> groupId
+            NotificationType.SYSTEM -> if(pulseNotice) "pulse_notices" else null
             else -> null
         }
         return NexaNotification(
@@ -209,6 +211,7 @@ class SupabaseNotificationDataSource(
                 NotificationType.GROUP_JOIN_APPROVED,
                 NotificationType.GROUP_JOIN_REJECTED,
                 NotificationType.GROUP_POST_REPORT -> NotificationTargetKind.GROUP
+                NotificationType.SYSTEM -> if(pulseNotice) NotificationTargetKind.PULSE else NotificationTargetKind.NONE
                 else -> NotificationTargetKind.NONE
             },
             targetId = targetId
