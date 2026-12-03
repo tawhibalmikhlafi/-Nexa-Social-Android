@@ -718,7 +718,7 @@
     <string name="wellbeing_quiet_end">النهاية</string>
     <string name="wellbeing_quiet_same">اختر ساعتين مختلفتين للبداية والنهاية.</string>
     <string name="wellbeing_quiet_active">الساعات الهادئة نشطة</string>
-    <string name="wellbeing_quiet_behavior">أخفِ شارة الإشعارات في الصفحة الرئيسية خلال هذه الساعات.</string>
+    <string name="wellbeing_quiet_behavior">احفظ جدول ساعاتك الهادئة في الرفاهية.</string>
     <string name="wellbeing_recent_posts">%1$d منشورًا خلال آخر سبعة أيام</string>
     <string name="wellbeing_daily_target">الهدف اليومي: %1$d دقيقة</string>
 
@@ -931,11 +931,11 @@
     <string name="wellbeing_save">حفظ النية</string>
     <string name="wellbeing_saved">تم حفظ النية</string>
     <string name="wellbeing_focus">وضع التركيز</string>
-    <string name="wellbeing_focus_desc">أخفِ القصص واقتراحات اللقاءات وشارة الإشعارات في الصفحة الرئيسية.</string>
+    <string name="wellbeing_focus_desc">احتفظ بتفضيلات التركيز في الرفاهية؛ تبقى القصص والإشعارات ظاهرة في الرئيسية.</string>
     <string name="wellbeing_quiet">الساعات الهادئة</string>
     <string name="wellbeing_quiet_desc">%1$s – %2$s</string>
     <string name="wellbeing_reminders">تذكيرات واعية</string>
-    <string name="wellbeing_reminders_desc">اعرض نيتك وهدفك اليومي أعلى التغذية الرئيسية.</string>
+    <string name="wellbeing_reminders_desc">اعرض نيتك المحفوظة في الرفاهية دون إشغال الصفحة الرئيسية.</string>
     <string name="wellbeing_reflection">مراجعة أسبوعية</string>
     <string name="wellbeing_reflection_desc">اعرض ملخصًا لنشاطك في النشر خلال آخر سبعة أيام.</string>
     <string name="wellbeing_goal">الهدف اليومي</string>
@@ -1381,4 +1381,6 @@
     <string name="feed_selected_reaction">التفاعل الحالي: %1$s</string>
     <string name="feed_choose_reaction">اختيار تفاعل</string>
     <string name="feed_likes_count">%1$d تفاعل</string>
+    <string name="home_photo_shortcut">إضافة صورة إلى المنشور</string>
+    <string name="action_refresh_home">تحديث الرئيسية</string>
 </resources>
