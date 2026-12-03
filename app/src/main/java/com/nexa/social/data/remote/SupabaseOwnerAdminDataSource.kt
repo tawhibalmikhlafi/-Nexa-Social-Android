@@ -380,6 +380,22 @@ class SupabaseOwnerAdminDataSource(
 
 
     /** Public delivery endpoint: server filters active campaigns and hidden ads. */
+    suspend fun restrictedChatIds(): Set<String>? {
+        val raw = rpc("nexa_chat_restricted_ids") ?: return null
+        return runCatching { JsonParser.parseString(raw).asJsonArray.map { it.asString }.toSet() }.getOrNull()
+    }
+
+    suspend fun setChatRestricted(peer: String, enabled: Boolean): Boolean =
+        rpc("nexa_chat_set_restricted", JsonObject().apply {
+            addProperty("p_peer", peer)
+            addProperty("p_enabled", enabled)
+        })?.trim() == "true"
+
+    suspend fun commonChatGroups(peer: String): List<JsonObject>? {
+        val raw = rpc("nexa_chat_common_groups", JsonObject().apply { addProperty("p_peer", peer) }) ?: return null
+        return runCatching { JsonParser.parseString(raw).asJsonArray.map { it.asJsonObject } }.getOrNull()
+    }
+
     suspend fun inboxRooms(): List<JsonObject>? {
         val raw = rpc("nexa_inbox_rooms") ?: return null
         return runCatching { JsonParser.parseString(raw).asJsonArray.map { it.asJsonObject } }.getOrNull()
