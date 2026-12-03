@@ -66,10 +66,13 @@ class UserRepositoryImpl(
         }
     }
 
-    override fun observeUser(userId: String): Flow<User?> = accounts.records.flatMapLatest { records ->
-        val local = allUsers(records).firstOrNull { it.id == userId }
-        val base = if (local != null) flowOf(local) else remote?.observeProfile(userId) ?: flowOf(null)
-        withProfileOverride(userId, base)
+    override fun observeUser(userId: String): Flow<User?> = prefs.session.flatMapLatest { session ->
+        accounts.records.flatMapLatest { records ->
+            val local=allUsers(records).firstOrNull{it.id==userId}
+            val base=if(local!=null)flowOf(local) else remote?.observeProfile(userId)?:flowOf(null)
+            val own=(session as? SessionState.RemoteAccount)?.userId==userId || (session as? SessionState.LocalAccount)?.userId==userId
+            if(own)withProfileOverride(userId,base) else base
+        }
     }
 
     private fun withProfileOverride(userId: String, base: Flow<User?>): Flow<User?> =
