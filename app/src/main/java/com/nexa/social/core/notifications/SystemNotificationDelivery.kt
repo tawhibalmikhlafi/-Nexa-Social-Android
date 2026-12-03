@@ -46,13 +46,14 @@ internal object SystemNotificationDelivery {
     suspend fun check(app: NexaApplication): Boolean = mutex.withLock {
         val container = app.container
         val prefs = container.preferenceStorage
-        val userId = (prefs.session.first() as? SessionState.RemoteAccount)?.userId ?: return@withLock true
+        val userId = (prefs.session.first() as? SessionState.RemoteAccount)?.userId
         val manager = app.getSystemService(NotificationManager::class.java) ?: return@withLock false
         val saved = app.getSharedPreferences("nexa_device_notification_history", Context.MODE_PRIVATE)
         val oldUid = saved.getString("current_user", null)
         if (oldUid != null && oldUid != userId) {
             if (Build.VERSION.SDK_INT >= 23) manager.activeNotifications.filter { it.tag == "nexa_social:$oldUid" }.forEach { manager.cancel(it.tag, it.id) }
         }
+        if(userId==null){saved.edit().remove("current_user").apply();return@withLock true}
         saved.edit().putString("current_user", userId).apply()
         if (Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return@withLock true
         if (!manager.areNotificationsEnabled() || !prefs.notificationsEnabled.first()) return@withLock true
@@ -72,7 +73,8 @@ internal object SystemNotificationDelivery {
             lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         }
         manager.createNotificationChannel(channel)
-        for (n in fresh.take(5).asReversed()) {
+        val delivered=fresh.take(5)
+        for (n in delivered.asReversed()) {
             val actor = n.actorName.orEmpty().ifBlank { "مستخدم" }
             val title = when (n.type) {
                 NotificationType.FOLLOW -> "تابعك $actor"
@@ -98,7 +100,7 @@ internal object SystemNotificationDelivery {
             manager.notify("nexa_social:$userId", n.id.hashCode(), note)
         }
         // Keep bounded history and avoid repeatedly alerting for old rows.
-        saved.edit().putStringSet("seen:$userId", (rows.map { it.id } + seen).distinct().take(250).toSet()).apply()
+        saved.edit().putStringSet("seen:$userId", (delivered.map { it.id } + rows.filter{it.isRead || it.timestamp<cutoff}.map{it.id} + seen).distinct().take(250).toSet()).apply()
         true
     }
 }
