@@ -552,21 +552,18 @@ class SupabaseDailyPulseRepository(
     }
 
     suspend fun sendFriendChallenge(promptId: String, friendId: String, message: String): Boolean {
-        val uid = currentUid() ?: return false
         val token = accessToken() ?: return false
-        val clean = message.trim().take(240)
         val body = JsonObject().apply {
-            addProperty("prompt_id", promptId)
-            addProperty("challenger_id", uid)
-            addProperty("challenged_user_id", friendId)
-            addProperty("message", clean)
-            addProperty("status", "pending")
+            addProperty("p_prompt", promptId)
+            addProperty("p_friend", friendId)
+            addProperty("p_message", message.trim().take(240))
         }
-        return http.execute(
-            http.authenticatedRequest("$rest/pulse_friend_challenges", token)
-                .header("Prefer", "return=minimal")
+        val response = http.execute(
+            http.authenticatedRequest("$rest/rpc/pulse_send_friend_challenge", token)
                 .post(http.jsonBody(body)).build()
-        ).getOrNull()?.successful == true
+        ).getOrNull() ?: return false
+        if (!response.successful) return false
+        return runCatching { JsonParser.parseString(response.body).asString in setOf("SENT", "ALREADY_PENDING") }.getOrDefault(false)
     }
 
     suspend fun respondToFriendChallenge(challengeId: String, accepted: Boolean): Boolean {
