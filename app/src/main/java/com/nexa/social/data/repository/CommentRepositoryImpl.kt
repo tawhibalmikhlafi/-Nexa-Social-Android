@@ -133,6 +133,44 @@ class CommentRepositoryImpl(
         return Resource.Success(comment)
     }
 
+    override suspend fun addVoiceComment(postId: String, text: String, parentId: String?, imageUri: String?, voiceUri: String, durationMs: Int, waveform: List<Int>): Resource<PostComment> {
+        val session = sessionFlow.first() as? SessionState.RemoteAccount ?: return Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+        val store = remote ?: return Resource.Failure(FailureReason.NOT_CONFIGURED)
+        val storage = mediaStorage ?: return Resource.Failure(FailureReason.NOT_CONFIGURED)
+        if (durationMs !in 500..120000 || waveform.isEmpty() || text.trim().length > CommentRepository.MAX_COMMENT_LENGTH)
+            return Resource.Failure(FailureReason.UNSUPPORTED_FILE)
+        val author = currentIdentity()
+        if (author.id != session.userId) return Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+        val image = when (val result = uploadCommentImage(session.userId, imageUri)) {
+            is Resource.Success -> result.data
+            is Resource.Failure -> return result
+            Resource.Loading -> return Resource.Failure(FailureReason.UPLOAD_FAILED)
+        }
+        val path = "${session.userId}/${Ids.newId()}.m4a"
+        when (val result = storage.uploadCommentVoice(voiceUri, path)) {
+            is Resource.Failure -> return result
+            Resource.Loading -> return Resource.Failure(FailureReason.UPLOAD_FAILED)
+            is Resource.Success -> Unit
+        }
+        return try {
+            if ((sessionFlow.first() as? SessionState.RemoteAccount)?.userId != session.userId)
+                return Resource.Failure(FailureReason.NOT_AUTHENTICATED)
+            val comment = store.addComment(postId, author, text.trim(), parentId, image, path, durationMs, waveform.take(40).map { it.coerceIn(0,100) })
+            runCatching { achievements.record(CounterKind.COMMENTS_CREATED) }
+            Resource.Success(comment)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Keep the uploaded object if the server may have committed the comment.
+            Resource.Failure(FailureReason.NETWORK)
+        }
+    }
+
+    override suspend fun resolveVoice(path: String): String? {
+        val uid = (sessionFlow.first() as? SessionState.RemoteAccount)?.userId ?: return null
+        return mediaStorage?.cachedCommentVoice(uid, path)
+    }
+
     override suspend fun editComment(commentId: String, text: String): Resource<PostComment> {
         val clean = text.trim()
         if (clean.length < CommentRepository.MIN_COMMENT_LENGTH) return Resource.Failure(FailureReason.REQUIRED)
@@ -162,6 +200,7 @@ class CommentRepositoryImpl(
             if (deleted) {
                 // The Supabase comments delete trigger decrements posts.comment_count.
                 existing.imageUri?.let { mediaStorage?.deleteByPublicUrl(it) }
+                existing.voicePath?.let { mediaStorage?.deleteObject(MediaBucket.COMMENT_VOICE, it) }
             }
             return deleted
         }
