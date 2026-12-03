@@ -161,8 +161,8 @@ private fun ConversationTopBar(
         onBack = onBack,
         titleContent = { Box(Modifier.clickable(onClick=onInfo)){ConversationHeader(peer, presenceViewModel)} },
         actions = {
-            IconButton(onClick = onSearch) {
-                Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.chat_search_title))
+            IconButton(onClick = onSearch, modifier = Modifier.size(44.dp)) {
+                Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.chat_search_title), modifier = Modifier.size(19.dp), tint=MaterialTheme.colorScheme.onSurface)
             }
             IconButton(onClick=onInfo){Icon(Icons.Filled.MoreVert,contentDescription="معلومات المحادثة")}
         },
@@ -886,10 +886,12 @@ private fun ConversationSearchPanel(
                     onValueChange = onQueryChanged,
                     modifier = Modifier.weight(1f).focusRequester(focus),
                     singleLine = true,
-                    label = { Text(stringResource(R.string.chat_search_title)) },
+                    placeholder = { Text(stringResource(R.string.chat_search_title), style=MaterialTheme.typography.bodySmall) },
+                    shape = RoundedCornerShape(18.dp),
+                    textStyle = MaterialTheme.typography.bodyMedium,
                 )
-                IconButton(onClick = onClose) {
-                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close))
+                IconButton(onClick = onClose,modifier=Modifier.size(44.dp)) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close),modifier=Modifier.size(18.dp))
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
