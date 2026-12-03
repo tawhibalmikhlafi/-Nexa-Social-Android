@@ -278,8 +278,11 @@ fun ProfileScreen(
     val profilePosts = posts.sortedWith(compareByDescending<Post> { it.id in pinnedIds }.thenByDescending { it.createdAt })
     LaunchedEffect(current?.id,profileRefresh, isFollowing) {
         val id=current?.id ?: return@LaunchedEffect
-        overview=ownerAdminDataSource?.profileOverview(id)
-        cosmetics=ownerAdminDataSource?.profileCosmetics(id)
+        while(true){
+            overview=ownerAdminDataSource?.profileOverview(id)
+            cosmetics=ownerAdminDataSource?.profileCosmetics(id)
+            kotlinx.coroutines.delay(15000)
+        }
     }
     LaunchedEffect(current?.id,selectedTab,canViewContent,profileRefresh) {
         if(selectedTab==2 && canViewContent && current!=null){
