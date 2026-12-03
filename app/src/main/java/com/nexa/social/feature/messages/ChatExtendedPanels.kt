@@ -58,12 +58,12 @@ private fun JsonElement?.ok()=this!=null&&!isJsonNull&&(!isJsonPrimitive||!asJso
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun ChatRoomsPanel(call:ChatExtension,contacts:List<Conversation>,onDismiss:()->Unit){
+@Composable internal fun ChatRoomsPanel(call:ChatExtension,contacts:List<Conversation>,onDismiss:()->Unit,initialRoom:JsonObject?=null){
     val scope=rememberCoroutineScope()
     var rooms by remember{mutableStateOf<List<JsonObject>>(emptyList())}
     var messages by remember{mutableStateOf<List<JsonObject>>(emptyList())}
     var members by remember{mutableStateOf<List<JsonObject>>(emptyList())}
-    var selected by remember{mutableStateOf<JsonObject?>(null)}
+    var selected by remember(initialRoom){mutableStateOf<JsonObject?>(initialRoom?.takeIf{it.str("status")=="ACTIVE"})}
     var input by remember{mutableStateOf("")}
     var title by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
