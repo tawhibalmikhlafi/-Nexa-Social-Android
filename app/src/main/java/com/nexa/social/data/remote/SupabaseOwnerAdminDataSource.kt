@@ -75,7 +75,7 @@ class SupabaseOwnerAdminDataSource(
     private fun enc(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8.name())
 
     private suspend fun rpc(name: String, body: JsonObject = JsonObject()): String? {
-        val token = accessToken() ?: return null
+        val token = accessToken() ?: run { lastError = "انتهت جلسة الدخول؛ أعد تسجيل الدخول"; return null }
         val response = http.execute(
             http.authenticatedRequest("$base/rpc/$name", token)
                 .post(http.jsonBody(body)).build()
@@ -85,7 +85,7 @@ class SupabaseOwnerAdminDataSource(
             return null
         }
         if (!response.successful) {
-            lastError = "Supabase HTTP ${response.code}: ${response.body.take(500)}"
+            lastError = "تعذر تنفيذ الطلب (HTTP ${response.code})"
             return null
         }
         lastError = null
@@ -94,19 +94,38 @@ class SupabaseOwnerAdminDataSource(
 
     suspend fun currentUserId(): String? = currentUid()
 
-    suspend fun isOwner(): Boolean = rpc("nexa_is_owner")?.let {
-        runCatching { JsonParser.parseString(it).asBoolean }.getOrDefault(false)
-    } ?: false
+    suspend fun ownerAccess(): Boolean? {
+        val raw = rpc("nexa_is_owner") ?: return null
+        return runCatching { JsonParser.parseString(raw).asBoolean }.getOrElse {
+            lastError = "تعذر التحقق من صلاحية المالك"
+            null
+        }
+    }
+
+    suspend fun isOwner(): Boolean = ownerAccess() == true
+
+    suspend fun communityDirectory(kind: String, search: String, offset: Int): List<JsonObject>? {
+        val body = JsonObject().apply {
+            addProperty("p_kind", kind)
+            addProperty("p_search", search.trim())
+            addProperty("p_offset", offset.coerceAtLeast(0))
+        }
+        val raw = rpc("nexa_owner_community_directory", body) ?: return null
+        return runCatching { JsonParser.parseString(raw).asJsonArray.map { it.asJsonObject } }.getOrElse {
+            lastError = "تعذر قراءة دليل المجتمعات"
+            null
+        }
+    }
 
     suspend fun dashboardStats(): JsonObject? = rpc("nexa_owner_dashboard_stats")?.let {
         runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull()
     }
 
-    suspend fun listUsers(search: String = ""): List<OwnerUserRow> {
+    suspend fun listUsers(search: String = "", offset: Int = 0): List<OwnerUserRow> {
         val body = JsonObject().apply {
             addProperty("p_search", search.trim().ifBlank { null })
             addProperty("p_limit", 100)
-            addProperty("p_offset", 0)
+            addProperty("p_offset", offset.coerceAtLeast(0))
         }
         val raw = rpc("nexa_owner_list_users_full", body) ?: return emptyList()
         return runCatching {
@@ -122,7 +141,7 @@ class SupabaseOwnerAdminDataSource(
                     o.get("following_count")?.asLong ?: 0L, o.string("restriction_expires_at").orEmpty()
                 )
             }
-        }.getOrDefault(emptyList())
+        }.onFailure { lastError = "تعذر قراءة قائمة المستخدمين" }.getOrDefault(emptyList())
     }
 
     suspend fun getUserDetails(userId: String): JsonObject? {
@@ -289,7 +308,7 @@ class SupabaseOwnerAdminDataSource(
         val result = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() ?: return false
         if (result.get("success")?.asBoolean != true) return false
 
-        val token = accessToken() ?: return true
+        val token = accessToken() ?: run { lastError = "حُذف المحتوى، لكن تعذر تنظيف الوسائط لغياب جلسة الدخول"; return true }
         val media = result.getAsJsonArray("media_paths") ?: return true
         val failed = mutableListOf<String>()
         media.forEach { entry ->

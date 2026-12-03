@@ -91,11 +91,17 @@ import com.nexa.social.data.remote.OwnerSupportRow
 import com.nexa.social.data.remote.OwnerContentRow
 import com.nexa.social.data.remote.OwnerAdRow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.mutableStateMapOf
+import com.nexa.social.feature.pulse.PulseAdvancedScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OwnerDashboardScreen(onBack: () -> Unit) {
-    val admin = rememberAppContainer().ownerAdminDataSource
+    val container = rememberAppContainer()
+    val admin = container.ownerAdminDataSource
     val scope = rememberCoroutineScope()
     var allowed by remember { mutableStateOf<Boolean?>(null) }
     var ownerUserId by remember { mutableStateOf<String?>(null) }
@@ -103,7 +109,13 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var adsSaving by remember { mutableStateOf(false) }
     var adsSaveMessage by remember { mutableStateOf<String?>(null) }
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(-1) }
+    var userOffset by remember { mutableIntStateOf(0) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var refreshJob by remember { mutableStateOf<Job?>(null) }
+    var supportSending by remember { mutableStateOf<String?>(null) }
+    var userStatusFilter by remember { mutableStateOf("ALL") }
+    var auditSearch by remember { mutableStateOf("") }
     var stats by remember { mutableStateOf<JsonObject?>(null) }
     var users by remember { mutableStateOf<List<OwnerUserRow>>(emptyList()) }
     var reports by remember { mutableStateOf<List<OwnerReportRow>>(emptyList()) }
@@ -118,7 +130,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
     var selectedContentTab by remember { mutableIntStateOf(0) }
     var contentBulkDeleteConfirm by remember { mutableStateOf(false) }
     var contentBulkDeleteReason by remember { mutableStateOf("") }
-    var supportReply by remember { mutableStateOf("") }
+    val supportReplies = remember { mutableStateMapOf<String, String>() }
     var search by remember { mutableStateOf("") }
     var announcementTitle by remember { mutableStateOf("") }
     var announcementBody by remember { mutableStateOf("") }
@@ -135,34 +147,52 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
     var userDetailsLoading by remember { mutableStateOf(false) }
     var verificationBusy by remember { mutableStateOf(false) }
 
-    fun refresh() {
-        scope.launch {
-            loading = true
-            message = null
-            val source = admin
-            if (source == null) {
-                allowed = false
-                message = "اتصال Supabase غير مضبوط"
-                loading = false
-                return@launch
-            }
-            allowed = source.isOwner()
-            if (allowed == true) {
+    fun refresh(section: Int = tab) {
+        refreshJob?.cancel()
+        loading = true
+        loadError = null
+        refreshJob = scope.launch {
+            try {
+                val source = admin
+                if (source == null) {
+                    allowed = null
+                    loadError = "اتصال Supabase غير مضبوط"
+                    return@launch
+                }
+                val access = source.ownerAccess()
+                allowed = access
+                if (access == null) {
+                    loadError = source.lastError ?: "تعذر التحقق من صلاحية المالك"
+                    return@launch
+                }
+                if (!access) return@launch
                 ownerUserId = source.currentUserId()
-                stats = source.dashboardStats()
-                users = source.listUsers(search)
-                reports = source.listReports()
-                settings = source.getSettings()
-                support = source.listSupport()
-                contentRows = source.listContent()
-                ads = source.listAds()
-                auditRows = source.listAudit()
+                when (section) {
+                    -1, 8, 13 -> stats = source.dashboardStats()
+                    0 -> users = source.listUsers(search, userOffset)
+                    1 -> reports = source.listReports(reportFilter)
+                    4 -> settings = source.getSettings()
+                    5 -> support = source.listSupport()
+                    6 -> contentRows = source.listContent()
+                    7 -> ads = source.listAds()
+                    9 -> auditRows = source.listAudit()
+                }
+                loadError = source.lastError
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                loadError = "تعذر تحميل القسم؛ حاول مرة أخرى"
+            } finally {
+                loading = false
             }
-            loading = false
         }
     }
-
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(tab) { refresh(tab) }
+    BackHandler(enabled = tab != -1 && tab != 12) { tab = -1 }
+    if (tab == 12 && allowed == true) {
+        PulseAdvancedScreen("pulse_admin", container.dailyPulseRepository, { tab = -1 }, {})
+        return
+    }
 
     Scaffold(
         containerColor = Color(0xFF090B16),
@@ -177,11 +207,11 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                 title = {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("NEXA CONTROL", style = MaterialTheme.typography.labelSmall, color = Color(0xFFB7A3FF))
-                        Text("لوحة المالك", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                        Text(ownerSectionTitle(tab), style = MaterialTheme.typography.titleLarge, color = Color.White)
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = { if (tab == -1) onBack() else tab = -1 }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
                     }
                 },
@@ -197,51 +227,46 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                 CircularProgressIndicator()
             } else if (allowed != true) {
                 Icon(Icons.Default.Security, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                Text("غير مصرح بالدخول", style = MaterialTheme.typography.titleLarge)
-                Text(message ?: "هذه المساحة مخصصة لمالك Nexa فقط. تحقق من تسجيل الدخول بحساب المالك.")
+                Text(if (allowed == false) "غير مصرح بالدخول" else "تعذر التحقق من الاتصال", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                Text(loadError ?: "هذه المساحة مخصصة لمالك Nexa فقط.", color = Color(0xFFDFE7F4))
+                OutlinedButton(onClick = { refresh() }) { Text("إعادة المحاولة") }
             } else {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF171B30))
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("مركز إدارة Nexa", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                                Text("نظرة عامة على المنصة", color = Color(0xFF9BA3BF), style = MaterialTheme.typography.labelSmall)
-                            }
-                            Icon(Icons.Default.AdminPanelSettings, contentDescription = null, tint = Color(0xFF9B72FF), modifier = Modifier.size(28.dp))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatCard("المستخدمون", stats?.get("users_total")?.asString ?: "—", Modifier.weight(1f))
-                            StatCard("تسجيلات اليوم", stats?.get("users_today")?.asString ?: "—", Modifier.weight(1f))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatCard("المنشورات", stats?.get("posts_total")?.asString ?: "—", Modifier.weight(1f))
-                            StatCard("البلاغات المفتوحة", stats?.get("reports_open")?.asString ?: "—", Modifier.weight(1f))
+                if (loading) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                loadError?.let { error ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(error, color = MaterialTheme.colorScheme.error)
+                            TextButton(onClick = { refresh() }) { Text("إعادة المحاولة") }
                         }
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    listOf("المستخدمون", "البلاغات", "الإعلانات الرسمية", "المنشورات الرسمية", "إعدادات المنصة", "الدعم الفني", "إدارة المحتوى", "الحملات الإعلانية", "الصلاحيات والأمان", "سجل العمليات").forEachIndexed { i, label ->
-                        FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(label, maxLines = 1) }, shape = RoundedCornerShape(14.dp))
-                    }
+                if (tab == -1) {
+                    OwnerControlHome(stats, { tab = it }, Modifier.weight(1f))
+                } else {
+                    OutlinedButton(onClick = { tab = -1 }, modifier = Modifier.fillMaxWidth()) { Text("مراكز الإدارة") }
                 }
                 when (tab) {
                     0 -> {
                         OutlinedTextField(
-                            value = search, onValueChange = { search = it },
+                            value = search, onValueChange = { search = it; userOffset = 0 },
                             modifier = Modifier.fillMaxWidth(), label = { Text("بحث بالبريد أو الاسم أو اسم المستخدم") },
                             singleLine = true
                         )
-                        Button(onClick = { refresh() }, modifier = Modifier.fillMaxWidth()) { Text("بحث وتحديث المستخدمين") }
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(users, key = { it.id }) { user ->
+                        Button(onClick = { userOffset = 0; refresh() }, enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text("بحث في المستخدمين") }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("ALL" to "الكل", "ACTIVE" to "نشط", "SUSPENDED" to "مقيد", "BANNED" to "محظور", "VERIFIED" to "موثق").forEach { (value, label) ->
+                                FilterChip(selected = userStatusFilter == value, onClick = { userStatusFilter = value }, label = { Text(label) })
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { userOffset = (userOffset - 100).coerceAtLeast(0); refresh() }, enabled = !loading && userOffset > 0) { Text("السابق") }
+                            Text("صفحة ${userOffset / 100 + 1}", color = Color.White)
+                            OutlinedButton(onClick = { userOffset += 100; refresh() }, enabled = !loading && users.size == 100) { Text("التالي") }
+                        }
+                        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val filtered = users.filter { userStatusFilter == "ALL" || (userStatusFilter == "VERIFIED" && it.verified) || it.status == userStatusFilter }
+                            if (filtered.isEmpty() && !loading && loadError == null) item { Text("لا توجد نتائج في هذه الصفحة", color = Color.White) }
+                            items(filtered, key = { it.id }) { user ->
                                 UserAdminCard(
                                     user = user,
                                     isOwnerAccount = ownerUserId.isNullOrBlank() || user.id == ownerUserId,
@@ -286,7 +311,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                                     selected = reportFilter == value,
                                     onClick = {
                                         reportFilter = value
-                                        scope.launch { reports = admin?.listReports(value).orEmpty() }
+                                        refresh(1)
                                     },
                                     label = { Text(label) }
                                 )
@@ -417,7 +442,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                                 Text("لا توجد بلاغات في هذا التصنيف.", modifier = Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        OutlinedButton(onClick = { scope.launch { reports = admin?.listReports(reportFilter).orEmpty() } }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { refresh(1) }, modifier = Modifier.fillMaxWidth()) {
                             Text("تحديث البلاغات")
                         }
                     }
@@ -538,7 +563,8 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                             }
                         }
                     }
-                    5 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    5 -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (support.isEmpty() && !loading && loadError == null) item { Text("لا توجد طلبات دعم", color = Color.White) }
                         items(support, key = { it.id }) { ticket ->
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -546,15 +572,15 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                                     Text(ticket.message)
                                     Text("الحالة: ${ticket.status} • ${ticket.createdAt}")
                                     if (ticket.reply.isNotBlank()) Text("الرد السابق: ${ticket.reply}")
-                                    OutlinedTextField(supportReply, { supportReply = it }, Modifier.fillMaxWidth(), label = { Text("اكتب رد الدعم") }, minLines = 2)
+                                    val reply = supportReplies[ticket.id].orEmpty()
+                                    OutlinedTextField(reply, { supportReplies[ticket.id] = it }, Modifier.fillMaxWidth(), label = { Text("اكتب رد الدعم") }, minLines = 2)
                                     Button(onClick = {
                                         scope.launch {
-                                            val ok = admin?.replySupport(ticket.id, supportReply) == true
+                                            val ok = admin?.replySupport(ticket.id, reply) == true
                                             message = if (ok) "تم إرسال الرد" else "تعذر إرسال الرد"
-                                            if (ok) supportReply = ""
-                                            refresh()
+                                            if (ok) { supportReplies.remove(ticket.id); refresh(5) }
                                         }
-                                    }, enabled = supportReply.isNotBlank()) { Text("إرسال الرد وإغلاق الطلب") }
+                                    }, enabled = reply.isNotBlank() && !loading) { Text("إرسال الرد وإغلاق الطلب") }
                                 }
                             }
                         }
@@ -702,19 +728,28 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                         }
                     }
                 }
+                if (tab == 10 || tab == 11) {
+                    OwnerCommunityPanel(admin, if (tab == 10) "groups" else "worlds", Modifier.weight(1f))
+                }
+                if (tab == 13) {
+                    OwnerMetricsPanel(stats, Modifier.weight(1f))
+                }
                 if (tab == 8) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("الصلاحيات والأمان", style = MaterialTheme.typography.titleLarge)
                         Text("الدخول محصور بمالك Nexa عبر nexa_is_owner(). عمليات الحظر والتقييد والحذف تمر عبر دوال محمية في Supabase.")
                         Text("حذف الحسابات يتم على الخادم عبر Edge Function ولا يُكشف مفتاح الخدمة داخل تطبيق Android.")
                         Text("يمكن التحكم في التسجيل والمنشورات والتعليقات والقصص والريلز من إعدادات المنصة.")
+                        OutlinedButton(onClick = { tab = 4 }) { Text("إعدادات التشغيل") }
+                        OutlinedButton(onClick = { tab = 9 }) { Text("سجل التدقيق") }
                     }
                 }
                 if (tab == 9) {
-                    Column(Modifier.fillMaxSize()) {
+                    Column(Modifier.weight(1f)) {
                         Text("سجل العمليات", style = MaterialTheme.typography.titleLarge)
+                        OutlinedTextField(auditSearch, { auditSearch = it }, Modifier.fillMaxWidth(), label = { Text("بحث في السجل المحمّل") }, singleLine = true)
                         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(auditRows) { entry ->
+                            items(auditRows.filter { auditSearch.isBlank() || it.toString().contains(auditSearch, ignoreCase = true) }) { entry ->
                                 Card(Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(12.dp)) {
                                         Text((entry.get("action")?.takeUnless { it.isJsonNull }?.asString ?: "إجراء") + " • " + (entry.get("entity_type")?.takeUnless { it.isJsonNull }?.asString ?: ""))
@@ -881,7 +916,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                                                 val nextVerified = !user.verified
                                                 val saved = admin?.setUserVerified(user.id, nextVerified) == true
                                                 if (saved) {
-                                                    users = admin?.listUsers(search).orEmpty()
+                                                    users = admin?.listUsers(search, userOffset).orEmpty()
                                                     selectedUser = users.firstOrNull { it.id == user.id } ?: user.copy(verified = nextVerified)
                                                     selectedUserDetails = admin?.getUserDetails(user.id)
                                                     message = if (nextVerified) "تم توثيق الحساب بنجاح" else "تمت إزالة شارة التوثيق"
@@ -1078,7 +1113,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
             },
             confirmButton = {
                 TextButton(
-                    enabled = moderationAction != "RESTRICT" || moderationDurationHours.isBlank() || (moderationDurationHours.toIntOrNull() ?: 0) in 1..8760,
+                    enabled = moderationReason.isNotBlank() && (moderationAction != "RESTRICT" || moderationDurationHours.isBlank() || (moderationDurationHours.toIntOrNull() ?: 0) in 1..8760),
                     onClick = {
                     val action = moderationAction
                     val reason = moderationReason
