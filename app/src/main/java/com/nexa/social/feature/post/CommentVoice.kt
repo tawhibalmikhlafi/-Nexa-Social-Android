@@ -44,7 +44,7 @@ internal data class VoiceDraft(val uri:String,val durationMs:Int,val waveform:Li
     fun delete() { runCatching { File(Uri.parse(uri).path.orEmpty()).delete() } }
 }
 
-internal class CommentVoicePlayer(val player: ExoPlayer) {
+internal class CommentVoicePlayer(val player: ExoPlayer, val scope: kotlinx.coroutines.CoroutineScope) {
     var selected by mutableStateOf<String?>(null)
     var playing by mutableStateOf(false)
     var loading by mutableStateOf(false)
@@ -59,9 +59,10 @@ internal class CommentVoicePlayer(val player: ExoPlayer) {
 @Composable
 internal fun rememberCommentVoicePlayer(): CommentVoicePlayer {
     val context=LocalContext.current
+    val screenScope=rememberCoroutineScope()
     val state=remember { CommentVoicePlayer(ExoPlayer.Builder(context.applicationContext).build().apply {
         setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT,true)
-    }) }
+    }, screenScope) }
     DisposableEffect(state) {
         val listener=object:Player.Listener{
             override fun onIsPlayingChanged(isPlaying:Boolean){state.playing=isPlaying}
@@ -82,7 +83,6 @@ private fun voiceTime(ms:Long):String {val s=ms.coerceAtLeast(0)/1000;return "${
 
 @Composable
 internal fun CompactCommentVoice(id:String,durationMs:Int,waveform:List<Int>,player:CommentVoicePlayer,resolve:suspend()->String?,modifier:Modifier=Modifier) {
-    val scope=rememberCoroutineScope()
     val active=player.selected==id
     val progress=if(active&&durationMs>0)(player.position.toFloat()/durationMs).coerceIn(0f,1f) else 0f
     val blue=if(MaterialTheme.colorScheme.surface.luminance()<0.5f)Color(0xFF64B5FF) else Color(0xFF0055B8)
@@ -97,7 +97,7 @@ internal fun CompactCommentVoice(id:String,durationMs:Int,waveform:List<Int>,pla
                     if(player.playing)player.player.pause()else player.player.play()
                 }else{
                     player.stop();player.selected=id;player.loading=true
-                    player.loadJob=scope.launch{
+                    player.loadJob=player.scope.launch{
                         val uri=try{resolve()}catch(e:CancellationException){throw e}catch(_:Exception){null}
                         if(player.selected==id){
                             if(uri==null){player.failed=true;player.loading=false}
