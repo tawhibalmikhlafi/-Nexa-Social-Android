@@ -232,7 +232,7 @@ fun ConversationScreen(
     val accountCanSend by viewModel.canSend.collectAsStateWithLifecycle()
     val safety = com.nexa.social.core.ui.rememberAppContainer().safetyRepository
     val blockedIds by remember(safety){safety.observeBlockedIds()}.collectAsStateWithLifecycle(initialValue=emptySet())
-    val isBlocked = conversation?.participant?.id in blockedIds
+    val isBlocked = conversation?.participant?.id?.let { it in blockedIds } == true
     val canSend = accountCanSend && !isBlocked
     val isRemote by viewModel.isRemote.collectAsStateWithLifecycle()
     val currentUserId by viewModel.currentUserId.collectAsStateWithLifecycle()
