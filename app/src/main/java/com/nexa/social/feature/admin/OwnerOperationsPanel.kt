@@ -25,6 +25,7 @@ private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(valu
 @Composable internal fun OwnerOperationsPanel(api: SupabaseOwnerAdminDataSource?, section:Int, modifier:Modifier=Modifier, reviewerOnly:Boolean=false) {
     var rows by remember(section) { mutableStateOf<List<JsonObject>?>(null) }
     var health by remember(section) { mutableStateOf<JsonObject?>(null) }
+    var crashes by remember(section) { mutableStateOf<List<JsonObject>?>(null) }
     var cleanup by remember(section) { mutableStateOf<JsonObject?>(null) }
     var revision by remember(section) { mutableIntStateOf(0) }
     var busy by remember(section) { mutableStateOf(false) }
@@ -45,6 +46,7 @@ private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(valu
         loading=true; message=""
         val result=api?.ownerOperation(op)
         if(section==16) { health=runCatching { result?.asJsonObject }.getOrNull(); cleanup=api?.cleanupStats() } else rows=result.asRows()
+        if(section==16) crashes=api?.crashSummary()
         if(result==null) message=api?.lastError ?: "تعذر الاتصال"
         loading=false
     }
@@ -98,7 +100,10 @@ private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(valu
                 Text("حالة قاعدة البيانات",style=MaterialTheme.typography.titleLarge)
                 listOf("database" to "الاتصال","server_time" to "وقت الخادم","storage_bytes" to "حجم الوسائط بالبايت","pending_publications" to "عمليات النشر المنتظرة","failed_publications" to "عمليات النشر الفاشلة","pending_appeals" to "الاعتراضات المفتوحة","last_metrics" to "آخر لقطة إحصائية").forEach{(key,label)->Text(label+": "+(health?.str(key).orEmpty().ifBlank{"—"}))}
                 listOf("pending" to "تنظيف الوسائط المنتظر","done" to "عمليات التنظيف المكتملة","failed" to "عمليات التنظيف الفاشلة","skipped" to "ملفات محفوظة احتياطًا بسبب التغيير أو وجود مرجع").forEach{(key,label)->Text(label+": "+(cleanup?.str(key).orEmpty().ifBlank{"—"}))}
-                Text("لا يقيس هذا القسم أعطال أجهزة المستخدمين أو توفر جميع الخدمات الخارجية.",style=MaterialTheme.typography.bodySmall)
+                Text("التقارير المرسلة بموافقة المستخدم خلال آخر 30 يومًا",style=MaterialTheme.typography.titleMedium)
+                if(crashes==null) Text("تعذر تحميل تقارير الأعطال") else if(crashes.orEmpty().isEmpty()) Text("لا توجد تقارير مرسلة")
+                crashes.orEmpty().forEach { row -> Text(row.str("category")+" • Android SDK "+row.str("sdk")+" • "+row.str("app_version")+" • "+row.str("events")) }
+                Text("هذه التقارير اختيارية ولا تمثل جميع الأعطال أو توفر جميع الخدمات الخارجية.",style=MaterialTheme.typography.bodySmall)
             }}
         }
         if(section!=16) items(rows.orEmpty()){row->
@@ -186,6 +191,7 @@ private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(valu
         }else{
             val ticket=selected!!
             item{Text(ticket.str("subject"),style=MaterialTheme.typography.titleLarge);Text(ticket.str("message"));if(ticket.str("admin_reply").isNotBlank()&&thread.orEmpty().none{it.str("body")==ticket.str("admin_reply")})Text("رد سابق: "+ticket.str("admin_reply"))}
+            item { SupportAttachmentPanel(api, ticket.str("id"), enabled = !busy) }
             items(thread.orEmpty(),key={it.str("id")}){row->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp)){Text(if(row.str("sender_kind")=="STAFF")"دعم Nexa" else "المستخدم",style=MaterialTheme.typography.labelLarge);Text(row.str("body"));Text(row.str("created_at"),style=MaterialTheme.typography.labelSmall)}}}
             item{if(owner)Row{listOf("IN_PROGRESS" to "معالجة","RESOLVED" to "محلول","CLOSED" to "مغلق").forEach{(v,l)->FilterChip(selected=status==v,onClick={status=v},label={Text(l)})}};OutlinedTextField(body,{body=it},Modifier.fillMaxWidth(),label={Text("رد جديد")});Button(enabled=body.isNotBlank()&&!busy,onClick={send("reply",if(owner)ownerArgs("id" to ticket.str("id"),"reason" to body,"value" to status)else ownerArgs("id" to ticket.str("id"),"body" to body))}){Text("إرسال")}}
         }

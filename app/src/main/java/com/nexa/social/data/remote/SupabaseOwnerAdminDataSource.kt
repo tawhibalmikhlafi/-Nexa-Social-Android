@@ -117,6 +117,26 @@ class SupabaseOwnerAdminDataSource(
 
     suspend fun worldReportDecision(id: String, status: String, note: String): Boolean = rpc("nexa_owner_world_report_decision", JsonObject().apply { addProperty("p_id",id); addProperty("p_status",status); addProperty("p_note",note) })?.let { raw -> runCatching { JsonParser.parseString(raw).asBoolean }.getOrDefault(false) } == true
 
+    suspend fun ticketFiles(op: String, ticket: String, file: String? = null, name: String? = null, mime: String? = null, data: String? = null): com.google.gson.JsonElement? {
+        val body = JsonObject().apply {
+            addProperty("p_op", op); addProperty("p_ticket", ticket)
+            file?.let { addProperty("p_file", it) }; name?.let { addProperty("p_name", it) }
+            mime?.let { addProperty("p_mime", it) }; data?.let { addProperty("p_data", it) }
+        }
+        return rpc("nexa_ticket_files", body)?.let { runCatching { JsonParser.parseString(it) }.getOrNull() }
+    }
+
+    suspend fun sendCrashSummary(event: String, version: String, sdk: Int, category: String): Boolean =
+        rpc("nexa_device_diagnostics", JsonObject().apply {
+            addProperty("p_op", "submit"); addProperty("p_event", event); addProperty("p_version", version)
+            addProperty("p_sdk", sdk); addProperty("p_category", category)
+        })?.let { runCatching { JsonParser.parseString(it).asBoolean }.getOrDefault(false) } == true
+
+    suspend fun crashSummary(): List<JsonObject>? =
+        rpc("nexa_device_diagnostics", JsonObject().apply { addProperty("p_op", "summary") })?.let {
+            runCatching { JsonParser.parseString(it).asJsonArray.map { row -> row.asJsonObject } }.getOrNull()
+        }
+
     suspend fun currentUserId(): String? = currentUid()
 
     suspend fun ownerAccess(): Boolean? {

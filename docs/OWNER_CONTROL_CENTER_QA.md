@@ -20,3 +20,9 @@
 - Android CI must pass at the final commit; test Android UI, TOTP enroll/verify with test account, offline cache, Arabic layout, back navigation and all existing owner functions on staging before release.
 - Community holds enforce selected new writes, not a full lockdown of every possible edit. Feature restrictions enforce new content/attachments, not upload-only storage operations or every existing edit. Appeals acceptance records the decision; reversing a punishment is a separate explicit action.
 - No blanket access to private messages. Historical data starts when snapshots are captured. Diagnostics cover database/queue/storage, not full device crash telemetry. Support attachments, fully automated media references for every legacy type and complete per-screen ViewModel refactor are not included. No APK release until verified.
+
+## Completion increment
+- Private ticket attachments (JPG, PNG, PDF; 1 MiB per file, max 10 per ticket), header validation, owner/ticket-owner/scoped staff access and document picker/save. Attachment bytes remain in a private RLS table; no public URL.
+- Consent-based crash summaries; aggregate 30-day reporting and retention, without raw exception text, stack traces, or message contents.
+- Edit guards for restricted features and frozen communities, and restrictive Storage upload policies. Delete and internal counters are intentionally preserved.
+- Attachment ViewModel and header regression tests. Physical-device and release verification remain required.
