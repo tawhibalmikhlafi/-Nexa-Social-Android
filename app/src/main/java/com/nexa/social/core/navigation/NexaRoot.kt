@@ -150,8 +150,9 @@ fun NexaRoot() {
     val notificationTarget by NotificationRouter.target.collectAsStateWithLifecycle()
     val deepLinkTarget by DeepLinkRouter.target.collectAsStateWithLifecycle()
 
-    LaunchedEffect(notificationTarget) {
+    LaunchedEffect(notificationTarget,currentRoute) {
         val target = notificationTarget ?: return@LaunchedEffect
+        if(currentRoute==null || currentRoute==NexaDestinations.SPLASH)return@LaunchedEffect
         NotificationRouter.consume()
         val route = when (target.kind) {
             NotificationTargetKind.POST -> NexaDestinations.post(target.id)
@@ -160,9 +161,13 @@ fun NexaRoot() {
             NotificationTargetKind.SPACE -> NexaDestinations.space(target.id)
             NotificationTargetKind.CLIP -> NexaDestinations.clip(target.id)
             NotificationTargetKind.GROUP -> NexaDestinations.group(target.id)
+            NotificationTargetKind.PULSE -> NexaDestinations.PULSE
             NotificationTargetKind.NONE -> null
         }
-        if (route != null) navController.navigate(route)
+        if (route != null) {
+            navController.navigate(route)
+            if(target.kind==NotificationTargetKind.PULSE)navController.currentBackStackEntry?.savedStateHandle?.set("pulse_notice_entry",true)
+        }
     }
 
     LaunchedEffect(deepLinkTarget, currentRoute) {
@@ -475,6 +480,7 @@ fun NexaRoot() {
                                     NotificationTargetKind.SPACE -> navController.navigate(NexaDestinations.space(targetId))
                                     NotificationTargetKind.CLIP -> navController.navigate(NexaDestinations.clip(targetId))
                                     NotificationTargetKind.GROUP -> navController.navigate(NexaDestinations.group(targetId))
+                                    NotificationTargetKind.PULSE -> { navController.navigate(NexaDestinations.PULSE);navController.currentBackStackEntry?.savedStateHandle?.set("pulse_notice_entry",true) }
                                     NotificationTargetKind.NONE -> Unit
                                 }
                             }
@@ -826,8 +832,11 @@ fun NexaRoot() {
                     )
                 }
 
-                composable(NexaDestinations.PULSE) {
+                composable(NexaDestinations.PULSE) { entry ->
+                    val noticeEntry by entry.savedStateHandle.getStateFlow("pulse_notice_entry",false).collectAsStateWithLifecycle()
                     PulseScreen(
+                        openNotices=noticeEntry,
+                        onNoticesOpened={entry.savedStateHandle["pulse_notice_entry"]=false},
                         onBack = { if(!navController.popBackStack()) navController.navigateTab(NexaDestinations.HOME) },
                         onOpenProfile = { id -> navController.navigate(NexaDestinations.user(id)) },
                         onOpenWorld = { id -> navController.navigate(NexaDestinations.community(id)) },
