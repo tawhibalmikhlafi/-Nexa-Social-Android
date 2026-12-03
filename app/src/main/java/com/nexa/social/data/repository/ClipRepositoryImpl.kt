@@ -81,6 +81,12 @@ class ClipRepositoryImpl(
     }
 
 
+    override suspend fun profileClips(authorId: String, offset: Int): List<Clip>? {
+        val session = sessionFlow.first()
+        return if (session is SessionState.RemoteAccount) remote?.profileClips(authorId, offset)
+        else _clips.value.filter { it.author.id == authorId && it.isLocal && authorId == (session as? SessionState.LocalAccount)?.userId }.sortedByDescending { it.createdAt }.drop(offset).take(30)
+    }
+
     override suspend fun fetchClipById(id: String): Clip? {
         val session = sessionFlow.first()
         return if (session is SessionState.RemoteAccount) remote?.fetchClipById(id)
