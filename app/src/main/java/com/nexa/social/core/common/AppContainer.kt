@@ -594,6 +594,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
                     lastUserId = null
                 } else if (userId != lastUserId) {
                     lastUserId = userId
+                    com.nexa.social.core.sync.NexaOfflineSyncWorker.scheduleReels(appContext)
                     launch {
                         gatheringRepository.refresh()
                         capsuleRepository.refresh()
