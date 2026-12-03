@@ -62,5 +62,6 @@ enum class NotificationTargetKind {
     COMMUNITY,
     SPACE,
     CLIP,
-    GROUP
+    GROUP,
+    PULSE
 }
