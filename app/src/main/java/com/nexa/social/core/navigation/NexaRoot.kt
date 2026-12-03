@@ -3,6 +3,20 @@ package com.nexa.social.core.navigation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import com.nexa.social.core.ui.rememberAppContainer
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -121,6 +135,17 @@ fun NexaRoot() {
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = currentRoute != NexaDestinations.PULSE && BottomNavItem.entries.any { it.route == currentRoute }
     val isPulse = currentRoute == NexaDestinations.PULSE
+    val uploadRepository = rememberAppContainer().clipRepository
+    val uploadStatus by uploadRepository.backgroundUpload.collectAsStateWithLifecycle(initialValue = null)
+    val uploadScope = rememberCoroutineScope()
+    var dismissedUpload by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(uploadStatus?.clipId, uploadStatus?.stage) {
+        val status = uploadStatus
+        if (status?.stage == "complete") {
+            delay(6000)
+            dismissedUpload = status.clipId
+        }
+    }
     val notificationTarget by NotificationRouter.target.collectAsStateWithLifecycle()
     val deepLinkTarget by DeepLinkRouter.target.collectAsStateWithLifecycle()
 
@@ -161,6 +186,35 @@ fun NexaRoot() {
     CompositionLocalProvider(LocalSnackbarHostState provides snackbarHostState) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                val status = uploadStatus
+                if ((showBottomBar || isPulse) && status != null && !(status.stage == "complete" && dismissedUpload == status.clipId)) {
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 5.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f).clickable { navController.navigateTab(NexaDestinations.REELS) }) {
+                                Text(when (status.stage) {
+                                    "uploading" -> "جارٍ رفع الريلز في الخلفية • ${status.progress}٪"
+                                    "publishing" -> "جارٍ نشر الريلز • ${status.progress}٪"
+                                    "complete" -> "✓ تم نشر الريلز بنجاح"
+                                    "failed" -> "تعذر رفع الريلز"
+                                    "retrying" -> "توقف الرفع مؤقتًا • سيعاد تلقائيًا"
+                                    else -> "الريلز في قائمة الرفع"
+                                }, style = MaterialTheme.typography.labelLarge, color = if (status.stage == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                                if (status.pendingCount > 1) Text("في القائمة: ${status.pendingCount}", style = MaterialTheme.typography.labelSmall)
+                            }
+                            when (status.stage) {
+                                "failed" -> TextButton(onClick = { uploadScope.launch { uploadRepository.retryBackgroundUploads() } }) { Text("إعادة المحاولة") }
+                                "complete" -> TextButton(onClick = { dismissedUpload = status.clipId }) { Text("تم") }
+                                else -> TextButton(onClick = { navController.navigateTab(NexaDestinations.REELS) }) { Text("عرض") }
+                            }
+                        }
+                        if (status.stage != "complete" && status.stage != "failed") {
+                            if (status.stage == "waiting" && status.progress == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            else LinearProgressIndicator(progress = { status.progress.coerceIn(0, 100) / 100f }, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            },
             bottomBar = {
                 if (showBottomBar) {
                     Box(
