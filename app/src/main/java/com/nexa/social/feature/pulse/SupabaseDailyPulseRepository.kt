@@ -756,6 +756,8 @@ class SupabaseDailyPulseRepository(
         val token = accessToken() ?: return@withContext null
         val uid = currentUid() ?: return@withContext null
         val query = when(resource) {
+            "calendar_saves" -> "pulse_calendar_saves?select=event_id&user_id=eq.${enc(uid)}&limit=1000"
+            "mission_claims" -> "pulse_mission_claims?order=claimed_at.desc&limit=100"
             "passport" -> "pulse_league_members?select=event_id,joined_at,pulse_league_events(title,kind,starts_at,ends_at)&user_id=eq.${enc(uid)}&order=joined_at.desc&limit=100"
             "daily_history" -> "pulse_entries?select=id,created_at,pulse_prompts(title)&user_id=eq.${enc(uid)}&order=created_at.desc&limit=100"
             "museum" -> "pulse_user_badges?select=badge_id,earned_at&user_id=eq.${enc(uid)}&order=earned_at.desc&limit=100"
@@ -795,6 +797,15 @@ class SupabaseDailyPulseRepository(
         val uid = currentUid() ?: return@withContext false
         val body = JsonObject()
         when(action) {
+            "mission_claim" -> {
+                body.addProperty("p_mission",value)
+                runCatching{cityRpc("pulse_claim_mission",body)?.asBoolean==true}.getOrDefault(false)
+            }
+            "calendar_save" -> {
+                body.addProperty("event_id",value)
+                http.execute(http.authenticatedRequest("$rest/pulse_calendar_saves",token).header("Prefer","return=minimal").post(http.jsonBody(body)).build()).getOrNull()?.successful==true
+            }
+            "calendar_remove" -> http.execute(http.authenticatedRequest("$rest/pulse_calendar_saves?event_id=eq.${enc(value)}",token).delete().build()).getOrNull()?.successful==true
             "buy", "gift", "equip" -> {
                 body.addProperty("p_item", value)
                 if (action == "gift") body.addProperty("p_recipient", extra)
