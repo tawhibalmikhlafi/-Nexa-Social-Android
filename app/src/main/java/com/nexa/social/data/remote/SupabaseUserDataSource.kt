@@ -69,13 +69,22 @@ class SupabaseUserDataSource(
     }
 
     override fun observeProfile(uid: String): Flow<User?> = flow {
-        var emitted = false
-        while (currentCoroutineContext().isActive) {
-            val profile = getProfile(uid, includePrivate = currentUid() == uid)
-            if (profile != null || !emitted) {
-                emit(profile)
-                emitted = true
-            }
+        val viewer=currentUid() ?: return@flow
+        var emitted=false
+        if(viewer==uid){
+            offlineCache?.read(viewer,"own_profile",User::class.java)?.firstOrNull()?.let{emit(it);emitted=true}
+        }
+        while(currentCoroutineContext().isActive && currentUid()==viewer){
+            val profile=getProfile(uid,includePrivate=viewer==uid)
+            if(currentUid()!=viewer)break
+            if(profile!=null){
+                if(viewer==uid){
+                    // Keep identity and downloaded pictures, not private contact/personal fields.
+                    offlineCache?.put(viewer,"own_profile",listOf(profile.copy(email=null,bio="",city=null,website=null,placeOfOrigin=null,currentResidence=null,birthDate=null,skills=emptyList(),hobbies=emptyList())))
+                    offlineCache?.prefetch(viewer,listOf(profile.avatarUri,profile.coverUri))
+                }
+                emit(profile);emitted=true
+            }else if(!emitted || viewer!=uid){emit(null);emitted=true}
             awaitNextPoll()
         }
     }
