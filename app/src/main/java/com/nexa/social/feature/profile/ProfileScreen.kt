@@ -251,6 +251,7 @@ fun ProfileScreen(
     val storyGroups by remember(container.storyRepository){container.storyRepository.observeStoryGroups()}.collectAsStateWithLifecycle(initialValue=emptyList())
     val activeStory=storyGroups.firstOrNull{it.author.id==current?.id && it.stories.any{story->!story.isExpired()}}
     var overview by remember(current?.id) { mutableStateOf<com.google.gson.JsonObject?>(null) }
+    var cosmetics by remember(current?.id) { mutableStateOf<com.google.gson.JsonObject?>(null) }
     var profileRefresh by remember(current?.id) { mutableIntStateOf(0) }
     var gridPosts by rememberSaveable(current?.id) { mutableStateOf(false) }
     var previewVisitor by rememberSaveable(current?.id) { mutableStateOf(false) }
@@ -273,6 +274,7 @@ fun ProfileScreen(
     LaunchedEffect(current?.id,profileRefresh, isFollowing) {
         val id=current?.id ?: return@LaunchedEffect
         overview=ownerAdminDataSource?.profileOverview(id)
+        cosmetics=ownerAdminDataSource?.profileCosmetics(id)
     }
     LaunchedEffect(current?.id,selectedTab,canViewContent,profileRefresh) {
         if(selectedTab==2 && canViewContent && current!=null){
@@ -399,8 +401,16 @@ fun ProfileScreen(
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
-    val avatarGradient = remember(current.id,activeStory?.hasUnseen,activeStory?.author?.id,primaryColor,secondaryColor) {
-        Brush.linearGradient(if(activeStory?.hasUnseen==true) listOf(Color(0xFF2DA8FF),Color(0xFFB650FF),Color(0xFFF7B84B)) else if(activeStory!=null) listOf(primaryColor,secondaryColor) else listOf(primaryColor.copy(alpha=.45f),secondaryColor.copy(alpha=.45f)))
+    val frame=cosmetics.profileValue("frame")
+    val themeColor=when(cosmetics.profileValue("theme")){"ocean_theme"->Color(0xFF159BB7);"rose_theme"->Color(0xFFE45492);else->primaryColor}
+    val avatarGradient = remember(current.id,activeStory?.hasUnseen,activeStory?.author?.id,primaryColor,secondaryColor,frame,themeColor) {
+        Brush.linearGradient(when {
+            activeStory?.hasUnseen==true -> listOf(Color(0xFF2DA8FF),Color(0xFFB650FF),Color(0xFFF7B84B))
+            frame=="gold_frame" -> listOf(Color(0xFFFFD66C),Color(0xFFAA7422),Color(0xFFFFE7A0))
+            frame=="aurora_frame" -> listOf(Color(0xFF63E1F4),Color(0xFFA078FF),Color(0xFF6EE4A0))
+            activeStory!=null -> listOf(primaryColor,secondaryColor)
+            else -> listOf(themeColor.copy(alpha=.65f),secondaryColor.copy(alpha=.45f))
+        })
     }
     
     val darkCardBg = MaterialTheme.colorScheme.surface
@@ -852,6 +862,7 @@ fun ProfileScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 if (ownerBadgeVerified) NexaVerifiedBadge(size = 19.dp)
+                                if(cosmetics.profileValue("badge")=="star_badge")Text("⭐",style=MaterialTheme.typography.labelMedium)
                             }
                             if(isPlatformOwner) Text("مالك نيكسا", color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold)
                             profileStatusLabel?.takeIf{!previewVisitor}?.let { statusLabel ->
@@ -1086,7 +1097,7 @@ fun ProfileScreen(
             ScrollableTabRow(
                 selectedTabIndex = when(selectedTab){4->3;3->4;else->selectedTab},
                 containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.primary,
+                contentColor = themeColor,
                 edgePadding = NexaSpacing.lg,
                 modifier = Modifier.padding(vertical = NexaSpacing.sm)
             ) {
