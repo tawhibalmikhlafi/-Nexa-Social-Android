@@ -273,7 +273,7 @@ fun ProfileScreen(
         }
     }
 
-    if (!showOwnerTools && selectedTab == 3) {
+    if ((!showOwnerTools || previewVisitor) && selectedTab == 3) {
         selectedTab = 0
     }
 
@@ -371,6 +371,7 @@ fun ProfileScreen(
     val profileBlocked = current.id in blockedIds
     val ownerActions = showOwnerTools && !previewVisitor
     val allowedContent = canViewContent && !profileBlocked
+    val visibleProfilePosts = profilePosts.filter { !previewVisitor || it.audience == com.nexa.social.domain.model.Audience.PUBLIC_LOCAL }
     val blockProfile: () -> Unit = {
         if (!blockBusy && !showOwnerTools && !isOwnProfile) {
             scope.launch {
@@ -400,7 +401,7 @@ fun ProfileScreen(
 
     val totalLikes = remember(posts) { posts.sumOf { it.likeCount } }
 
-    if (showProfileMenu) {
+    if (showProfileMenu && ownerActions) {
         Dialog(onDismissRequest = { showProfileMenu = false }) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -460,7 +461,7 @@ fun ProfileScreen(
                     MenuEntry("استوديو Nexa", Icons.Filled.AutoAwesome, onOpenStudio)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MenuEntry("الإعدادات", Icons.Filled.Settings, onSettings)
-                    if (showOwnerTools && isPlatformOwner) {
+                    if (ownerActions && isPlatformOwner) {
                         MenuEntry("لوحة مالك Nexa", Icons.Filled.AdminPanelSettings, onOpenOwnerDashboard)
                     }
                 }
@@ -586,7 +587,7 @@ fun ProfileScreen(
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع", modifier = Modifier.size(17.dp))
                         }
                     }
-                    IconButton(onClick = { showProfileMenu = true }) {
+                    if(ownerActions) IconButton(onClick = { showProfileMenu = true }) {
                         Icon(Icons.Filled.GridView, contentDescription = "فتح قائمة الملف الشخصي", modifier = Modifier.size(19.dp))
                     }
                 }
@@ -647,7 +648,7 @@ fun ProfileScreen(
             }
         }
 
-        if (showOwnerTools && remoteMode &&
+        if (ownerActions && remoteMode &&
             (incomingFollowRequests.isNotEmpty() || followRequestsLoading || followRequestError)
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -788,7 +789,7 @@ fun ProfileScreen(
                                 presenceViewModel = presenceViewModel
                             )
                         }
-                        if (showOwnerTools) {
+                        if (ownerActions) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
@@ -1049,12 +1050,12 @@ fun ProfileScreen(
         if(ownerActions) item(span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick={showArchive=true},modifier=Modifier.weight(1f)){Text("الأرشيف")}
-                OutlinedButton(onClick={previewVisitor=true},modifier=Modifier.weight(1f)){Text("معاينة الزائر")}
+                OutlinedButton(onClick={selectedTab=0;previewVisitor=true},modifier=Modifier.weight(1f)){Text("معاينة الزائر")}
                 OutlinedButton(onClick={launchProfileShare(false)},modifier=Modifier.weight(1f)){Text("مشاركة")}
             }
         }
         if(previewVisitor) item(span = { GridItemSpan(maxLineSpan) }) {
-            TextButton(onClick={previewVisitor=false},modifier=Modifier.fillMaxWidth()){Text("إنهاء معاينة التصميم")}
+            TextButton(onClick={previewVisitor=false},modifier=Modifier.fillMaxWidth()){Text("إنهاء معاينة التصميم — ليست اختباراً لصلاحيات زائر حقيقي")}
         }
 
         if(ownerActions && !remoteMode) item(span={GridItemSpan(maxLineSpan)}){LocalDataBanner(text=stringResource(R.string.notice_local_account))}
@@ -1119,7 +1120,7 @@ fun ProfileScreen(
                             Text("تابع هذا الحساب وأرسل طلب متابعة لعرض منشوراته بعد الموافقة.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                         }
                     }
-                } else if (posts.isEmpty()) {
+                } else if (visibleProfilePosts.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Box(modifier = Modifier.padding(vertical = NexaSpacing.xl)) {
                             NexaEmptyState(
@@ -1136,7 +1137,7 @@ fun ProfileScreen(
                             FilterChip(selected=gridPosts,onClick={gridPosts=true},label={Text("شبكة")})
                         }
                     }
-                    items(profilePosts,key={it.id},span={GridItemSpan(if(gridPosts)1 else maxLineSpan)}){post->
+                    items(visibleProfilePosts,key={it.id},span={GridItemSpan(if(gridPosts)1 else maxLineSpan)}){post->
                         Column {
                             if(post.id in pinnedIds) Text("📌 منشور مثبت",color=MaterialTheme.colorScheme.primary,modifier=Modifier.padding(8.dp))
                             if(gridPosts) ProfilePostGridItem(post,{onOpenPost(post.id)},{viewModel.toggleLike(post.id)},{onOpenPost(post.id)})
@@ -1147,7 +1148,7 @@ fun ProfileScreen(
                 }
             }
             1 -> {
-                val pictures=if(allowedContent) photos.flatMap{p->p.allImages().mapIndexed{idx,url->Triple(p.id,idx,url)}} else emptyList()
+                val pictures=if(allowedContent) photos.filter{!previewVisitor||it.audience==com.nexa.social.domain.model.Audience.PUBLIC_LOCAL}.flatMap{p->p.allImages().mapIndexed{idx,url->Triple(p.id,idx,url)}} else emptyList()
                 if(pictures.isEmpty()) item(span={GridItemSpan(maxLineSpan)}){NexaEmptyState(icon=Icons.Filled.GridView,title=if(allowedContent)"لا توجد صور" else "المحتوى غير متاح",body="")}
                 items(pictures,key={"photo_"+it.first+"_"+it.second}){(id,idx,url)->
                     AsyncImage(model=url,contentDescription="صورة منشور",modifier=Modifier.padding(3.dp).aspectRatio(1f).clip(RoundedCornerShape(8.dp)).clickable{fullImageUri=url;fullImageTitle="صورة منشور"},contentScale=ContentScale.Crop)
