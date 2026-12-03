@@ -331,6 +331,10 @@ fun NexaRoot() {
                         onSearch = { navController.navigate(NexaDestinations.SEARCH) },
                         onNotifications = { navController.navigate(NexaDestinations.NOTIFICATIONS) },
                         onCreatePost = { navController.navigateTab(NexaDestinations.CREATE) },
+                        onCreatePostPhoto = {
+                            navController.navigateTab(NexaDestinations.CREATE)
+                            navController.currentBackStackEntry?.savedStateHandle?.set("home_pick_photo", true)
+                        },
                         onOpenProfile = { id -> navController.navigate(NexaDestinations.user(id)) },
                         onOpenPost = { id -> navController.navigate(NexaDestinations.post(id)) },
                         onOpenStory = { id -> navController.navigate(NexaDestinations.story(id)) },
@@ -350,8 +354,10 @@ fun NexaRoot() {
                     )
                 }
 
-                composable(NexaDestinations.CREATE) {
-                    CreatePostScreen(onPublished = { navController.navigateTab(NexaDestinations.HOME) })
+                composable(NexaDestinations.CREATE) { entry ->
+                    val pickPhoto by entry.savedStateHandle.getStateFlow("home_pick_photo", false).collectAsStateWithLifecycle()
+                    CreatePostScreen(onPublished = { navController.navigateTab(NexaDestinations.HOME) }, openPhotoPicker = pickPhoto,
+                        onPhotoPickerConsumed = { entry.savedStateHandle["home_pick_photo"] = false })
                 }
 
                 composable(NexaDestinations.MESSAGES) {
