@@ -45,7 +45,9 @@ private fun extractHashtags(postText: String): List<String> =
 @Composable
 fun CreatePostScreen(
     onPublished: () -> Unit,
-    viewModel: CreatePostViewModel = viewModel(factory = CreatePostViewModel.Factory)
+    viewModel: CreatePostViewModel = viewModel(factory = CreatePostViewModel.Factory),
+    openPhotoPicker: Boolean = false,
+    onPhotoPickerConsumed: () -> Unit = {}
 ) {
     val draft by viewModel.draft.collectAsStateWithLifecycle()
     val audience by viewModel.audience.collectAsStateWithLifecycle()
@@ -94,7 +96,7 @@ fun CreatePostScreen(
         val current = draft
         if (!prefilled && current != null) {
             text = current.text
-            imageUris = current.allImages()
+            imageUris = (current.allImages() + imageUris).distinct()
             viewModel.setAudience(current.audience)
             prefilled = true
         }
@@ -131,7 +133,14 @@ fun CreatePostScreen(
     }
 
     val pickImage = rememberImagePicker { uri ->
-        uri?.toString()?.let { picked -> imageUris = imageUris + picked }
+        uri?.toString()?.let { picked -> imageUris = (imageUris + picked).distinct() }
+    }
+
+    LaunchedEffect(openPhotoPicker, isPublishing) {
+        if (openPhotoPicker && !isPublishing) {
+            onPhotoPickerConsumed()
+            pickImage()
+        }
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LocalLayoutDirection.current) {
