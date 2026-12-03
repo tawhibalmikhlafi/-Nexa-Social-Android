@@ -146,6 +146,7 @@ fun PulseScreen(
     var popularFirst by rememberSaveable { mutableStateOf(false) }
     var showFriendChallengeDialog by rememberSaveable { mutableStateOf(false) }
     var friendChallengeMessage by rememberSaveable { mutableStateOf("") }
+    var friendQuery by rememberSaveable { mutableStateOf("") }
     var showWorldPicker by rememberSaveable { mutableStateOf(false) }
     var selectedWorldId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedWorldName by rememberSaveable { mutableStateOf<String?>(null) }
@@ -162,7 +163,7 @@ fun PulseScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val prompt = daily.prompt
-    val now by rememberLabsTime(5_000)
+    val now by rememberLabsTime(1_000)
     val endsAt = remember(prompt?.endsAt) { prompt?.let { runCatching { Instant.parse(it.endsAt) }.getOrNull() } }
     val expired = endsAt?.let { now >= it.toEpochMilli() } ?: false
 
@@ -301,21 +302,11 @@ fun PulseScreen(
                             if (activePrompt.description.isNotBlank()) {
                                 Text(activePrompt.description, color = MaterialTheme.colorScheme.onSurface)
                             }
-                            val remaining = endsAt?.let { Duration.between(Instant.ofEpochMilli(now), it) }
-                            val countdown = when {
-                                remaining == null -> stringResource(R.string.pulse_labs_daily_hint)
-                                expired -> stringResource(R.string.pulse_labs_ended)
-                                remaining.toMinutes() == 0L -> stringResource(R.string.pulse_labs_less_than_minute)
-                                else -> stringResource(
-                                    R.string.pulse_labs_ends_in,
-                                    if (remaining.toHours() > 0L) {
-                                        stringResource(R.string.pulse_labs_time_remaining_hours, remaining.toHours(), remaining.toMinutes() % 60)
-                                    } else {
-                                        stringResource(R.string.pulse_labs_time_remaining_minutes, remaining.toMinutes())
-                                    }
-                                )
+                            ChallengeCountdown(activePrompt.startsAt,activePrompt.endsAt,onBoundary={viewModel.refreshDailyIfIdle()})
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                ChallengeStatusPill(if(daily.myEntryId!=null)"✓ شاركت اليوم" else "لم تشارك بعد")
+                                ChallengeStatusPill("جائزة المواجهة: 25 عملة",PulsePalette.Gold)
                             }
-                            Text("◷  " + countdown, modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF30285A)).padding(10.dp), style = MaterialTheme.typography.labelLarge, color = PulsePalette.Gold)
                             val incomingCount=friendsState.challenges.count{it.isIncoming && it.status=="pending"}
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                                 Button(enabled=!expired,onClick={showFriendChallengeDialog=true},modifier=Modifier.weight(1f)){Text("⚔ تحدي صديق")}
@@ -872,6 +863,8 @@ fun PulseScreen(
                     friendsState.message?.takeIf { !friendsState.successMessage }?.let {
                         Text(it, color = MaterialTheme.colorScheme.error)
                     }
+                    OutlinedTextField(value=friendQuery,onValueChange={friendQuery=it.take(100)},label={Text("ابحث عن صديق")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    Text("اختر صديقاً من المتابعين المتبادلين. مواجهة واحدة مقبولة في اليوم.",style=MaterialTheme.typography.bodySmall,color=PulsePalette.Muted)
                     OutlinedTextField(
                         value = friendChallengeMessage,
                         onValueChange = { if (it.length <= 240) friendChallengeMessage = it },
@@ -879,10 +872,11 @@ fun PulseScreen(
                         label = { Text(stringResource(R.string.pulse_labs_challenge_note)) },
                         maxLines = 2
                     )
+                    if(friendQuery.isNotBlank() && friendsState.friends.none { it.displayName.contains(friendQuery.trim(),ignoreCase=true)||it.username.contains(friendQuery.trim().removePrefix("@"),ignoreCase=true) })Text("لا يوجد صديق مطابق للبحث")
                     when {
                         friendsState.loading -> Text(stringResource(R.string.pulse_labs_loading_friends), color = MaterialTheme.colorScheme.onSurface)
                         friendsState.friends.isEmpty() -> Text(stringResource(R.string.pulse_labs_no_friends))
-                        else -> friendsState.friends.forEach { friend ->
+                        else -> friendsState.friends.filter { it.displayName.contains(friendQuery.trim(),ignoreCase=true) || it.username.contains(friendQuery.trim().removePrefix("@"),ignoreCase=true) }.forEach { friend ->
                             TextButton(
                                 onClick = {
                                     viewModel.sendFriendChallenge(friend.id, friendChallengeMessage) { ok ->
