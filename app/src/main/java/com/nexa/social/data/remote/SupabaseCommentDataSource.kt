@@ -100,7 +100,10 @@ class SupabaseCommentDataSource(
         author: UserSummary,
         text: String,
         parentId: String?,
-        imageUri: String? = null
+        imageUri: String? = null,
+        voicePath: String? = null,
+        voiceDurationMs: Int = 0,
+        voiceWaveform: List<Int> = emptyList()
     ): PostComment {
         val commentId = Ids.newId()
         val token = accessToken() ?: throw IllegalStateException("Not authenticated")
@@ -111,6 +114,11 @@ class SupabaseCommentDataSource(
             addProperty("text", text.trim())
             if (parentId != null) addProperty("parent_id", parentId)
             if (!imageUri.isNullOrBlank()) addProperty("image_uri", imageUri)
+            if (voicePath != null) {
+                addProperty("voice_path", voicePath)
+                addProperty("voice_duration_ms", voiceDurationMs)
+                add("voice_waveform", com.google.gson.JsonArray().apply { voiceWaveform.forEach { add(it) } })
+            }
         }
         val response = execute(
             http.authenticatedRequest("$restUrl/comments", token)
@@ -136,7 +144,7 @@ class SupabaseCommentDataSource(
             likedByMe = false,
             isMine = true,
             canDelete = true,
-            isLocal = false
+            isLocal = false, voicePath = voicePath, voiceDurationMs = voiceDurationMs, voiceWaveform = voiceWaveform
         )
     }
 
@@ -282,7 +290,10 @@ class SupabaseCommentDataSource(
             myReaction = myReactions[id],
             isMine = isMine,
             canDelete = isMine || (postAuthorId != null && postAuthorId == currentUid),
-            isLocal = false
+            isLocal = false,
+            voicePath = row.string("voice_path"),
+            voiceDurationMs = row.long("voice_duration_ms")?.toInt() ?: 0,
+            voiceWaveform = runCatching { row.getAsJsonArray("voice_waveform")?.map { it.asInt.coerceIn(0,100) } }.getOrNull().orEmpty()
         )
     }
 
