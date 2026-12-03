@@ -169,6 +169,17 @@ private fun ConversationTopBar(
     )
 }
 
+internal fun formatChatLastSeen(timestamp:Long,now:java.time.Instant,zone:java.time.ZoneId=java.time.ZoneId.systemDefault()):String {
+    val local=java.time.Instant.ofEpochMilli(timestamp).atZone(zone)
+    val today=now.atZone(zone).toLocalDate()
+    val time=local.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a",java.util.Locale.forLanguageTag("ar")))
+    return when(local.toLocalDate()){
+        today->"آخر ظهور اليوم، $time"
+        today.minusDays(1)->"آخر ظهور أمس، $time"
+        else->"آخر ظهور "+local.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy",java.util.Locale.US))+"، "+time
+    }
+}
+
 @Composable
 private fun ConversationHeader(peer: UserSummary, presenceViewModel: PresenceViewModel) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -187,14 +198,16 @@ private fun ConversationHeader(peer: UserSummary, presenceViewModel: PresenceVie
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val online by presenceViewModel.onlineFor(peer.id)
-                .collectAsStateWithLifecycle(initialValue = false)
-            if (online) {
-                Text(
-                    text = stringResource(R.string.presence_online_now),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
+            val presenceFlow=remember(peer.id,presenceViewModel){presenceViewModel.lastSeenFor(peer.id)}
+            val presence by presenceFlow.collectAsStateWithLifecycle(initialValue=com.nexa.social.domain.repository.ChatPresence())
+            var clock by remember { mutableStateOf(java.time.Instant.now()) }
+            LaunchedEffect(Unit){while(true){kotlinx.coroutines.delay(30_000);clock=java.time.Instant.now()}}
+            val lastSeen=presence.lastSeen?.let{formatChatLastSeen(it,clock)}
+            if(presence.online||lastSeen!=null){
+                Text(text=if(presence.online)"متصل الآن" else lastSeen.orEmpty(),
+                    style=MaterialTheme.typography.labelSmall,
+                    maxLines=1,overflow=TextOverflow.Ellipsis,
+                    color=if(presence.online)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
