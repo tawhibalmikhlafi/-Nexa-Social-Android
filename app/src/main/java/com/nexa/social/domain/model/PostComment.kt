@@ -18,7 +18,10 @@ data class PostComment(
     val myReaction: String? = null,
     val isMine: Boolean = false,
     val canDelete: Boolean = false,
-    val isLocal: Boolean = true
+    val isLocal: Boolean = true,
+    val voicePath: String? = null,
+    val voiceDurationMs: Int = 0,
+    val voiceWaveform: List<Int> = emptyList()
 ) {
     val isEdited: Boolean get() = updatedAt > createdAt
 }
