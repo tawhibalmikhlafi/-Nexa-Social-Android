@@ -106,6 +106,7 @@ internal fun PulseCityDashboard(tab:PulseCityTab,promptTitle:String?,promptDescr
                 CityDestination(d("xp","نقاط الخبرة","تابع تقدمك"),"XP",Modifier.weight(1f),onOpen)
                 CityDestination(d("missions","المهام","يومية وأسبوعية"),"01",Modifier.weight(1f),onOpen)
             }}
+            item{CityDestination(d("duel","تحدي الأصدقاء","دعوات ومواجهات ونتائج مثبتة"),null,Modifier.fillMaxWidth(),onOpen)}
             item{Text("مدينة النبض",fontSize=19.sp,fontWeight=FontWeight.Bold,color=PulseCityDesign.text)}
         }
         p.tiles.chunked(2).forEachIndexed{index,pair->item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
