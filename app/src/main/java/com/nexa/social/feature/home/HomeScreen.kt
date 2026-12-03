@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -110,6 +111,10 @@ fun HomeScreen(
     val stories by viewModel.storyGroups.collectAsStateWithLifecycle()
     val unread by viewModel.unreadCount.collectAsStateWithLifecycle()
     val userId by viewModel.userId.collectAsStateWithLifecycle()
+    val wellbeing by viewModel.wellbeingPlan.collectAsStateWithLifecycle()
+    val nextGathering by viewModel.nextGathering.collectAsStateWithLifecycle()
+    val now by com.nexa.social.feature.labs.rememberLabsTime(30_000)
+    val showGatheringShortcut = !wellbeing.focusMode && nextGathering?.isPast(now) == false
 
     var postToDelete by remember { mutableStateOf<Post?>(null) }
 
@@ -173,7 +178,8 @@ fun HomeScreen(
         }
 
         item(key = "feed_section_title") {
-            FeedSectionTitle(Modifier.padding(horizontal = NexaSpacing.lg), onRefresh = viewModel::refreshHome)
+            FeedSectionTitle(Modifier.padding(horizontal = NexaSpacing.lg), onRefresh = viewModel::refreshHome,
+                onGathering = onOpenGatherings.takeIf { showGatheringShortcut })
         }
 
         if (feed.isEmpty()) {
@@ -379,7 +385,7 @@ private fun StoryTray(
             item(key = "create_story") {
                 CreateStoryTile(compact = compact, onClick = onCreateStory)
             }
-            items(stories, key = { it.author.id }) { group ->
+            items(stories.sortedByDescending { it.hasUnseen }, key = { it.author.id }) { group ->
                 StoryPreviewTile(
                     group = group,
                     onClick = { onOpenStory(group.author.id) }
@@ -465,7 +471,7 @@ private fun StoryPreviewTile(group: StoryGroup, onClick: () -> Unit) {
                     else MaterialTheme.colorScheme.outline,
                 shape = shape
             )
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
     ) {
         if (preview != null) {
             AsyncImage(
@@ -580,7 +586,7 @@ private fun CreatePostCard(
 }
 
 @Composable
-private fun FeedSectionTitle(modifier: Modifier = Modifier, onRefresh: () -> Unit) {
+private fun FeedSectionTitle(modifier: Modifier = Modifier, onRefresh: () -> Unit, onGathering: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     Row(
         modifier = modifier.fillMaxWidth().padding(top = NexaSpacing.xs),
@@ -598,6 +604,7 @@ private fun FeedSectionTitle(modifier: Modifier = Modifier, onRefresh: () -> Uni
             color = colors.onBackground,
             modifier = Modifier.weight(1f).semantics { heading() },
         )
+        if (onGathering != null) IconButton(onClick = onGathering) { Icon(Icons.Filled.Event, contentDescription = stringResource(R.string.home_gathering_label), tint = colors.primary) }
         IconButton(onClick = onRefresh) { Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.action_refresh_home), tint = colors.onSurface) }
     }
 }
