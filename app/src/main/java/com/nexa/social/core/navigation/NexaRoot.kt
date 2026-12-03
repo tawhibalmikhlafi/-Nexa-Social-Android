@@ -118,7 +118,7 @@ fun NexaRoot() {
     val snackbarHostState = remember { SnackbarHostState() }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val showBottomBar = BottomNavItem.entries.any { it.route == currentRoute }
+    val showBottomBar = currentRoute != NexaDestinations.PULSE && BottomNavItem.entries.any { it.route == currentRoute }
     val isPulse = currentRoute == NexaDestinations.PULSE
     val notificationTarget by NotificationRouter.target.collectAsStateWithLifecycle()
     val deepLinkTarget by DeepLinkRouter.target.collectAsStateWithLifecycle()
@@ -768,7 +768,7 @@ fun NexaRoot() {
 
                 composable(NexaDestinations.PULSE) {
                     PulseScreen(
-                        onBack = { navController.popBackStack() },
+                        onBack = { if(!navController.popBackStack()) navController.navigateTab(NexaDestinations.HOME) },
                         onOpenProfile = { id -> navController.navigate(NexaDestinations.user(id)) },
                         onOpenWorld = { id -> navController.navigate(NexaDestinations.community(id)) },
                         onSearch = { navController.navigate(NexaDestinations.SEARCH) },
