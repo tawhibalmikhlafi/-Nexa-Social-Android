@@ -301,6 +301,11 @@ fun PostDetailScreen(
     var fullscreenImageUrl by remember { mutableStateOf<String?>(null) }
     var commentText by rememberSaveable { mutableStateOf("") }
     var commentImageUri by remember { mutableStateOf<Uri?>(null) }
+    var voiceDraft by remember { mutableStateOf<VoiceDraft?>(null) }
+    var recordingVoice by remember { mutableStateOf(false) }
+    val voicePlayer = rememberCommentVoicePlayer()
+    val latestVoiceDraft = androidx.compose.runtime.rememberUpdatedState(voiceDraft)
+    androidx.compose.runtime.DisposableEffect(postId) { onDispose { latestVoiceDraft.value?.delete() } }
     var showEmojiPicker by remember { mutableStateOf(false) }
     var sendingComment by remember { mutableStateOf(false) }
     var commentError by remember { mutableStateOf<FailureReason?>(null) }
@@ -346,14 +351,18 @@ fun PostDetailScreen(
     val submitComment: () -> Unit = {
         val text = commentText.trim()
         val image = commentImageUri?.toString()
-        if (!sendingComment && (text.isNotEmpty() || image != null)) {
+        val voice = voiceDraft
+        if (!sendingComment && !recordingVoice && (text.isNotEmpty() || image != null || voice != null)) {
             sendingComment = true
             commentError = null
-            viewModel.addComment(text, replyingToComment?.id, image) { reason ->
+            if (voicePlayer.selected == "draft") voicePlayer.stop()
+            viewModel.addComment(text, replyingToComment?.id, image, voice?.uri, voice?.durationMs ?: 0, voice?.waveform.orEmpty()) { reason ->
                 sendingComment = false
                 if (reason == null) {
                     commentText = ""
                     commentImageUri = null
+                    voiceDraft?.delete()
+                    voiceDraft = null
                     replyingToComment = null
                     showMentionSuggestions = false
                     showEmojiPicker = false
@@ -493,6 +502,8 @@ fun PostDetailScreen(
                     items(visibleCommentThread, key = { it.comment.id }) { node ->
                         CommentRow(
                             comment = node.comment,
+                            voicePlayer = voicePlayer,
+                            resolveVoice = { path -> viewModel.resolveVoice(path) },
                             depth = node.depth,
                             replyToName = node.replyToName,
                             hiddenRepliesCount = if (node.depth == 0) commentThread.count { it.rootId == node.rootId && it.depth > 0 } else 0,
@@ -542,6 +553,13 @@ fun PostDetailScreen(
                         commentText = commentText.substringBeforeLast("@") + "@${user.username} "
                         showMentionSuggestions = false
                     },
+                    selectedVoice = voiceDraft,
+                    voicePlayer = voicePlayer,
+                    recordingVoice = recordingVoice,
+                    onRecordingChanged = { recordingVoice = it; if (it) voicePlayer.stop() },
+                    onVoiceReady = { voiceDraft?.delete(); voiceDraft = it; commentError = null },
+                    onClearVoice = { if (voicePlayer.selected == "draft") voicePlayer.stop(); voiceDraft?.delete(); voiceDraft = null },
+                    onVoiceError = { message -> scope.launch { snackbarHost?.showSnackbar(message) } },
                     selectedImage = commentImageUri,
                     onPickImage = pickCommentImage,
                     onClearImage = { commentImageUri = null },
@@ -1430,6 +1448,8 @@ private fun ActionItem(
 @Composable
 private fun CommentRow(
     comment: PostComment,
+    voicePlayer: CommentVoicePlayer,
+    resolveVoice: suspend (String) -> String?,
     depth: Int,
     replyToName: String?,
     hiddenRepliesCount: Int,
@@ -1512,6 +1532,10 @@ private fun CommentRow(
                     if (truncatedText) TextButton(onClick = { expandedText = !expandedText }) {
                         Text(stringResource(if (expandedText) R.string.comment_show_less else R.string.post_see_more))
                     }
+                }
+                comment.voicePath?.let { path ->
+                    CompactCommentVoice(comment.id, comment.voiceDurationMs, comment.voiceWaveform.orEmpty(), voicePlayer,
+                        resolve = { resolveVoice(path) })
                 }
                 if (!imageUrl.isNullOrBlank()) {
                     Spacer(Modifier.height(6.dp))
@@ -1702,6 +1726,13 @@ private fun CommentComposer(
     mentionSuggestions: List<User>,
     showMentions: Boolean,
     onMentionSelected: (User) -> Unit,
+    selectedVoice: VoiceDraft?,
+    voicePlayer: CommentVoicePlayer,
+    recordingVoice: Boolean,
+    onRecordingChanged: (Boolean) -> Unit,
+    onVoiceReady: (VoiceDraft) -> Unit,
+    onClearVoice: () -> Unit,
+    onVoiceError: (String) -> Unit,
     selectedImage: Uri?,
     onPickImage: () -> Unit,
     onClearImage: () -> Unit,
@@ -1819,6 +1850,13 @@ private fun CommentComposer(
                 }
                 Spacer(Modifier.height(NexaSpacing.xs))
             }
+            if (selectedVoice != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    CompactCommentVoice("draft", selectedVoice.durationMs, selectedVoice.waveform, voicePlayer,
+                        resolve = { selectedVoice.uri }, modifier = Modifier.weight(1f, fill = false))
+                    IconButton(onClick = onClearVoice, enabled = !sending) { Icon(Icons.Filled.Delete, "حذف التسجيل", tint = MaterialTheme.colorScheme.error) }
+                }
+            }
             if (selectedImage != null) {
                 Box(modifier = Modifier.size(84.dp)) {
                     AsyncImage(
@@ -1913,9 +1951,10 @@ private fun CommentComposer(
                         imeAction = ImeAction.Default
                     )
                 )
+                if (selectedVoice == null) CommentVoiceRecorder(enabled = !sending, onReady = onVoiceReady, onError = onVoiceError, onRecordingChanged = onRecordingChanged)
                 IconButton(
                     onClick = onSend,
-                    enabled = !sending && (text.isNotBlank() || selectedImage != null),
+                    enabled = !sending && !recordingVoice && (text.isNotBlank() || selectedImage != null || selectedVoice != null),
                     modifier = Modifier.size(44.dp)
                 ) {
                     if (sending) {
