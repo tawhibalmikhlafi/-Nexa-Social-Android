@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Starts the heartbeat when the app enters the foreground and stops it in the background.
- * A final ping is sent on the way out so the user does not appear online forever.
+ * Stopping the heartbeat records the server-side leave time.
  */
 class PresenceTracker(
     private val application: Application,
@@ -36,7 +36,7 @@ class PresenceTracker(
     override fun onActivityStopped(activity: Activity) {
         if (startedCount.decrementAndGet() == 0) {
             presenceRepository.stopHeartbeat()
-            scope.launch { runCatching { presenceRepository.pingNow() } }
+
         }
     }
 
