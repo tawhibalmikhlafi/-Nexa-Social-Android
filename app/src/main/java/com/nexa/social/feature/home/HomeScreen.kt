@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -102,6 +103,7 @@ fun HomeScreen(
     onOpenGatherings: () -> Unit = {},
     onOpenGroups: () -> Unit = {},
     onOpenWellbeing: () -> Unit = {},
+    onCreatePostPhoto: () -> Unit = onCreatePost,
     viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
 ) {
     val feed by viewModel.feed.collectAsStateWithLifecycle()
@@ -165,12 +167,13 @@ fun HomeScreen(
         item(key = "home_composer") {
             CreatePostCard(
                 onCreatePost = onCreatePost,
+                onCreatePostPhoto = onCreatePostPhoto,
                 modifier = Modifier.padding(horizontal = NexaSpacing.lg)
             )
         }
 
         item(key = "feed_section_title") {
-            FeedSectionTitle(Modifier.padding(horizontal = NexaSpacing.lg))
+            FeedSectionTitle(Modifier.padding(horizontal = NexaSpacing.lg), onRefresh = viewModel::refreshHome)
         }
 
         if (feed.isEmpty()) {
@@ -184,10 +187,12 @@ fun HomeScreen(
             }
         } else {
             items(feed, key = { it.id }) { post ->
-                val commentPreview by viewModel.observeCommentPreview(post.id).collectAsStateWithLifecycle(initialValue = emptyList())
+                val previewFlow = remember(post.id, post.commentCount, userId) { viewModel.observeCommentPreview(post.id, post.commentCount) }
+                val commentPreview by previewFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                 PostCard(
                     post = post,
-                    commentPreview = commentPreview.take(2),
+                    commentPreview = commentPreview.take(1),
+                    previewLimit = 1,
                     onLike = { viewModel.toggleLike(post.id) },
                     onReaction = { emoji -> viewModel.toggleLike(post.id, emoji) },
                     onComment = { onOpenPost(post.id) },
@@ -521,6 +526,7 @@ private fun StoryPreviewTile(group: StoryGroup, onClick: () -> Unit) {
 @Composable
 private fun CreatePostCard(
     onCreatePost: () -> Unit,
+    onCreatePostPhoto: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -564,9 +570,9 @@ private fun CreatePostCard(
             color = colors.primaryContainer,
             contentColor = colors.onPrimaryContainer
         ) {
-            IconButton(onClick = onCreatePost, modifier = Modifier.size(48.dp)) {
+            IconButton(onClick = onCreatePostPhoto, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Filled.AddPhotoAlternate,
-                    contentDescription = stringResource(R.string.feed_compose_title),
+                    contentDescription = stringResource(R.string.home_photo_shortcut),
                     modifier = Modifier.size(25.dp))
             }
         }
@@ -574,7 +580,7 @@ private fun CreatePostCard(
 }
 
 @Composable
-private fun FeedSectionTitle(modifier: Modifier = Modifier) {
+private fun FeedSectionTitle(modifier: Modifier = Modifier, onRefresh: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         modifier = modifier.fillMaxWidth().padding(top = NexaSpacing.xs),
@@ -590,8 +596,9 @@ private fun FeedSectionTitle(modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = colors.onBackground,
-            modifier = Modifier.semantics { heading() },
+            modifier = Modifier.weight(1f).semantics { heading() },
         )
+        IconButton(onClick = onRefresh) { Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.action_refresh_home), tint = colors.onSurface) }
     }
 }
 
