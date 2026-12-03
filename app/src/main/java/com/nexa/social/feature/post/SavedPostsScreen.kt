@@ -84,9 +84,7 @@ fun SavedPostsScreen(
                             onReaction = { emoji -> viewModel.toggleLike(post.id, emoji) },
                             onComment = { onOpenPost(post.id) },
                             onShare = {
-                                if (!sharePost(context, post.id, post.text)) {
-                                    scope.launch { snackbarHost?.showSnackbar(shareFailedMessage) }
-                                }
+                                com.nexa.social.ui.share.requestPostShare(post.id, post.text)
                             },
                             onSave = { viewModel.toggleSave(post.id) },
                             onOpenProfile = onOpenProfile,
