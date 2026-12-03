@@ -1,6 +1,7 @@
 package com.nexa.social.feature.create
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -71,22 +73,15 @@ fun CreatePostScreen(
     var imageUris by remember { mutableStateOf(emptyList<String>()) }
     var prefilled by remember { mutableStateOf(false) }
 
-    val mentionUsers by viewModel.mentionSuggestions.collectAsStateWithLifecycle()
-    var showMentionSuggestions by remember { mutableStateOf(false) }
-
-    val mentionQuery = if (showMentionSuggestions) {
-        val lastAt = text.lastIndexOf('@')
-        if (lastAt != -1) text.substring(lastAt + 1).trim() else ""
-    } else ""
-
-    val filteredUsers = mentionUsers
-
-    LaunchedEffect(mentionQuery, showMentionSuggestions) {
-        if (showMentionSuggestions && mentionQuery.isNotBlank()) {
-            delay(250)
-            viewModel.searchMentionUsers(mentionQuery)
-        } else {
-            viewModel.clearMentionSuggestions()
+    val mentionSource = com.nexa.social.core.ui.rememberAppContainer().ownerAdminDataSource
+    val mentionQuery = com.nexa.social.ui.components.activeMentionQuery(text)
+    var filteredUsers by remember { mutableStateOf(emptyList<com.nexa.social.domain.model.User>()) }
+    val showMentionSuggestions = mentionQuery != null
+    LaunchedEffect(mentionQuery, mentionSource) {
+        filteredUsers = emptyList()
+        if (mentionQuery != null) {
+            delay(200)
+            filteredUsers = mentionSource?.mentionCandidates(mentionQuery).orEmpty()
         }
     }
 
@@ -282,13 +277,13 @@ fun CreatePostScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(NexaSurfaceVariant, RoundedCornerShape(12.dp))
+                            .horizontalScroll(rememberScrollState())
                             .padding(8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        filteredUsers.take(5).forEach { user ->
+                        filteredUsers.forEach { user ->
                             TextButton(onClick = {
                                 text = text.substringBeforeLast("@") + "@${user.username} "
-                                showMentionSuggestions = false
                             }) {
                                 Text("@${user.username}", color = NexaLavender, fontSize = 13.sp)
                             }
@@ -325,12 +320,11 @@ fun CreatePostScreen(
                             onValueChange = { value ->
                                 if (value.length <= 500) {
                                     text = value
-                                    showMentionSuggestions = value.endsWith("@") ||
-                                        (value.contains("@") && !value.endsWith(" "))
                                 }
                             },
                             label = "ماذا في بالك؟...",
                             singleLine = false,
+                            visualTransformation = com.nexa.social.ui.components.socialTransformation(if (colorScheme.surface.luminance() < 0.5f) Color(0xFF64B5FF) else Color(0xFF0055B8)),
                             imeAction = ImeAction.Default
                         )
                     }
@@ -349,15 +343,6 @@ fun CreatePostScreen(
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(Icons.Default.SentimentSatisfied, contentDescription = "إيموجي", tint = NexaMuted, modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(
-                            onClick = {
-                                text += "@"
-                                showMentionSuggestions = true
-                            },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(Icons.Default.AlternateEmail, contentDescription = "إشارة", tint = NexaMuted, modifier = Modifier.size(20.dp))
                         }
                     }
 
