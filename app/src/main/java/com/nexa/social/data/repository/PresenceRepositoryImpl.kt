@@ -10,6 +10,9 @@ import com.nexa.social.core.supabase.SupabaseHttp
 import com.nexa.social.core.supabase.boolean
 import com.nexa.social.core.supabase.string
 import com.nexa.social.domain.repository.PresenceRepository
+import com.nexa.social.domain.repository.ChatPresence
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,20 +35,28 @@ class PresenceRepositoryImpl(
 
     private val heartbeatScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var heartbeatJob: Job? = null
+    @Volatile private var foreground=false
+    private val heartbeatLock=Mutex()
+    private var lastToken:String?=null
 
     override suspend fun pingNow() = withContext(Dispatchers.IO) {
-        val client = http ?: return@withContext
+        heartbeatLock.withLock {
+        if(!foreground)return@withLock
+        val client = http ?: return@withLock
         val settings = prefs.privacySettings.first()
-        if (!settings.showActivityStatus) return@withContext
-        val token = accessToken.token() ?: return@withContext
+        if (!settings.showActivityStatus) return@withLock
+        val token = accessToken.token() ?: return@withLock
         val request = client.authenticatedRequest("${client.config.restUrl}/rpc/ping_presence", token)
             .post(client.emptyJsonBody)
             .build()
         client.execute(request)
+        lastToken=token
         Unit
+        }
     }
 
     override fun startHeartbeat() {
+        foreground=true
         if (heartbeatJob?.isActive == true) return
         heartbeatJob = heartbeatScope.launch {
             runCatching { pingNow() }
@@ -57,9 +68,33 @@ class PresenceRepositoryImpl(
     }
 
     override fun stopHeartbeat() {
+        foreground=false
         heartbeatJob?.cancel()
         heartbeatJob = null
+        heartbeatScope.launch { heartbeatLock.withLock {
+            if(foreground)return@withLock
+            val token=lastToken?:return@withLock
+            lastToken=null
+            val client=http?:return@withLock
+            runCatching{client.execute(client.authenticatedRequest("${client.config.restUrl}/rpc/nexa_presence_leave",token).post(client.emptyJsonBody).build())}
+        }}
     }
+
+    override fun observeLastSeen(userId:String):Flow<ChatPresence> = flow {
+        while(true){
+            val viewer=currentUid.uid()
+            val state=withContext(Dispatchers.IO){
+                val client=http?:return@withContext ChatPresence()
+                val token=accessToken.token()?:return@withContext ChatPresence()
+                val body=JsonObject().apply{addProperty("p_peer",userId)}
+                val response=client.execute(client.authenticatedRequest("${client.config.restUrl}/rpc/nexa_chat_last_seen",token).post(client.jsonBody(body)).build()).getOrNull()
+                if(response?.successful!=true)return@withContext ChatPresence()
+                runCatching{val row=JsonParser.parseString(response.body).asJsonObject;ChatPresence(row.boolean("online")==true,row.string("last_seen")?.let{java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli()})}.getOrDefault(ChatPresence())
+            }
+            emit(if(viewer!=null&&viewer==currentUid.uid())state else ChatPresence())
+            delay(10000)
+        }
+    }.catch{emit(ChatPresence())}
 
     override suspend fun isOnline(userId: String): Boolean = withContext(Dispatchers.IO) {
         val client = http ?: return@withContext false
