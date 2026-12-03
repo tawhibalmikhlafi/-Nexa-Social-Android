@@ -396,6 +396,8 @@ private fun StoryTray(
     onCreateStory: () -> Unit,
     onOpenStory: (String) -> Unit
 ) {
+    val ownStory = stories.firstOrNull { group -> group.stories.any { it.isMine } }
+    val otherStories = stories.filterNot { group -> group.stories.any { it.isMine } }
     val compact = stories.isEmpty()
     Column(
         modifier = Modifier
@@ -429,9 +431,18 @@ private fun StoryTray(
             horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
         ) {
             item(key = "create_story") {
-                CreateStoryTile(compact = compact, onClick = onCreateStory)
+                if (ownStory == null) {
+                    CreateStoryTile(compact = compact, onClick = onCreateStory)
+                } else {
+                    StoryPreviewTile(
+                        group = ownStory,
+                        onClick = { onOpenStory(ownStory.author.id) },
+                        isOwnStory = true,
+                        onAddStory = onCreateStory
+                    )
+                }
             }
-            items(stories.sortedByDescending { it.hasUnseen }, key = { it.author.id }) { group ->
+            items(otherStories.sortedByDescending { it.hasUnseen }, key = { it.author.id }) { group ->
                 StoryPreviewTile(
                     group = group,
                     onClick = { onOpenStory(group.author.id) }
@@ -495,9 +506,18 @@ private fun CreateStoryTile(compact: Boolean, onClick: () -> Unit) {
 
 /** Real story thumbnail instead of an empty avatar-only circle. */
 @Composable
-private fun StoryPreviewTile(group: StoryGroup, onClick: () -> Unit) {
+private fun StoryPreviewTile(
+    group: StoryGroup,
+    onClick: () -> Unit,
+    isOwnStory: Boolean = false,
+    onAddStory: (() -> Unit)? = null
+) {
     val shape = RoundedCornerShape(16.dp)
-    val preview = group.stories.lastOrNull { !it.imageUri.isNullOrBlank() }
+    val preview = if (isOwnStory) {
+        group.stories.lastOrNull()?.takeIf { !it.imageUri.isNullOrBlank() }
+    } else {
+        group.stories.lastOrNull { !it.imageUri.isNullOrBlank() }
+    }
     Box(
         modifier = Modifier
             .width(102.dp)
@@ -561,8 +581,26 @@ private fun StoryPreviewTile(group: StoryGroup, onClick: () -> Unit) {
                 .align(Alignment.TopStart)
                 .padding(NexaSpacing.xs)
         )
+        if (isOwnStory && onAddStory != null) {
+            IconButton(
+                onClick = onAddStory,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(NexaSpacing.xs)
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = stringResource(R.string.story_create_title),
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
         Text(
-            text = group.author.displayName,
+            text = if (isOwnStory) stringResource(R.string.story_add_short) else group.author.displayName,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color = Color.White,
