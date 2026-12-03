@@ -23,3 +23,6 @@
 - Experimental on-device audio transcription using ML Kit GenAI alpha2; supported hardware/languages only, Arabic requires advanced mode, no external speech service; dependency and device compatibility still require build/device tests.
 - Verified rollback SQL tests for room creation, invited member denial, acceptance, reading, outsider denial, poll vote and expired temporary message removal from reads.
 - Calls and E2EE expressly excluded. Full sticker packs, group media/push/offline synchronization, global lock coverage, full forwarding of attachments, separate delivery receipt and actual device validation remain incomplete.
+
+## Build repair
+Build 1505 failed because GenAI speech alpha2 requires Kotlin metadata 2.4 and newer coroutines. Build 1506 failed resolving the upgraded compiler (Maven HTTP 429). Restore previously working AGP/Gradle/Kotlin/Compose settings and replace the incompatible audio SDK with Java/JNI Vosk 0.3.75 and JNA 5.18.1 from the upstream demo. On explicit action, download a fixed model from alphacephei.com and transcribe locally (Arabic ~318 MB, English ~40 MB; ten-minute recording limit). No disabling metadata checks or skipping tests. Device performance and dialect accuracy require device QA. Supersedes previous GenAI engine description.

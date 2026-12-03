@@ -1,6 +1,5 @@
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
-apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 
 // Supabase credentials are read from the git-ignored local.properties file so no secret is
 // committed to the repository or embedded in a resource file. The URL is public; the key is not.
@@ -69,9 +68,15 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
     buildFeatures {
         compose true
         buildConfig true
+    }
+    composeOptions {
+        kotlinCompilerExtensionVersion '1.5.14'
     }
     packaging {
         resources {
@@ -80,15 +85,8 @@ android {
     }
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-    }
-}
-
 dependencies {
-    implementation platform("org.jetbrains.kotlin:kotlin-bom:2.4.10")
-    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.4.10"
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:1.9.24"
     implementation 'androidx.core:core-ktx:1.13.1'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7'
@@ -107,7 +105,9 @@ dependencies {
     implementation 'io.coil-kt:coil-compose:2.6.0'
     implementation 'io.coil-kt:coil-gif:2.6.0'
     implementation 'com.google.mlkit:translate:17.0.3'
-    implementation 'com.google.mlkit:genai-speech-recognition:1.0.0-alpha2'
+    // Java/JNI speech recognition avoids the incompatible Kotlin 2.4 metadata.
+    implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+    implementation 'net.java.dev.jna:jna:5.18.1@aar'
     implementation 'com.google.code.gson:gson:2.10.1'
     implementation 'androidx.media3:media3-common:1.5.1'
     implementation 'androidx.media3:media3-exoplayer:1.5.1'
@@ -118,7 +118,7 @@ dependencies {
     implementation 'androidx.work:work-runtime-ktx:2.9.1'
 
     // Supabase Auth/Storage are consumed through their documented REST API with OkHttp.
-    // Keep the existing REST implementation; align Kotlin with the speech-recognition SDK.
+    // This avoids pulling a Kotlin 2.0-compiled Supabase SDK into a Kotlin 1.9.24 build.
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 
 
