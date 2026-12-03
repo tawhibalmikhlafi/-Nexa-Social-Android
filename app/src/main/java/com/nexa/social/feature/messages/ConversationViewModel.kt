@@ -21,13 +21,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class ConversationViewModel(
     private val conversationId: String,
     private val messageRepository: MessageRepository,
     private val safetyRepository: SafetyRepository,
-    preferences: PreferenceStorage,
+    private val preferences: PreferenceStorage,
     val online: kotlinx.coroutines.flow.Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
 ) : ViewModel() {
 
@@ -54,6 +56,27 @@ class ConversationViewModel(
     private val _attachmentUrls = MutableStateFlow<Map<String, String>>(emptyMap())
     val attachmentUrls: StateFlow<Map<String, String>> = _attachmentUrls.asStateFlow()
 
+    private val _attachmentLoading = MutableStateFlow<Set<String>>(emptySet())
+    val attachmentLoading = _attachmentLoading.asStateFlow()
+    private val _attachmentFailed = MutableStateFlow<Set<String>>(emptySet())
+    val attachmentFailed = _attachmentFailed.asStateFlow()
+
+    suspend fun refreshMedia(id:String):String? {
+        val session=preferences.session.first()
+        val message=conversation.value?.messages?.firstOrNull{it.id==id&&!it.isDeleted&&!it.attachmentPath.isNullOrBlank()} ?: return null
+        _attachmentLoading.update{it+id}
+        _attachmentFailed.update{it-id}
+        try {
+            val url=messageRepository.resolveAttachmentUrl(message)
+            if(preferences.session.first()!=session || conversation.value?.messages?.none{it.id==id&&!it.isDeleted&&it.attachmentPath==message.attachmentPath}!=false)return null
+            _attachmentUrls.update{if(url==null)it-id else it+(id to url)}
+            if(url==null)_attachmentFailed.update{it+id}
+            return url
+        } finally {_attachmentLoading.update{it-id}}
+    }
+
+    fun retryMedia(id:String){viewModelScope.launch{refreshMedia(id)}}
+
     private var markedUnread: Set<String> = emptySet()
 
     private val _loadingOlder = MutableStateFlow(false)
@@ -78,6 +101,9 @@ class ConversationViewModel(
     init {
         viewModelScope.launch { messageRepository.markConversationRead(conversationId) }
         viewModelScope.launch {
+            preferences.session.map{when(it){is SessionState.RemoteAccount->it.userId;is SessionState.LocalAccount->it.userId;else->null}}.collect{_attachmentUrls.value=emptyMap();_attachmentFailed.value=emptySet();markedUnread=emptySet()}
+        }
+        viewModelScope.launch {
             conversation.collect { conversation ->
                 val unread = conversation?.messages.orEmpty()
                     .filter { !it.isRead && !it.isMine }
@@ -86,20 +112,12 @@ class ConversationViewModel(
                     markedUnread = markedUnread + fresh
                     messageRepository.markConversationRead(conversationId)
                 }
-                val known = _attachmentUrls.value
-                val missing = conversation?.messages.orEmpty()
-                    .filter { !it.attachmentPath.isNullOrBlank() && it.id !in known }
-                if (missing.isEmpty()) return@collect
-                val resolved = buildMap {
-                    missing.forEach { message ->
-                        messageRepository.resolveAttachmentUrl(message)?.let { url ->
-                            put(message.id, url)
-                        }
-                    }
-                }
-                if (resolved.isNotEmpty()) {
-                    _attachmentUrls.value = known + resolved
-                }
+                val active=conversation?.messages.orEmpty().filter{!it.isDeleted&&!it.attachmentPath.isNullOrBlank()}
+                val ids=active.map{it.id}.toSet()
+                _attachmentUrls.update{it.filterKeys{key->key in ids}}
+                _attachmentFailed.update{it.intersect(ids)}
+                val missing=active.filter{it.id !in _attachmentUrls.value && it.id !in _attachmentLoading.value && it.id !in _attachmentFailed.value}
+                missing.forEach{refreshMedia(it.id)}
             }
         }
     }
