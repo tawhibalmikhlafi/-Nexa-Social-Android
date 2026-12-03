@@ -125,6 +125,7 @@ interface AppContainer {
     val profileExperienceDataSource: SupabaseProfileExperienceDataSource?
     val notesDataSource: SupabaseNotesDataSource?
     val notificationRepository: NotificationRepository
+    val notificationDeliverySource: SupabaseNotificationDataSource? get() = null
     val searchRepository: SearchRepository
     val feedRepository: FeedRepository
     val safetyRepository: SafetyRepository
@@ -406,6 +407,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
     override val profileExperienceDataSource: SupabaseProfileExperienceDataSource? get() = remoteProfileExperience
     override val notesDataSource: SupabaseNotesDataSource? get() = remoteNotes
 
+    override val notificationDeliverySource: SupabaseNotificationDataSource? get() = remoteNotifications
     private val remoteNotifications = if (supabaseHttp != null && supabaseTokens != null) {
         SupabaseNotificationDataSource(
             config = supabaseConfig,
