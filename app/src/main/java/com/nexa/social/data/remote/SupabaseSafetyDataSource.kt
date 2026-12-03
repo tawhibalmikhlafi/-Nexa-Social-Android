@@ -34,7 +34,7 @@ class SupabaseSafetyDataSource(
         ) ?: return null
         return rows.mapNotNull { row ->
             val blockedId = row.string("blocked_id") ?: return@mapNotNull null
-            val profile = row.getAsJsonObject("blocked")
+            val profile = row.get("blocked")?.takeIf { it.isJsonObject }?.asJsonObject
             BlockedUser(
                 userId = blockedId,
                 username = profile?.string("username").orEmpty(),
