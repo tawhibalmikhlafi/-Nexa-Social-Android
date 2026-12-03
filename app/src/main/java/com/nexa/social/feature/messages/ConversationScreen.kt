@@ -252,7 +252,9 @@ fun ConversationScreen(
     var searchQuery by rememberSaveable(conversationId) { mutableStateOf("") }
     var activeMatchId by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
     var draftBeforeEdit by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
-    var previewImageUrl by remember { mutableStateOf<String?>(null) }
+    var mediaViewerId by remember(conversationId,accountId) { mutableStateOf<String?>(null) }
+    val mediaLoading by viewModel.attachmentLoading.collectAsStateWithLifecycle()
+    val mediaFailed by viewModel.attachmentFailed.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<Message?>(null) }
     var editingId by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
     var replyId by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
@@ -547,7 +549,10 @@ fun ConversationScreen(
                         senderAvatarUrl = if (message.isMine) null else conversation?.participant?.avatarUri,
                         senderDisplayName = conversation?.participant?.displayName.orEmpty(),
                         currentUserId = currentUserId,
-                        onOpenImage = { previewImageUrl = it },
+                        onOpenMedia = { chatAudio.player.pause();mediaViewerId = message.id },
+                        mediaLoading = message.id in mediaLoading,
+                        mediaFailed = message.id in mediaFailed,
+                        onRetryMedia = { viewModel.retryMedia(message.id) },
                         isFirstInGroup = !joinsPrevious,
                         isSearchMatch = searchOpen && message.id in matchPositions,
                         isActiveMatch = searchOpen && activeMatchId == message.id,
@@ -792,26 +797,10 @@ fun ConversationScreen(
         }
     }
 
-    previewImageUrl?.let { imageUrl ->
-        Dialog(onDismissRequest = { previewImageUrl = null }) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    AsyncImage(
-                        model = imageUrl,
-                        contentDescription = stringResource(R.string.message_attachment_image),
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().height(440.dp)
-                    )
-                    TextButton(onClick = { previewImageUrl = null }, modifier = Modifier.align(Alignment.End)) {
-                        Text(stringResource(R.string.action_close))
-                    }
-                }
-            }
-        }
+    mediaViewerId?.let { id ->
+        ChatMediaViewer(messages=messages,selectedId=id,onSelect={mediaViewerId=it},onResolve=viewModel::refreshMedia,
+            onClose={mediaViewerId=null},onOpenMessage={target->mediaViewerId=null;showInfo=false;val idx=messages.indexOfFirst{it.id==target};if(idx>=0)scope.launch{listState.animateScrollToItem(idx+messageOffset)}},
+            hasOlder=showOlder,loadingOlder=loadingOlder,onLoadOlder=viewModel::loadOlder)
     }
 
     translateText?.let{ChatTranslationDialog(it,onDismiss={translateText=null})}
@@ -821,7 +810,7 @@ fun ConversationScreen(
     if(showExtras){ChatExtrasPanel(conversationId,viewModel::chatExtended,onDismiss={showExtras=false})}
     if(showSchedule){ChatSchedulePanel(viewModel,input,onDismiss={showSchedule=false},onScheduled={if(input==it)input=""})}
     if(confirmSelectionDelete){AlertDialog(onDismissRequest={if(!selectBusy)confirmSelectionDelete=false},title={Text("حذف الرسائل المحددة؟")},text={Text("حذف لدي فقط يزيلها من عرضك. حذف لدى الجميع متاح فقط لرسائلك.")},confirmButton={TextButton(enabled=!selectBusy&&messages.filter{it.id in selectedIds}.all{it.isMine},onClick={selectBusy=true;viewModel.deleteSelected(selectedIds,true){ok,total->selectBusy=false;confirmSelectionDelete=false;selectedIds=emptySet();Toast.makeText(context,"تم حذف "+ok+" من "+total,Toast.LENGTH_SHORT).show()}}){Text("لدى الجميع")}},dismissButton={Row{TextButton(enabled=!selectBusy,onClick={selectBusy=true;viewModel.deleteSelected(selectedIds,false){ok,total->selectBusy=false;confirmSelectionDelete=false;selectedIds=emptySet();Toast.makeText(context,"تم حذف "+ok+" من "+total,Toast.LENGTH_SHORT).show()}}){Text("لدي فقط")};TextButton(enabled=!selectBusy,onClick={confirmSelectionDelete=false}){Text("إلغاء")}}})}
-    if(showInfo && conversation!=null){ConversationInfoPanel(conversation!!,messages,attachmentUrls,shareActivity=shareActivity,onToggleActivity={shareActivity=!shareActivity;accountId?.let{localPrefs.setShareActivity(it,conversationId,shareActivity)}},theme=chatTheme,onTheme={style->chatTheme=style;accountId?.let{localPrefs.setTheme(it,conversationId,style)}},locked=locked,onToggleLock={showInfo=false;onToggleLock()},onSchedule=if(isRemote) ({showInfo=false;showSchedule=true}) else null,onDismiss={showInfo=false},onSearch={showInfo=false;searchOpen=true},onPin={viewModel.setPinned(!conversation!!.pinnedLocally)},onMute={viewModel.setMuted(!conversation!!.mutedLocally)},onOpenMessage={id->showInfo=false;val idx=messages.indexOfFirst{it.id==id};if(idx>=0)scope.launch{listState.animateScrollToItem(idx+messageOffset)}},hasOlder=showOlder,loadingOlder=loadingOlder,onLoadOlder=viewModel::loadOlder)}
+    if(showInfo && conversation!=null){ConversationInfoPanel(conversation!!,messages,attachmentUrls,shareActivity=shareActivity,onToggleActivity={shareActivity=!shareActivity;accountId?.let{localPrefs.setShareActivity(it,conversationId,shareActivity)}},theme=chatTheme,onTheme={style->chatTheme=style;accountId?.let{localPrefs.setTheme(it,conversationId,style)}},locked=locked,onToggleLock={showInfo=false;onToggleLock()},onSchedule=if(isRemote) ({showInfo=false;showSchedule=true}) else null,onDismiss={showInfo=false},onSearch={showInfo=false;searchOpen=true},onPin={viewModel.setPinned(!conversation!!.pinnedLocally)},onMute={viewModel.setMuted(!conversation!!.mutedLocally)},onOpenMessage={id->showInfo=false;val idx=messages.indexOfFirst{it.id==id};if(idx>=0)scope.launch{listState.animateScrollToItem(idx+messageOffset)}},hasOlder=showOlder,loadingOlder=loadingOlder,onLoadOlder=viewModel::loadOlder,onOpenMedia={id->showInfo=false;chatAudio.player.pause();mediaViewerId=id})}
     forwardMessage?.let{m->AlertDialog(onDismissRequest={if(!forwardBusy)forwardMessage=null},title={Text("إعادة توجيه النص")},text={Column{Text("سيتم إرسال النص فقط إلى المحادثة التي تختارها.");if(forwardError.isNotBlank())Text(forwardError,color=MaterialTheme.colorScheme.error);LazyColumn(Modifier.heightIn(max=320.dp)){itemsIndexed(forwardTargets,key={_,c->c.id}){_,c->TextButton(enabled=!forwardBusy,onClick={forwardBusy=true;viewModel.forwardText(c.id,m.text){ok->forwardBusy=false;if(ok){forwardMessage=null;Toast.makeText(context,"تم قبول الرسالة للإرسال",Toast.LENGTH_SHORT).show()}else forwardError="تعذر إرسال الرسالة"}}){Text(c.participant.displayName)}}}}},confirmButton={TextButton(enabled=!forwardBusy,onClick={forwardMessage=null}){Text("إغلاق")}})}
     selected?.let { message ->
         MessageActionSheet(
@@ -943,7 +932,10 @@ private fun MessageBubble(
     senderAvatarUrl: String?,
     senderDisplayName: String,
     currentUserId: String?,
-    onOpenImage: (String) -> Unit,
+    onOpenMedia: () -> Unit,
+    mediaLoading: Boolean,
+    mediaFailed: Boolean,
+    onRetryMedia: () -> Unit,
     isFirstInGroup: Boolean,
     isLastInGroup: Boolean,
     isSearchMatch: Boolean,
@@ -1053,89 +1045,30 @@ private fun MessageBubble(
                     }
                     Spacer(Modifier.height(NexaSpacing.xs))
                 }
-                if (!message.attachmentPath.isNullOrBlank() && message.attachmentMime?.startsWith("audio/")==true) {
-                    CompactChatAudio(message.id,attachmentUrl,audio,contentColor)
-                } else if (!message.attachmentPath.isNullOrBlank() && message.attachmentMime=="application/pdf"){
-                    Row(Modifier.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Filled.AttachFile,contentDescription=null,tint=contentColor);Text(message.attachmentName?:"مستند PDF",color=contentColor,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis);IconButton(enabled=attachmentUrl!=null,onClick={runCatching{val request=DownloadManager.Request(Uri.parse(attachmentUrl)).setTitle("مستند Nexa").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,"Nexa/document-${message.id.hashCode().toUInt()}.pdf");(contextForMessageSave.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)}.onFailure{Toast.makeText(contextForMessageSave,"تعذر حفظ الملف",Toast.LENGTH_SHORT).show()}}){Icon(Icons.Filled.Download,contentDescription="حفظ PDF",tint=contentColor)}}
-                } else if (!message.attachmentPath.isNullOrBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(4f / 3f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (mine) {
-                                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.10f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (attachmentUrl.isNullOrBlank()) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
-                                color = if (mine) contentColor else MaterialTheme.colorScheme.primary
-                            )
-                        } else if (message.attachmentMime?.startsWith("video/") == true) {
-                            AndroidView(
-                                modifier = Modifier.fillMaxSize(),
-                                factory = { context ->
-                                    VideoView(context).apply {
-                                        setMediaController(MediaController(context).also { it.setAnchorView(this) })
-                                        setVideoURI(Uri.parse(attachmentUrl))
-                                        setOnPreparedListener { player -> player.isLooping = false }
-                                    }
-                                }
-                            )
-                        } else {
-                            AsyncImage(
-                                model = if(message.attachmentMime=="image/gif") coil.request.ImageRequest.Builder(contextForMessageSave).data(attachmentUrl).decoderFactory(if(android.os.Build.VERSION.SDK_INT>=28)coil.decode.ImageDecoderDecoder.Factory() else coil.decode.GifDecoder.Factory()).build() else attachmentUrl,
-                                contentDescription = stringResource(R.string.message_attachment_image),
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onOpenImage(attachmentUrl) }
-                            )
-                            IconButton(
-                                onClick = {
-                                    runCatching {
-                                        val request = DownloadManager.Request(Uri.parse(attachmentUrl))
-                                            .setTitle("صورة من Nexa")
-                                            .setDescription("جارٍ حفظ الصورة في مجلد الصور")
-                                            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                            .setAllowedOverMetered(true)
-                                            .setAllowedOverRoaming(false)
-                                            .setDestinationInExternalPublicDir(
-                                                Environment.DIRECTORY_PICTURES,
-                                                "Nexa/message-${message.id.hashCode().toUInt()}.jpg"
-                                            )
-                                        val manager = contextForMessageSave.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                                        manager.enqueue(request)
-                                    }.onSuccess {
-                                        Toast.makeText(contextForMessageSave, "بدأ حفظ الصورة في مجلد الصور", Toast.LENGTH_SHORT).show()
-                                    }.onFailure {
-                                        Toast.makeText(contextForMessageSave, "تعذر حفظ الصورة", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(8.dp)
-                                    .size(40.dp)
-                                    .background(Color.Black.copy(alpha = 0.58f), CircleShape)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Download,
-                                    contentDescription = "حفظ الصورة",
-                                    tint = Color.White
-                                )
+                if(message.hasChatMedia()){
+                    when(message.chatMediaKind()){
+                        ChatMediaKind.AUDIO -> {
+                            CompactChatAudio(message.id,attachmentUrl,audio,contentColor)
+                            Row(verticalAlignment=Alignment.CenterVertically){
+                                TextButton(onClick=onOpenMedia){Text("فتح الصوت",color=contentColor)}
+                                if(mediaFailed)TextButton(onClick=onRetryMedia){Text("إعادة المحاولة",color=contentColor)}
                             }
                         }
+                        ChatMediaKind.IMAGE,ChatMediaKind.VIDEO -> {
+                            Box(Modifier.fillMaxWidth().aspectRatio(4f/3f).clip(RoundedCornerShape(14.dp)).clickable(onClick=onOpenMedia)){
+                                ChatMediaThumbnail(message,attachmentUrl,Modifier.fillMaxSize())
+                                if(mediaLoading)CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp),color=Color.White)
+                                if(mediaFailed)TextButton(onClick=onRetryMedia,modifier=Modifier.align(Alignment.BottomCenter)){Text("إعادة المحاولة",color=Color.White)}
+                                if(message.chatMediaKind()==ChatMediaKind.VIDEO)Surface(color=Color.Black.copy(alpha=.7f),shape=RoundedCornerShape(8.dp),modifier=Modifier.align(Alignment.BottomEnd).padding(8.dp)){Text("فيديو",color=Color.White,modifier=Modifier.padding(6.dp))}
+                            }
+                        }
+                        ChatMediaKind.FILE -> Row(Modifier.fillMaxWidth().clickable(onClick=onOpenMedia).padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                            Icon(Icons.Filled.AttachFile,null,tint=contentColor)
+                            Text(message.attachmentName?:"ملف مرفق",color=contentColor,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+                            IconButton(onClick=onOpenMedia){Icon(Icons.Filled.Download,"عرض وحفظ الملف",tint=contentColor)}
+                        }
                     }
-                    if (message.text.isNotBlank()) {
-                        Spacer(Modifier.height(NexaSpacing.xs))
-                    }
+                    if(message.text.isNotBlank())Spacer(Modifier.height(NexaSpacing.xs))
                 }
                 if (message.text.isNotBlank()) {
                     val sharedPost = message.text.trim().takeIf { it.startsWith("nexasocial://post/") && !it.contains(' ') && !it.contains('\n') }
