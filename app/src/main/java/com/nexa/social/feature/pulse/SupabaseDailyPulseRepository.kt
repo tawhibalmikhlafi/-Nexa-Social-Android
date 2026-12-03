@@ -752,6 +752,51 @@ class SupabaseDailyPulseRepository(
         }
     }
 
+
+    suspend fun pulseModuleRows(resource:String,id:String=""):List<JsonObject>?=withContext(Dispatchers.IO){
+        val token=accessToken()?:return@withContext null
+        val uid=currentUid()?:return@withContext null
+        val query=when(resource){
+            "kingdoms"->"pulse_kingdoms?order=created_at.desc&limit=100"
+            "kingdom_members"->"pulse_kingdom_roster?kingdom_id=eq.${enc(id)}&order=joined_at.asc&limit=100"
+            "kingdom_mine"->"pulse_kingdom_members?user_id=eq.${enc(uid)}&limit=100"
+            "kingdom_invites"->"pulse_kingdom_invites?user_id=eq.${enc(uid)}&limit=100"
+            "academy"->"pulse_academy_lessons?order=track.asc,level.asc&limit=100"
+            "academy_progress"->"pulse_academy_progress?limit=100"
+            "appeals"->"pulse_appeals?user_id=eq.${enc(uid)}&order=created_at.desc&limit=100"
+            "notices"->"pulse_notices?order=created_at.desc&limit=100"
+            "preferences"->"pulse_notice_preferences?user_id=eq.${enc(uid)}&limit=1"
+            "flags"->"pulse_feature_flags"
+            "projects"->"pulse_projects?order=created_at.desc&limit=50"
+            "parts"->"pulse_project_feed?project_id=eq.${enc(id)}&order=created_at.asc&limit=100"
+            else->return@withContext null
+        }
+        getRows(query,token)
+    }
+    suspend fun pulseModuleRpc(name:String,args:JsonObject=JsonObject()):com.google.gson.JsonElement?=withContext(Dispatchers.IO){
+        if(name !in setOf("pulse_kingdom_action","pulse_academy_answer","pulse_owner_data","pulse_owner_action","nexa_is_owner"))return@withContext null
+        cityRpc(name,args)
+    }
+    suspend fun pulseModuleWrite(action:String,id:String="",value:String="",extra:String=""):Boolean=withContext(Dispatchers.IO){
+        val token=accessToken()?:return@withContext false
+        val uid=currentUid()?:return@withContext false
+        val body=JsonObject()
+        val request=when(action){
+            "appeal"->{body.addProperty("event_id",id);body.addProperty("reason",value);http.authenticatedRequest("$rest/pulse_appeals",token).post(http.jsonBody(body))}
+            "notice_read"->{body.addProperty("read_at",Instant.now().toString());http.authenticatedRequest("$rest/pulse_notices?id=eq.${enc(id)}&user_id=eq.${enc(uid)}",token).patch(http.jsonBody(body))}
+            "preference"->{
+                if(id !in setOf("reminders","invites","gifts","results"))return@withContext false
+                body.addProperty("user_id",uid);body.addProperty(id,value=="true")
+                http.authenticatedRequest("$rest/pulse_notice_preferences?on_conflict=user_id",token).header("Prefer","resolution=merge-duplicates,return=minimal").post(http.jsonBody(body))
+            }
+            "project"->{body.addProperty("title",value);body.addProperty("description",extra);http.authenticatedRequest("$rest/pulse_projects",token).post(http.jsonBody(body))}
+            "part"->{body.addProperty("project_id",id);body.addProperty("body",value);http.authenticatedRequest("$rest/pulse_project_parts",token).post(http.jsonBody(body))}
+            "close"->{body.addProperty("closed",true);http.authenticatedRequest("$rest/pulse_projects?id=eq.${enc(id)}&owner_id=eq.${enc(uid)}",token).patch(http.jsonBody(body))}
+            else->return@withContext false
+        }.build()
+        http.execute(request).getOrNull()?.successful==true
+    }
+
     suspend fun cityRows(resource: String): List<JsonObject>? = withContext(Dispatchers.IO) {
         val token = accessToken() ?: return@withContext null
         val uid = currentUid() ?: return@withContext null
