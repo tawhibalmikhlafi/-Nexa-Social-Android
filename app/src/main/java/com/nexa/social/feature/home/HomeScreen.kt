@@ -43,6 +43,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.key
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import com.nexa.social.feature.post.PostDetailViewModel
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.nexa.social.feature.post.PostDetailScreen
 import androidx.compose.material3.Badge
@@ -236,13 +240,16 @@ fun HomeScreen(
 
     commentsPostId?.let { id ->
         key(id) {
-            val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+            val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            val commentOwner = remember(id) { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
+            DisposableEffect(commentOwner) { onDispose { commentOwner.viewModelStore.clear() } }
+            val commentModel: PostDetailViewModel = viewModel(viewModelStoreOwner = commentOwner, factory = PostDetailViewModel.factory(id))
             ModalBottomSheet(onDismissRequest = { commentsPostId = null }, sheetState = sheet,
                 containerColor = MaterialTheme.colorScheme.surface) {
                 Box(Modifier.fillMaxWidth().fillMaxHeight(0.90f)) {
                     PostDetailScreen(postId = id, onBack = { commentsPostId = null },
                         onOpenProfile = { user -> commentsPostId = null; onOpenProfile(user) },
-                        commentsOnly = true, focusComposer = focusCommentInput)
+                        viewModel = commentModel, commentsOnly = true, focusComposer = focusCommentInput)
                 }
             }
         }
