@@ -380,6 +380,16 @@ class SupabaseOwnerAdminDataSource(
 
 
     /** Public delivery endpoint: server filters active campaigns and hidden ads. */
+    suspend fun mentionCandidates(query: String): List<com.nexa.social.domain.model.User> {
+        val raw = rpc("nexa_mention_candidates", JsonObject().apply {
+            addProperty("q", query)
+            addProperty("lim", 50)
+        }) ?: return emptyList()
+        return runCatching {
+            JsonParser.parseString(raw).asJsonArray.mapNotNull { SupabaseUserMapper.toUser(it.asJsonObject) }
+        }.getOrDefault(emptyList())
+    }
+
     suspend fun feedAds(): List<OwnerAdRow>? {
         val raw = rpc("nexa_feed_ads") ?: return null
         return runCatching {
