@@ -740,6 +740,7 @@ class SupabasePostDataSource(
     }
 
     private suspend fun fetchRows(path: String, denyAsEmpty: Boolean = false): List<JsonObject>? {
+        if (offlineCache?.hasNetwork() == false) return null
         val token = accessToken()
 
         val builder = if (token != null) {
