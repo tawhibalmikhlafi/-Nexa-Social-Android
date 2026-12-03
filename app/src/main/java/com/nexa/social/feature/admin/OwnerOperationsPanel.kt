@@ -116,12 +116,14 @@ private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(valu
     }
 }
 
-@Composable internal fun OwnerHistoryPanel(api:SupabaseOwnerAdminDataSource?, stats:JsonObject?,modifier:Modifier=Modifier){
-    var history by remember{mutableStateOf<List<JsonObject>?>(null)}
+@Composable internal fun OwnerHistoryPanel(api:SupabaseOwnerAdminDataSource?, stats:JsonObject?,modifier:Modifier=Modifier,vm:OwnerHistoryViewModel=viewModel(key="owner_history")){
+    val state by vm.state.collectAsStateWithLifecycle()
+    val history=state.data
     var range by remember{mutableIntStateOf(7)}
     var metric by remember{mutableStateOf("users")}
     var revision by remember{mutableIntStateOf(0)}
-    LaunchedEffect(api,revision){history=api?.ownerOperation("history").asRows()}
+    LaunchedEffect(api,revision){vm.load(api)}
+    DisposableEffect(vm){onDispose{vm.clear()}}
     val days=history.orEmpty().takeLast(range)
     val points=days.mapNotNull{row->runCatching{row.str("day") to row.getAsJsonObject("metrics").get(metric).asLong}.getOrNull()}
     Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(7.dp)){

@@ -83,16 +83,30 @@ internal class SupportAttachmentViewModel:ViewModel(){
             }catch(e:CancellationException){throw e}catch(_:Exception){mutable.value=mutable.value.copy(busy=false,error="تعذر حفظ المرفق")}
         }
     }
+    fun remove(api:SupabaseOwnerAdminDataSource?,ticket:String,id:String){
+        if(job?.isActive==true)return
+        job=viewModelScope.launch{
+            mutable.value=mutable.value.copy(busy=true,error="")
+            try{
+                if(api?.ticketFiles("remove",ticket,file=id).isTrue()){
+                    val rows=api?.ticketFiles("list",ticket).asRows()
+                    mutable.value=AttachmentState(rows.orEmpty(),error=if(rows==null)"تم الحذف؛ أعد التحديث" else "",loaded=rows!=null)
+                }else mutable.value=mutable.value.copy(busy=false,error=api?.lastError?:"تعذر حذف المرفق")
+            }catch(e:CancellationException){throw e}catch(_:Exception){mutable.value=mutable.value.copy(busy=false,error="تعذر حذف المرفق")}
+        }
+    }
     fun clear(){job?.cancel();mutable.value=AttachmentState()}
 }
 @Composable internal fun SupportAttachmentPanel(api:SupabaseOwnerAdminDataSource?,ticket:String,enabled:Boolean=true,vm:SupportAttachmentViewModel=viewModel(key="support_files_"+ticket)){
     val context=LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
     var fileId by remember{mutableStateOf("")}
+    var removeId by remember{mutableStateOf<String?>(null)}
     val pick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)vm.add(api,ticket,context.contentResolver,uri)}
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->if(uri!=null&&fileId.isNotBlank())vm.save(api,ticket,fileId,context.contentResolver,uri)}
     LaunchedEffect(ticket,api){vm.load(api,ticket)}
     DisposableEffect(vm){onDispose{vm.clear()}}
+    removeId?.let { id -> AlertDialog(onDismissRequest={removeId=null},title={Text("حذف المرفق؟")},text={Text("سيُحذف الملف من التذكرة، ولا يمكن التراجع.")},confirmButton={TextButton(onClick={removeId=null;vm.remove(api,ticket,id)}){Text("حذف")}},dismissButton={TextButton(onClick={removeId=null}){Text("إلغاء")}}) }
     Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
         Text("المرفقات الخاصة بالتذكرة",style=MaterialTheme.typography.titleMedium)
         Text("JPG / PNG / PDF • حتى 1 ميجابايت للملف، 10 ملفات لكل تذكرة",style=MaterialTheme.typography.bodySmall)
@@ -106,6 +120,7 @@ internal class SupportAttachmentViewModel:ViewModel(){
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
                 Column(Modifier.weight(1f)){Text(row.value("filename"));Text(row.value("size")+" بايت",style=MaterialTheme.typography.labelSmall)}
                 TextButton(enabled=!state.busy,onClick={fileId=row.value("id");save.launch(row.value("filename").ifBlank{"attachment"})}){Text("حفظ")}
+                if(row.value("can_remove")=="true")TextButton(enabled=enabled&&!state.busy,onClick={removeId=row.value("id")}){Text("حذف")}
             }
         }
     }}

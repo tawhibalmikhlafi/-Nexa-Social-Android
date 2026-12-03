@@ -29,3 +29,5 @@
 
 - Dashboard request/state controller plus separate lifecycle ViewModels for community directory, owner operations, support reads and attachments; cancellation and private data clearing on exit. Existing dialog-specific state remains in Compose.
 - Added isolated Android Compose UI smoke tests for dashboard navigation and attachment offline/error state. These tests do not sign into or mutate production accounts.
+
+- Android CI now runs the targeted Compose owner-console instrumentation tests in a headless API 35 emulator before publishing an APK. Results and emulator logs are retained as artifacts. Private support attachment access by an owner with an enrolled MFA factor requires step-up verification.

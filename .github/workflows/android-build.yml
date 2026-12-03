@@ -94,6 +94,44 @@ jobs:
           JAVA_TOOL_OPTIONS: -Xmx3g -Dfile.encoding=UTF-8
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
+      # UI-only smoke tests run on an isolated emulator; no production login or writes.
+      - name: Compile owner UI instrumentation tests
+        env:
+          JAVA_TOOL_OPTIONS: -Xmx3g -Dfile.encoding=UTF-8
+        run: ./gradlew :app:assembleDebugAndroidTest --no-daemon --stacktrace
+
+      - name: Run owner console UI smoke tests on Android emulator
+        env:
+          JAVA_TOOL_OPTIONS: -Xmx3g -Dfile.encoding=UTF-8
+        run: |
+          set -euo pipefail
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
+          test -e /dev/kvm || { echo "::error::Android emulator requires KVM on this runner"; exit 1; }
+          sudo chmod a+rw /dev/kvm
+          "$SDK/sdkmanager" "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | "$SDK/avdmanager" create avd --force -n nexa-owner-ci -k "system-images;android-35;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd nexa-owner-ci -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -accel on > "$RUNNER_TEMP/nexa-emulator.log" 2>&1 &
+          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done'
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.nexa.social.feature.admin.OwnerConsoleUiTest --no-daemon --stacktrace
+
+      - name: Upload Android UI test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: owner-ui-test-results
+          path: |
+            app/build/outputs/androidTest-results/connected/
+            app/build/reports/androidTests/connected/
+            ${{ runner.temp }}/nexa-emulator.log
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Verify generated APK and checksum
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
