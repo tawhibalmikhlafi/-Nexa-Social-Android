@@ -297,7 +297,6 @@ fun PostDetailScreen(
     var selectedCommentReactionCount by remember { mutableStateOf(0) }
     var selectedCommentReactionId by remember { mutableStateOf<String?>(null) }
     var showEditPost by remember { mutableStateOf(false) }
-    var showMentionSuggestions by remember { mutableStateOf(false) }
     var fullscreenImageUrl by remember { mutableStateOf<String?>(null) }
     var commentText by rememberSaveable { mutableStateOf("") }
     var commentImageUri by remember { mutableStateOf<Uri?>(null) }
@@ -317,18 +316,16 @@ fun PostDetailScreen(
         }
     }
 
-    val mentionQuery = if (showMentionSuggestions) {
-        val lastAt = commentText.lastIndexOf('@')
-        if (lastAt != -1) commentText.substring(lastAt + 1).trim() else ""
-    } else ""
-
-    val filteredUsers = if (mentionQuery.isNotBlank()) {
-        suggestedUsers.filter {
-            it.username.contains(mentionQuery, ignoreCase = true) ||
-            it.displayName.contains(mentionQuery, ignoreCase = true)
+    val mentionSource = com.nexa.social.core.ui.rememberAppContainer().ownerAdminDataSource
+    val mentionQuery = com.nexa.social.ui.components.activeMentionQuery(commentText)
+    val showMentionSuggestions = mentionQuery != null
+    var filteredUsers by remember { mutableStateOf(emptyList<User>()) }
+    LaunchedEffect(mentionSource, mentionQuery) {
+        filteredUsers = emptyList()
+        if (mentionQuery != null) {
+            kotlinx.coroutines.delay(200)
+            filteredUsers = mentionSource?.mentionCandidates(mentionQuery).orEmpty()
         }
-    } else {
-        suggestedUsers
     }
     var popularComments by rememberSaveable(postId) { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
@@ -364,7 +361,7 @@ fun PostDetailScreen(
                     voiceDraft?.delete()
                     voiceDraft = null
                     replyingToComment = null
-                    showMentionSuggestions = false
+
                     showEmojiPicker = false
                 } else {
                     commentError = reason
@@ -405,7 +402,7 @@ fun PostDetailScreen(
                 if (current.text.isNotBlank()) {
                     item {
                         Text(
-                            text = current.text,
+                            text = com.nexa.social.ui.components.socialAnnotated(current.text, if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF64B5FF) else Color(0xFF0055B8)),
                             style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -415,16 +412,6 @@ fun PostDetailScreen(
                                     clipboard.setPrimaryClip(ClipData.newPlainText("Nexa Post Text", current.text))
                                     snackbarHost?.let { host -> scope.launch { host.showSnackbar(textCopiedMessage) } }
                                 }
-                        )
-                    }
-                }
-                if (current.tags.isNotEmpty()) {
-                    item {
-                        Text(
-                            text = current.tags.joinToString(" ") { "#$it" },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 12.dp)
                         )
                     }
                 }
@@ -540,8 +527,6 @@ fun PostDetailScreen(
                     onTextChange = { value ->
                         if (value.length <= CommentRepository.MAX_COMMENT_LENGTH) {
                             commentText = value
-                            showMentionSuggestions = value.endsWith("@") ||
-                                (value.contains("@") && !value.endsWith(" "))
                             commentError = null
                         }
                     },
@@ -551,7 +536,7 @@ fun PostDetailScreen(
                     showMentions = showMentionSuggestions,
                     onMentionSelected = { user ->
                         commentText = commentText.substringBeforeLast("@") + "@${user.username} "
-                        showMentionSuggestions = false
+
                     },
                     selectedVoice = voiceDraft,
                     voicePlayer = voicePlayer,
@@ -1519,7 +1504,7 @@ private fun CommentRow(
                             }
                             if (comment.text.isNotBlank()) append("  ")
                         }
-                        append(comment.text)
+                        append(com.nexa.social.ui.components.socialAnnotated(comment.text, replyNameColor))
                     }
                     Text(
                         text = inlineReply,
@@ -1817,7 +1802,7 @@ private fun CommentComposer(
                         .padding(horizontal = NexaSpacing.xs, vertical = NexaSpacing.xxs),
                     horizontalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
                 ) {
-                    items(mentionSuggestions.take(8), key = { it.id }) { user ->
+                    items(mentionSuggestions, key = { it.id }) { user ->
                         TextButton(onClick = { onMentionSelected(user) }) {
                             Text(
                                 text = "@${user.username}",
@@ -1918,7 +1903,6 @@ private fun CommentComposer(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IconButton(onClick = onPickImage, enabled = !sending) { Icon(Icons.Filled.Image, stringResource(R.string.comment_add_image)) }
                     IconButton(onClick = onToggleEmoji, enabled = !sending) { Icon(Icons.Filled.EmojiEmotions, stringResource(R.string.comment_emoji)) }
-                    IconButton(onClick = { onTextChange(text + "@") }, enabled = !sending) { Icon(Icons.Filled.AlternateEmail, stringResource(R.string.mention_friend)) }
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1929,6 +1913,7 @@ private fun CommentComposer(
                 OutlinedTextField(
                     value = text,
                     onValueChange = onTextChange,
+                    visualTransformation = com.nexa.social.ui.components.socialTransformation(if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF64B5FF) else Color(0xFF0055B8)),
                     placeholder = {
                         Text(
                             if (replyingTo != null) stringResource(R.string.post_reply_hint)
