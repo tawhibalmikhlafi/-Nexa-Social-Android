@@ -1226,8 +1226,8 @@ private fun OwnerAdsManagementPanel(
     var clickUrl by remember { mutableStateOf("") }
     var placement by remember { mutableStateOf("FEED_INLINE") }
     var audience by remember { mutableStateOf("ALL") }
-    var startsAt by remember { mutableStateOf("") }
-    var endsAt by remember { mutableStateOf("") }
+    var startsAt by remember { mutableStateOf(java.time.Instant.now().toString()) }
+    var endsAt by remember { mutableStateOf(java.time.Instant.now().plus(7, java.time.temporal.ChronoUnit.DAYS).toString()) }
     var duration by remember { mutableStateOf("15") }
     var frequency by remember { mutableStateOf("2") }
     var enabled by remember { mutableStateOf(false) }
@@ -1271,6 +1271,7 @@ private fun OwnerAdsManagementPanel(
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(if (editingId == null) "إنشاء حملة إعلانية" else "تعديل الحملة الإعلانية", style = MaterialTheme.typography.titleLarge)
+        Text("للنشر لجميع الحسابات: اختر الجميع، وبين المنشورات أو أعلى الرئيسية، ثم فعّل الحملة واحفظها. يدعم عرض الرئيسية حالياً النصوص والصور. يمكن لكل مستخدم إخفاء الإعلان من حسابه فقط.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(title,{title=it},Modifier.fillMaxWidth(),label={Text("عنوان الإعلان")},singleLine=true)
         OutlinedTextField(body,{body=it},Modifier.fillMaxWidth(),label={Text("نص الإعلان")},minLines=3)
         Text("اختر صورة أو فيديو من معرض جهازك، وسيتم رفعه إلى Supabase Storage وربط رابطه بالحملة.",style=MaterialTheme.typography.bodySmall)
@@ -1319,6 +1320,9 @@ private fun OwnerAdsManagementPanel(
             )
         }
         Text("مكان الظهور")
+        if (placement !in listOf("FEED_TOP", "FEED_INLINE") || audience != "ALL" || mediaType == "VIDEO") {
+            Text("هذا الاختيار غير مدعوم في عرض إعلانات الرئيسية الحالي.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
         listOf("FEED_TOP" to "أعلى الرئيسية","FEED_INLINE" to "بين المنشورات","STORIES_BETWEEN" to "بين القصص","PROFILE_FEED" to "الملف الشخصي").forEach { (v,l) ->
             FilterChip(selected=placement==v,onClick={placement=v},label={Text(l)})
         }
@@ -1330,13 +1334,19 @@ private fun OwnerAdsManagementPanel(
         OutlinedTextField(endsAt,{endsAt=it},Modifier.fillMaxWidth(),label={Text("تاريخ النهاية ISO-8601")},placeholder={Text("2026-12-08T09:00:00Z")})
         OutlinedTextField(duration,{if(it.length<=3&&it.all(Char::isDigit))duration=it},Modifier.fillMaxWidth(),label={Text("مدة العرض بالثواني (5–120)")})
         OutlinedTextField(frequency,{if(it.length<=2&&it.all(Char::isDigit))frequency=it},Modifier.fillMaxWidth(),label={Text("مرات العرض في الجلسة (1–10)")})
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { startsAt = java.time.Instant.now().toString(); endsAt = java.time.Instant.now().plus(7, java.time.temporal.ChronoUnit.DAYS).toString() }, modifier = Modifier.weight(1f)) { Text("الآن • 7 أيام") }
+            OutlinedButton(onClick = { startsAt = java.time.Instant.now().toString(); endsAt = java.time.Instant.now().plus(30, java.time.temporal.ChronoUnit.DAYS).toString() }, modifier = Modifier.weight(1f)) { Text("الآن • 30 يومًا") }
+        }
+        val validDates = runCatching { java.time.OffsetDateTime.parse(endsAt).isAfter(java.time.OffsetDateTime.parse(startsAt)) }.getOrDefault(false)
+        if (!validDates) Text("تأكد أن نهاية الحملة بعد بدايتها", color = MaterialTheme.colorScheme.error)
         OwnerSettingRow("تفعيل الحملة",enabled){enabled=it}
         Button(
-            onClick={onSave(editingId,title,body,mediaUrl,mediaType,clickUrl,placement,audience,startsAt,endsAt,duration.toInt(),frequency.toInt(),enabled)},
-            enabled=!mediaUploading&&title.isNotBlank()&&body.isNotBlank()&&startsAt.isNotBlank()&&endsAt.isNotBlank()&&(duration.toIntOrNull() ?: 0) in 5..120&&(frequency.toIntOrNull() ?: 0) in 1..10&&(mediaType=="NONE"||mediaUrl.startsWith("http")),
+            onClick={onSave(editingId,title,body,if(mediaType=="NONE") "" else mediaUrl,mediaType,clickUrl.trim(),placement,audience,startsAt,endsAt,duration.toInt(),frequency.toInt(),enabled)},
+            enabled=!mediaUploading&&title.isNotBlank()&&title.length<=140&&body.isNotBlank()&&body.length<=3000&&validDates&&(clickUrl.isBlank()||clickUrl.trim().startsWith("https://",ignoreCase=true))&&(duration.toIntOrNull() ?: 0) in 5..120&&(frequency.toIntOrNull() ?: 0) in 1..10&&(mediaType=="NONE"||mediaUrl.startsWith("http")),
             modifier=Modifier.fillMaxWidth()
-        ) { Text(if(editingId==null)"إنشاء الحملة" else "حفظ التعديلات") }
-        OutlinedButton(onClick={editingId=null;title="";body="";mediaUrl="";mediaType="NONE";clickUrl="";placement="FEED_INLINE";audience="ALL";startsAt="";endsAt="";duration="15";frequency="2";enabled=false},modifier=Modifier.fillMaxWidth()) { Text("حملة جديدة") }
+        ) { Text(if(editingId==null && enabled) "نشر الحملة" else if(editingId==null) "حفظ مسودة الحملة" else "حفظ التعديلات") }
+        OutlinedButton(onClick={editingId=null;title="";body="";mediaUrl="";mediaType="NONE";clickUrl="";placement="FEED_INLINE";audience="ALL";startsAt=java.time.Instant.now().toString();endsAt=java.time.Instant.now().plus(7,java.time.temporal.ChronoUnit.DAYS).toString();duration="15";frequency="2";enabled=false},modifier=Modifier.fillMaxWidth()) { Text("حملة جديدة") }
         Text("الحملات المسجلة",style=MaterialTheme.typography.titleLarge)
         ads.forEach { ad ->
             Card(Modifier.fillMaxWidth()) {
@@ -1346,6 +1356,7 @@ private fun OwnerAdsManagementPanel(
                     Text("الموضع: ${ad.placement} • الجمهور: ${ad.audience}")
                     Text("المشاهدات: ${ad.impressions} • النقرات: ${ad.clicks}")
                     Text(if(ad.enabled)"مفعّل" else "متوقف")
+                    OutlinedButton(onClick = { onSave(ad.id, ad.title, ad.body, ad.mediaUrl, ad.mediaType, ad.clickUrl, ad.placement, ad.audience, ad.startsAt, ad.endsAt, ad.durationSeconds, ad.frequencyPerSession, !ad.enabled) }) { Text(if (ad.enabled) "إيقاف الإعلان" else "تفعيل الإعلان") }
                     Text("${ad.startsAt} — ${ad.endsAt}",style=MaterialTheme.typography.labelSmall)
                     OutlinedButton(onClick={
                         editingId=ad.id;title=ad.title;body=ad.body;mediaUrl=ad.mediaUrl;mediaType=ad.mediaType
