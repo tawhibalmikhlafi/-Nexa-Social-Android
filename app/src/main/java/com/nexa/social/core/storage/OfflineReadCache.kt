@@ -1,12 +1,12 @@
 package com.nexa.social.core.storage
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.util.AtomicFile
 import coil.imageLoader
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.SuccessResult
-import coil.size.Size
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.*
@@ -32,7 +32,7 @@ class OfflineReadCache(context: Context) {
                 val key = "$uid:$url"
                 try {
                     val result = app.imageLoader.execute(ImageRequest.Builder(app).data(url)
-                        .size(Size.ORIGINAL).memoryCachePolicy(CachePolicy.DISABLED)
+                        .size(1600,1600).memoryCachePolicy(CachePolicy.DISABLED)
                         .diskCachePolicy(CachePolicy.ENABLED).build())
                     if (result is SuccessResult) synchronized(lock) {
                         recentMedia[key] = System.currentTimeMillis()
@@ -82,7 +82,12 @@ class OfflineReadCache(context: Context) {
         Unit
     }
 
+    fun hasNetwork():Boolean = runCatching {
+        app.getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
+    }.getOrDefault(true)
+
     fun prefetch(uid:String,urls:Iterable<String?>) {
+        if(!hasNetwork())return
         urls.filterNotNull().filter{it.startsWith("https://") || it.startsWith("http://")}.distinct().take(100).forEach{url->
             val key="$uid:$url"
             synchronized(lock) {
