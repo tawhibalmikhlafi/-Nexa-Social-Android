@@ -287,11 +287,7 @@ fun HomeScreen(
                     onComment = { focusCommentInput = false; commentsPostId = post.id },
                     onQuickComment = { focusCommentInput = true; commentsPostId = post.id },
                     onShare = {
-                        if (sharePost(context, post.id, post.text)) {
-                            viewModel.recordShare(post.id)
-                        } else {
-                            scope.launch { snackbarHost?.showSnackbar(shareFailedMessage) }
-                        }
+                        com.nexa.social.ui.share.requestPostShare(post.id, post.text)
                     },
                     onSave = { viewModel.toggleSave(post.id) },
                     onDelete = if (post.author.id == userId) {
