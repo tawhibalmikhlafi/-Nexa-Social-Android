@@ -1133,7 +1133,12 @@ private fun MessageBubble(
                     }
                 }
                 if (message.text.isNotBlank()) {
-                    Text(
+                    val sharedPost = message.text.trim().takeIf { it.startsWith("nexasocial://post/") && !it.contains(' ') && !it.contains('\n') }
+                    if (sharedPost != null) {
+                        TextButton(onClick = { com.nexa.social.core.navigation.DeepLinkRouter.handle(android.net.Uri.parse(sharedPost)) }) {
+                            Text("فتح المنشور المشترك", color = contentColor, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        }
+                    } else Text(
                         text = message.text,
                         style = MaterialTheme.typography.bodyLarge,
                         color = contentColor
