@@ -333,7 +333,10 @@ fun PostCard(
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = comment.text.ifBlank { stringResource(R.string.comment_image_only) },
+                                    text = comment.text.ifBlank {
+                                        if (comment.voicePath != null) "🎙 تعليق صوتي · ${comment.voiceDurationMs / 60000}:${(comment.voiceDurationMs / 1000 % 60).toString().padStart(2, '0')}"
+                                        else stringResource(R.string.comment_image_only)
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 2,
