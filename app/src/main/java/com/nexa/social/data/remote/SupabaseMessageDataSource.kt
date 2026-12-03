@@ -207,7 +207,8 @@ class SupabaseMessageDataSource(
         attachmentMime: String?,
         attachmentName: String?,
         replyToStoryId: String? = null,
-        messageId: String = Ids.newId()
+        messageId: String = Ids.newId(),
+        replyToMessageId: String? = null
     ): Message? {
         val token = accessToken() ?: return null
         // Keep the same ID across retries so the persistent outbox is idempotent.
@@ -220,6 +221,7 @@ class SupabaseMessageDataSource(
             if (!attachmentMime.isNullOrBlank()) addProperty("attachment_mime", attachmentMime)
             if (!attachmentName.isNullOrBlank()) addProperty("attachment_name", attachmentName)
             if (!replyToStoryId.isNullOrBlank()) addProperty("reply_to_story_id", replyToStoryId)
+            if (!replyToMessageId.isNullOrBlank()) addProperty("reply_to_message_id", replyToMessageId)
         }
         val response = execute(
             http.authenticatedRequest("$restUrl/messages", token)
@@ -247,7 +249,8 @@ class SupabaseMessageDataSource(
             attachmentPath = attachmentPath,
             attachmentMime = attachmentMime,
             attachmentName = attachmentName,
-            replyToStoryId = replyToStoryId
+            replyToStoryId = replyToStoryId,
+            replyToMessageId = replyToMessageId
         )
     }
 
@@ -455,6 +458,7 @@ class SupabaseMessageDataSource(
             attachmentName = row.string("attachment_name"),
             editedAt = editedAt,
             replyToStoryId = row.string("reply_to_story_id"),
+            replyToMessageId = row.string("reply_to_message_id"),
             reactions = parseReactions(row),
             isStarred = runCatching { row.getAsJsonArray("stars").any { it.asJsonObject.string("user_id") == uid } }.getOrDefault(false)
         )

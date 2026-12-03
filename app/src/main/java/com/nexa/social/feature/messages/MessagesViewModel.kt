@@ -88,6 +88,19 @@ class MessagesViewModel(
 
     fun setSearch(value: String) { _search.value = value }
 
+    val requestCount = messageRepository.observeMessageRequests().map { it.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing = _refreshing.asStateFlow()
+    fun refreshInbox() {
+        if (_refreshing.value) return
+        _refreshing.value = true
+        viewModelScope.launch { try { messageRepository.refresh(); refreshNotes() } finally { _refreshing.value = false } }
+    }
+    fun setPinned(id: String, value: Boolean) { viewModelScope.launch { messageRepository.setPinned(id,value) } }
+    fun setMuted(id: String, value: Boolean) { viewModelScope.launch { messageRepository.setMuted(id,value) } }
+    fun markRead(id: String) { viewModelScope.launch { messageRepository.markConversationRead(id) } }
+
     fun archiveConversations(ids: Set<String>, archived: Boolean = true, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val results = ids.map { id -> runCatching { messageRepository.setArchived(id, archived) }.isSuccess }

@@ -36,7 +36,8 @@ data class Message(
     val reactions: List<MessageReaction>? = null,
     val isStarred: Boolean = false,
     /** Exact Postgres timestamp for stable cursor pagination across equal timestamps. */
-    val serverCreatedAt: String? = null
+    val serverCreatedAt: String? = null,
+    val replyToMessageId: String? = null
 ) {
     val canEdit: Boolean
         get() = isMine && !isDeleted && !isLocal &&

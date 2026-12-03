@@ -105,13 +105,13 @@ class ConversationViewModel(
     private val _sending = MutableStateFlow(false)
     val sending: StateFlow<Boolean> = _sending.asStateFlow()
 
-    fun send(text: String, attachmentUri: String? = null, onComplete: (Boolean) -> Unit = {}) {
+    fun send(text: String, attachmentUri: String? = null, replyToMessageId: String? = null, onComplete: (Boolean) -> Unit = {}) {
         if ((text.isBlank() && attachmentUri.isNullOrBlank()) || _sending.value) return
         // Set synchronously so a second rapid tap cannot enqueue the same message twice.
         _sending.value = true
         viewModelScope.launch {
             try {
-                when (val result = messageRepository.sendMessage(conversationId, text, attachmentUri)) {
+                when (val result = if(replyToMessageId==null) messageRepository.sendMessage(conversationId, text, attachmentUri) else messageRepository.sendReply(conversationId,text,attachmentUri,replyToMessageId)) {
                     is Resource.Success -> {
                         _failure.value = null
                         onComplete(true)
@@ -187,6 +187,9 @@ class ConversationViewModel(
         _failure.value = null
     }
 
+    fun setPinned(value:Boolean){viewModelScope.launch{messageRepository.setPinned(conversationId,value)}}
+    fun setMuted(value:Boolean){viewModelScope.launch{messageRepository.setMuted(conversationId,value)}}
+    fun retrySync(){viewModelScope.launch{messageRepository.refresh()}}
     fun blockUser(user: com.nexa.social.domain.model.UserSummary) {
         viewModelScope.launch {
             safetyRepository.block(user)

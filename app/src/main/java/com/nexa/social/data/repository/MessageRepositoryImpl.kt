@@ -76,7 +76,7 @@ class MessageRepositoryImpl(
                         isMine = true, isLocal = true,
                         attachmentPath = item.attachmentPath ?: item.localAttachmentUri,
                         attachmentMime = item.attachmentMime,
-                        attachmentName = item.attachmentName
+                        attachmentName = item.attachmentName, replyToMessageId = item.replyToMessageId, replyToStoryId = item.replyToStoryId
                     )
                 }
             }
@@ -109,7 +109,7 @@ class MessageRepositoryImpl(
                                     isMine = true, isLocal = true,
                                     attachmentPath = item.attachmentPath ?: item.localAttachmentUri,
                                     attachmentMime = item.attachmentMime,
-                                    attachmentName = item.attachmentName
+                                    attachmentName = item.attachmentName, replyToMessageId = item.replyToMessageId, replyToStoryId = item.replyToStoryId
                                 )
                             }
                         }
@@ -245,7 +245,12 @@ class MessageRepositoryImpl(
         conversationId: String,
         text: String,
         attachmentUri: String?
-    ): Resource<Message> {
+    ): Resource<Message> = sendInternal(conversationId,text,attachmentUri,null)
+
+    override suspend fun sendReply(conversationId:String,text:String,attachmentUri:String?,replyToMessageId:String):Resource<Message> =
+        sendInternal(conversationId,text,attachmentUri,replyToMessageId)
+
+    private suspend fun sendInternal(conversationId:String,text:String,attachmentUri:String?,replyToMessageId:String?):Resource<Message> {
         if (text.isBlank() && attachmentUri.isNullOrBlank()) {
             return Resource.Failure(FailureReason.REQUIRED)
         }
@@ -268,9 +273,9 @@ class MessageRepositoryImpl(
                                 deleteLocalAttachment(backup.path)
                                 return upload
                             }
-                            val item = PendingMessage(clientMessageId, conversationId, senderId, text.trim(), System.currentTimeMillis(), localAttachmentUri = backup.path, attachmentMime = backup.mimeType, attachmentName = backup.displayName)
+                            val item = PendingMessage(clientMessageId, conversationId, senderId, text.trim(), System.currentTimeMillis(), localAttachmentUri = backup.path, attachmentMime = backup.mimeType, attachmentName = backup.displayName, replyToMessageId = replyToMessageId)
                             enqueue(item)
-                            val optimistic = Message(clientMessageId, conversationId, senderId, text.trim(), item.createdAt, true, true, true, backup.path, backup.mimeType, backup.displayName)
+                            val optimistic = Message(clientMessageId, conversationId, senderId, text.trim(), item.createdAt, true, true, true, backup.path, backup.mimeType, backup.displayName, replyToMessageId = replyToMessageId)
                             pendingMessages.update { current -> current + (conversationId to (current[conversationId].orEmpty() + optimistic).takeLast(50)) }
                             return Resource.Success(optimistic)
                         }
@@ -289,12 +294,13 @@ class MessageRepositoryImpl(
                 attachmentPath = storedAttachment?.path,
                 attachmentMime = storedAttachment?.mimeType,
                 attachmentName = storedAttachment?.displayName,
-                messageId = clientMessageId
+                messageId = clientMessageId,
+                replyToMessageId = replyToMessageId
             )
             if (sent == null) {
-                val item = PendingMessage(clientMessageId, conversationId, senderId, text.trim(), System.currentTimeMillis(), attachmentPath = storedAttachment?.path, attachmentMime = storedAttachment?.mimeType, attachmentName = storedAttachment?.displayName)
+                val item = PendingMessage(clientMessageId, conversationId, senderId, text.trim(), System.currentTimeMillis(), attachmentPath = storedAttachment?.path, attachmentMime = storedAttachment?.mimeType, attachmentName = storedAttachment?.displayName, replyToMessageId = replyToMessageId)
                 enqueue(item)
-                val optimistic = Message(clientMessageId, conversationId, senderId, text.trim(), item.createdAt, true, true, true, storedAttachment?.path, storedAttachment?.mimeType, storedAttachment?.displayName)
+                val optimistic = Message(clientMessageId, conversationId, senderId, text.trim(), item.createdAt, true, true, true, storedAttachment?.path, storedAttachment?.mimeType, storedAttachment?.displayName, replyToMessageId = replyToMessageId)
                 pendingMessages.update { current -> current + (conversationId to (current[conversationId].orEmpty() + optimistic).takeLast(50)) }
                 return Resource.Success(optimistic)
             }
@@ -316,7 +322,8 @@ class MessageRepositoryImpl(
             isLocal = true,
             attachmentPath = storedAttachment?.path,
             attachmentMime = storedAttachment?.mimeType,
-            attachmentName = storedAttachment?.displayName
+            attachmentName = storedAttachment?.displayName,
+            replyToMessageId = replyToMessageId
         )
         _conversations.value = _conversations.value.map { conversation ->
             if (conversation.id != conversationId) conversation
@@ -880,7 +887,7 @@ class MessageRepositoryImpl(
                     store.sendMessage(
                         conversationId = queued.conversationId, senderId = queued.senderId,
                         text = queued.text, attachmentPath = queued.attachmentPath, attachmentMime = queued.attachmentMime,
-                        attachmentName = queued.attachmentName, replyToStoryId = queued.replyToStoryId,
+                        attachmentName = queued.attachmentName, replyToStoryId = queued.replyToStoryId, replyToMessageId = queued.replyToMessageId,
                         messageId = queued.id
                     )
                 }.getOrNull() ?: continue

@@ -378,6 +378,8 @@ interface MessageRepository {
         text: String,
         attachmentUri: String? = null
     ): Resource<Message>
+    suspend fun sendReply(conversationId: String, text: String, attachmentUri: String?, replyToMessageId: String): Resource<Message> =
+        Resource.Failure(FailureReason.NOT_CONFIGURED)
     suspend fun resolveAttachmentUrl(message: Message): String?
     suspend fun deleteMessage(conversationId: String, messageId: String): Boolean
     suspend fun markConversationRead(id: String)
