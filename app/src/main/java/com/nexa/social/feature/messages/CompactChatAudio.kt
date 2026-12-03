@@ -34,7 +34,8 @@ internal class ChatAudioController(val player:ExoPlayer){
 @Composable internal fun rememberChatAudio():ChatAudioController{
     val context=LocalContext.current
     val state=remember{ChatAudioController(ExoPlayer.Builder(context.applicationContext).build().apply{setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT,true)})}
-    DisposableEffect(state){
+    val lifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(state,lifecycle){
         val listener=object:Player.Listener{
             override fun onIsPlayingChanged(isPlaying:Boolean){state.playing=isPlaying}
             override fun onPlaybackStateChanged(playbackState:Int){
@@ -44,7 +45,9 @@ internal class ChatAudioController(val player:ExoPlayer){
             override fun onPlayerError(error:androidx.media3.common.PlaybackException){state.failed=true;state.loading=false;state.playing=false}
         }
         state.player.addListener(listener)
-        onDispose{state.player.removeListener(listener);state.player.release()}
+        val observer=androidx.lifecycle.LifecycleEventObserver{_,event->if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP)state.player.pause()}
+        lifecycle.lifecycle.addObserver(observer)
+        onDispose{lifecycle.lifecycle.removeObserver(observer);state.player.removeListener(listener);state.player.release()}
     }
     LaunchedEffect(state){while(true){state.position=state.player.currentPosition.coerceAtLeast(0L);state.duration=state.player.duration.coerceAtLeast(0L);delay(200)}}
     return state
