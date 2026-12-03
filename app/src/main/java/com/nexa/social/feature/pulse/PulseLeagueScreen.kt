@@ -37,7 +37,7 @@ private val cyan = Color(0xFF75E5FF)
 private val pink = Color(0xFFFF81D3)
 
 internal val pulseLeagueSections = listOf(
-    Triple("live","🔴","النبض المباشر"), Triple("duel","⚔️","المواجهات"),
+    Triple("challenges","🎯","كل التحديات"), Triple("my_challenges","👤","تحدياتي"), Triple("live","🔴","النبض المباشر"), Triple("duel","⚔️","المواجهات"),
     Triple("world","🌐","بطولات العوالم"), Triple("team","👥","تحديات الفرق"),
     Triple("season","🏆","البطولات الموسمية"), Triple("board","📊","لوحة المتصدرين"),
     Triple("xp","💎","نقاط الخبرة"), Triple("streak","🔥","سلسلة النبض"),
@@ -100,9 +100,15 @@ internal fun PulseLeagueScreen(
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
-    var archived by rememberSaveable(section) { mutableStateOf(false) }
-    var offset by rememberSaveable(section, selectedId, period, archived) { mutableIntStateOf(0) }
-    var hasMore by remember(section, selectedId, period, archived) { mutableStateOf(false) }
+    var challengeStatus by rememberSaveable(section) { mutableStateOf(if(section=="my_challenges")"ALL" else "OPEN") }
+    var query by rememberSaveable(section) { mutableStateOf("") }
+    var onlyMine by rememberSaveable(section) { mutableStateOf(section=="my_challenges") }
+    var personalRank by remember(selectedId) { mutableStateOf<JsonObject?>(null) }
+    var offset by rememberSaveable(section, selectedId, period, challengeStatus, query, onlyMine) { mutableIntStateOf(0) }
+    var hasMore by remember(section, selectedId, period, challengeStatus, query, onlyMine) { mutableStateOf(false) }
+    var entryOrder by rememberSaveable(selectedId){mutableStateOf("TOP")}
+    var now by remember{mutableStateOf(Instant.now())}
+    LaunchedEffect(Unit){while(true){delay(1000);now=Instant.now()}}
     var title by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf("custom") }
@@ -121,12 +127,13 @@ internal fun PulseLeagueScreen(
     val scope = rememberCoroutineScope()
     val selected = events.firstOrNull { it.str("id") == selectedId }
     val eventKinds = when(section) {
+        "challenges","my_challenges" -> emptySet()
         "season" -> setOf("weekly","monthly")
         "cup" -> setOf("cup","cup_qualifier")
         "live","duel","world","team","custom","lightning","private","charity","talent","creative","collab","country","opinion" -> setOf(section)
         else -> setOf("custom","live","duel","team","world","weekly","monthly","lightning","private","charity","talent","creative","collab","country","opinion")
     }
-    val isEventSection = section in setOf("live","duel","world","team","season","custom","votes","lightning","private","charity","talent","creative","collab","country","opinion","cup")
+    val isEventSection = section in setOf("challenges","my_challenges","live","duel","world","team","season","custom","votes","lightning","private","charity","talent","creative","collab","country","opinion","cup")
     val back: () -> Unit = { if (selectedId.isNotBlank()) { selectedId = ""; offset = 0 } else onBack() }
     BackHandler(onBack = back)
 
@@ -141,13 +148,14 @@ internal fun PulseLeagueScreen(
         notice = ""
     }
 
-    LaunchedEffect(section, selectedId, period, revision, offset, archived) {
+    LaunchedEffect(section, selectedId, period, revision, offset, challengeStatus, query, onlyMine) {
         loading = true
         error = false
         val repo = repository
         if (repo == null) { error = true; loading = false; return@LaunchedEffect }
         uid = repo.leagueUid().orEmpty()
         if (uid.isBlank()) { error = true; loading = false; return@LaunchedEffect }
+        if(query.isNotBlank() && selectedId.isBlank())delay(300)
         do {
             if (!busy) {
                 var failed = false
@@ -158,9 +166,10 @@ internal fun PulseLeagueScreen(
                 }
                 when {
                     isEventSection && selectedId.isBlank() -> {
-                        val list = read(if (archived) "events" else "active", page = offset)
-                        events = list
-                        hasMore = list.size == 40
+                        val list = repo.challengeCatalog(challengeStatus,query,eventKinds,onlyMine,offset)
+                        if(list==null)failed=true
+                        events = list.orEmpty()
+                        hasMore = list?.size == 40
                         if (section == "duel") duels = read("duels")
                     }
                     isEventSection -> {
@@ -173,6 +182,7 @@ internal fun PulseLeagueScreen(
                         hasMore = entries.size == 40
                         mine = read("members", selectedId).firstOrNull()
                         ownEntry = read("mine", selectedId).firstOrNull()
+                        personalRank=if(ownEntry!=null)repo.challengeRank(selectedId) else null
                         vote = read("votes", selectedId).firstOrNull()?.str("entry_id").orEmpty()
                         groups = if (currentEvent?.str("kind") in setOf("team","world")) read("groups", selectedId) else emptyList()
                         worlds = if (currentEvent?.str("kind") == "world") read("worlds") else emptyList()
@@ -189,7 +199,7 @@ internal fun PulseLeagueScreen(
                 error = failed
                 loading = false
             }
-            if (section in setOf("live","votes","duel") || selectedId.isNotBlank()) delay(15000) else break
+            if (isEventSection) delay(15000) else break
         } while (true)
     }
     fun action(name: String, value: String = "", extra: String = "", actionKind: String = selected?.str("kind").orEmpty(), done: () -> Unit = {}) {
@@ -207,7 +217,7 @@ internal fun PulseLeagueScreen(
     Column(Modifier.fillMaxSize().background(Color(0xFF0B0B22))) {
         NexaTopBar(title = selected?.str("title") ?: pulseLeagueSections.firstOrNull { it.first == section }?.third ?: "التحديات", onBack = back,
             actions = { TextButton(onClick = { revision++ }, enabled = !busy) { Text("تحديث") } })
-        LazyRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if(selectedId.isBlank()) LazyRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(pulseLeagueSections, key = { it.first }) { item ->
                 FilterChip(selected = item.first == section, onClick = { onSection(item.first) }, label = { Text(item.second + " " + item.third) })
             }
@@ -221,65 +231,54 @@ internal fun PulseLeagueScreen(
             if (notice.isNotBlank()) item { Text(notice, color = if (notice == "تم بنجاح") cyan else pink) }
             if (isEventSection && selectedId.isBlank()) {
                 item {
-                    PulseGlassCard(accent = gold) {
-                        Text(if (section in setOf("live","votes")) "● تحديث مباشر كل 15 ثانية" else "المنافسات الاجتماعية", color = gold, fontWeight = FontWeight.Bold)
-                        Text("انضم، قدّم مشاركتك، وصوّت لمشارك آخر. التصويت مرة واحدة لكل مسابقة، والنتائج تعتمد على الأصوات الفعلية.")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = !archived, onClick = { archived = false }, label = { Text("الجارية") })
-                            FilterChip(selected = archived, onClick = { archived = true }, label = { Text("الأرشيف") })
+                    PulseGlassCard(accent = cyan, emphasized=true) {
+                        Text(if(onlyMine)"منافساتي" else "ساحة التحديات",color=Color.White,fontWeight=FontWeight.ExtraBold,style=MaterialTheme.typography.headlineSmall)
+                        Text("اختر منافسة، انضم إليها، شارك وصوّت وفق قواعدها.",color=PulseCityDesign.muted)
+                        OutlinedTextField(value=query,onValueChange={query=it.take(100)},singleLine=true,modifier=Modifier.fillMaxWidth(),label={Text("ابحث عن تحدٍّ")},trailingIcon={if(query.isNotBlank())TextButton(onClick={query=""}){Text("مسح")}})
+                        LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                            items(listOf("OPEN" to "نشطة","UPCOMING" to "قادمة","ENDED" to "منتهية","ALL" to "الكل")){(code,label)->FilterChip(selected=challengeStatus==code,onClick={challengeStatus=code},label={Text(label)})}
                         }
-                        if(section=="cup") TextButton(onClick={onSection("cup_bracket")}){Text("شجرة البطولة")}
-                        if(section=="world") TextButton(onClick={onSection("world_league")}){Text("ترتيب دوري العوالم")}
-                        if (section == "duel") PulseActionButton(onClick = onFriendChallenges, modifier = Modifier.fillMaxWidth()) { Text("تحدَّ صديقًا") }
-                        if (section in setOf("duel","team","live","custom","lightning","private","charity","talent","creative","collab","country","opinion")) {
-                            TextButton(onClick = { kind = section; onSection("create") }) { Text("إنشاء منافسة") }
+                        Row(verticalAlignment=Alignment.CenterVertically){
+                            Text("منافساتي فقط",modifier=Modifier.weight(1f),color=Color.White)
+                            Switch(checked=onlyMine,onCheckedChange={onlyMine=it})
+                        }
+                        if(section=="cup")TextButton(onClick={onSection("cup_bracket")}){Text("شجرة البطولة")}
+                        if(section=="world")TextButton(onClick={onSection("world_league")}){Text("ترتيب دوري العوالم")}
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            PulseActionButton(onClick=onFriendChallenges,modifier=Modifier.weight(1f)){Text("تحدَّ صديقاً")}
+                            OutlinedButton(onClick={onSection("create")},modifier=Modifier.weight(1f)){Text("إنشاء تحدٍّ")}
                         }
                     }
                 }
-                val filtered = events.filter { it.str("kind") in eventKinds && (!archived || !it.open()) }
-                items(filtered, key = { it.str("id") }) { e ->
-                    PulseGlassCard(onClick = { selectedId = e.str("id") }, accent = if (e.open()) cyan else gold) {
-                        Text(e.str("title"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(e.str("description"))
-                        Text(if (e.open()) "● مفتوحة للمشاركة" else "انتهت / لم تبدأ", color = cyan)
-                        Text("تنتهي: " + e.str("ends_at").take(10), color = gold)
-                        Text("عرض المنافسة والنتائج ←", color = cyan)
-                    }
+                items(events,key={it.str("id")}){event->
+                    ChallengeCatalogCard(event,onOpen={selectedId=event.str("id")},onBoundary={revision++})
                 }
-                if (!loading && filtered.isEmpty()) item { Text("لا توجد منافسات في هذه الصفحة.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                if (section == "duel" && duels.isNotEmpty()) {
-                    item { Text("مواجهات الأصدقاء والنتائج المثبتة", style = MaterialTheme.typography.titleLarge) }
-                    items(duels, key = { "duel"+it.str("id") }) { d ->
-                        val a = d.num("challenger_votes")
-                        val b = d.num("challenged_votes")
-                        PulseGlassCard(accent = pink) {
-                            Text(d.str("title"), fontWeight = FontWeight.Bold)
-                            Text(d.str("challenger_name") + "  " + a + "  VS  " + b + "  " + d.str("challenged_name"), color = gold)
-                            LinearProgressIndicator(progress={if(a+b>0)(a.toFloat()/(a+b).toFloat()).coerceIn(0f,1f) else .5f},modifier=Modifier.fillMaxWidth())
-                            Text(when(d.str("outcome")){
-                                "WIN_A"->"🏆 الفائز: "+d.str("challenger_name")
-                                "WIN_B"->"🏆 الفائز: "+d.str("challenged_name")
-                                "DRAW"->"تعادل — نتيجة مثبتة"
-                                "NO_CONTEST"->"لا فائز: لم يشارك الطرفان"
-                                "EXPIRED"->"انتهت الدعوة دون قبول"
-                                else->if(d.endTime()?.isAfter(Instant.now())==true)"المواجهة مستمرة • أصوات المجتمع" else "بانتظار اعتماد النتيجة من الخادم"
-                            })
-                            if(d.str("outcome").startsWith("WIN"))Text("مكافأة الفائز: 25 عملة (مرة واحدة لكل تحدٍّ يومي)",color=gold)
-                        }
-                    }
+                if(!loading&&!error&&events.isEmpty())item{
+                    PulseGlassCard{Text("لا توجد تحديات مطابقة",fontWeight=FontWeight.Bold);Text("جرّب تغيير التصنيف أو البحث.",color=PulseCityDesign.muted);TextButton(onClick={query="";challengeStatus="ALL";onlyMine=false}){Text("عرض جميع التحديات")}}
+                }
+                if(section=="duel"&&duels.isNotEmpty()){
+                    item{Text("مواجهات الأصدقاء",style=MaterialTheme.typography.titleLarge,color=Color.White,fontWeight=FontWeight.Bold)}
+                    items(duels,key={"duel"+it.str("id")}){d->ChallengeDuelScore(d,onProfile)}
                 }
             }
             if (isEventSection && selected != null) {
                 val event = selected
-                val open = event.open()
+                val state=challengeState(event.str("starts_at"),event.str("ends_at"),now)
+                val open = state=="OPEN"
                 item {
                     PulseGlassCard(accent = gold) {
                         Text(event.str("title"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Text(event.str("description"))
-                        val left = event.endTime()?.let { Duration.between(Instant.now(), it).toHours().coerceAtLeast(0) } ?: 0
-                        val remainingMinutes = event.endTime()?.let { Duration.between(Instant.now(),it).toMinutes().coerceAtLeast(0) } ?: 0
-                        Text(if (open) "متبقي: ${left} ساعة و${remainingMinutes%60} دقيقة" else "انتهت المنافسة", color = gold)
-                        if(!open && event.started() && event.str("kind") !in setOf("cup","cup_qualifier","private")){
+                        ChallengeStatusPill(challengeKind(event.str("kind")))
+                        ChallengeCountdown(event.str("starts_at"),event.str("ends_at"),onBoundary={revision++})
+                        if(state=="UPCOMING")Text("تُفتح المشاركة عند بدء المنافسة.",color=cyan)
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                            ChallengeStatusPill(if(mine!=null)"منضم" else "لم تنضم")
+                            ChallengeStatusPill(if(ownEntry!=null)"نشرت مشاركتك" else "لم تنشر")
+                            if(vote.isNotBlank())ChallengeStatusPill("صوّتت",gold)
+                        }
+                        personalRank?.let{r->Text("ترتيب مشاركتك الحالي: "+r.num("rank")+" من "+r.num("total")+" • "+r.num("votes")+" صوت",color=gold,fontWeight=FontWeight.Bold)}
+                        if(state=="ENDED" && event.str("kind") !in setOf("cup","cup_qualifier","private")){
                             val result=finalResult ?: JsonObject()
                             Text(when(result.str("outcome")){
                                 "WIN"->if(result.str("winner_id")==uid)"🏆 فزت بالمنافسة" else if(result.str("winning_group").isNotBlank())"🏆 المجموعة الفائزة: "+(groups.firstOrNull{it.str("group_id")==result.str("winning_group")}?.str("group_name")?:result.str("winning_group")) else "🏆 فائز المنافسة: "+(entries.firstOrNull{it.str("user_id")==result.str("winner_id")}?.str("display_name")?:"مشارك مؤهل")
@@ -365,7 +364,7 @@ internal fun PulseLeagueScreen(
                 if (groups.isNotEmpty()) {
                     item {
                         Text("ترتيب الفرق والعوالم", style = MaterialTheme.typography.titleLarge)
-                        if (!open) {
+                        if (state=="ENDED" && finalResult==null) {
                             val winner = groups.first()
                             val tied = groups.getOrNull(1)?.num("votes") == winner.num("votes")
                             Text(when {
@@ -385,15 +384,19 @@ internal fun PulseLeagueScreen(
                 item {
                     val first = entries.firstOrNull()
                     val tie = first != null && entries.getOrNull(1)?.num("votes") == first.num("votes")
-                    if (!open && offset == 0 && first != null && event.str("kind") !in setOf("team","world")) {
+                    if (state=="ENDED" && finalResult==null && offset == 0 && first != null && event.str("kind") in setOf("cup","cup_qualifier","private")) {
                         Text(if (first.num("votes") == 0L) "لا فائز دون أصوات" else if (tie) "تعادل في المركز الأول" else "🏆 المتصدر: " + first.str("display_name"), color = gold, fontWeight = FontWeight.Bold)
                     }
-                    Text("المشاركات والتصويت", style = MaterialTheme.typography.titleLarge)
+                    Text("المشاركات والتصويت", style = MaterialTheme.typography.titleLarge,color=Color.White,fontWeight=FontWeight.Bold)
+                    Text(if(vote.isNotBlank())"تم تسجيل صوتك" else if(open)"يمكنك التصويت لمشاركة واحدة" else "التصويت غير متاح الآن",color=cyan)
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=entryOrder=="TOP",onClick={entryOrder="TOP"},label={Text("الأعلى أصواتاً")});FilterChip(selected=entryOrder=="NEW",onClick={entryOrder="NEW"},label={Text("الأحدث في الصفحة")})}
                 }
-                items(entries, key = { it.str("id") }) { e ->
+                items(if(entryOrder=="NEW")entries.sortedByDescending{it.str("created_at")} else entries, key = { it.str("id") }) { e ->
                     PulseGlassCard(accent = if (vote == e.str("id")) gold else cyan) {
                         TextButton(onClick = { onProfile(e.str("user_id")) }) { Text(e.str("display_name")) }
-                        Text(e.str("body"))
+                        if(e.str("user_id")==uid)ChallengeStatusPill("مشاركتك")
+                        if(vote==e.str("id"))ChallengeStatusPill("صوتك مسجل",gold)
+                        Text(e.str("body"),color=Color.White)
                         if(repository!=null){
                             e.str("image_path").takeIf{it.isNotBlank()}?.let{AsyncImage(model=repository.leagueMediaUrl(it,false),contentDescription="صورة المنافسة",modifier=Modifier.fillMaxWidth().heightIn(max=300.dp).clip(RoundedCornerShape(16.dp)))}
                             e.str("video_path").takeIf{it.isNotBlank()}?.let{PulseVideoPreview(repository.leagueMediaUrl(it,true))}
@@ -459,9 +462,9 @@ internal fun PulseLeagueScreen(
                 PulseGlassCard(accent = pink) {
                     Text("أنشئ منافسة", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text("اختر نوع المنافسة ومدتها. التحدي الخاص يظهر للمدعوين فقط. الحد الأقصى 5 تحديات خلال 24 ساعة.")
-                    listOf("custom" to "تحدٍّ عام","duel" to "مواجهة لشخصين","team" to "فرق","live" to "فعالية مباشرة","lightning" to "برق","private" to "خاص بالدعوة","charity" to "خير","talent" to "مواهب","creative" to "إبداع","collab" to "تعاون","country" to "ثقافات","opinion" to "رأي").forEach { (k,l) ->
+                    LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){items(listOf("custom" to "تحدٍّ عام","duel" to "مواجهة لشخصين","team" to "فرق","live" to "فعالية مباشرة","lightning" to "برق","private" to "خاص بالدعوة","charity" to "خير","talent" to "مواهب","creative" to "إبداع","collab" to "تعاون","country" to "ثقافات","opinion" to "رأي")) { (k,l) ->
                         FilterChip(selected = kind == k, onClick = { kind=k }, label = { Text(l) })
-                    }
+                    }}
                     OutlinedTextField(value=title,onValueChange={title=it.take(100)},label={Text("عنوان التحدي")},modifier=Modifier.fillMaxWidth())
                     OutlinedTextField(value=description,onValueChange={description=it.take(500)},label={Text("الوصف والقواعد")},modifier=Modifier.fillMaxWidth(),minLines=3)
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
