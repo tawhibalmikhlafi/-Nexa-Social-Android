@@ -41,13 +41,12 @@ class HomeViewModel(
     private val commentRepository: CommentRepository,
     private val preferenceStorage: PreferenceStorage,
     notificationRepository: NotificationRepository,
-    storyRepository: StoryRepository,
+    private val storyRepository: StoryRepository,
     gatheringRepository: GatheringRepository,
     authRepository: AuthRepository,
     wellbeingRepository: WellbeingRepository
 ) : ViewModel() {
 
-    private val commentPreviewFlows = mutableMapOf<String, Flow<List<PostComment>>>()
 
     val userId: StateFlow<String?> = authRepository.session
         .map { it.accountUserId }
@@ -81,8 +80,12 @@ class HomeViewModel(
         viewModelScope.launch { preferenceStorage.setFeedType(type) }
     }
 
-    fun observeCommentPreview(postId: String): Flow<List<PostComment>> = commentPreviewFlows.getOrPut(postId) {
-        flow { emit(commentRepository.getCommentPreview(postId)) }
+    fun observeCommentPreview(postId: String, count: Int = 1): Flow<List<PostComment>> = flow {
+        if (count <= 0) emit(emptyList()) else emit(commentRepository.getCommentPreview(postId))
+    }.catch { emit(emptyList()) }
+
+    fun refreshHome() {
+        viewModelScope.launch { runCatching { postRepository.refresh() }; runCatching { storyRepository.refresh() } }
     }
 
     fun loadMore() {
