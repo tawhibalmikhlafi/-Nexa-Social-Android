@@ -94,6 +94,21 @@ jobs:
           JAVA_TOOL_OPTIONS: -Xmx3g -Dfile.encoding=UTF-8
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
+      # Publish the verified debug APK before emulator tests; UI failures remain visible.
+      - name: Verify generated APK and checksum
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          sha256sum app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexa-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
       # UI-only smoke tests run on an isolated emulator; no production login or writes.
       - name: Compile owner UI instrumentation tests
         env:
@@ -130,18 +145,4 @@ jobs:
             app/build/reports/androidTests/connected/
             ${{ runner.temp }}/nexa-emulator.log
           if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Verify generated APK and checksum
-        run: |
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          sha256sum app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Upload debug APK
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: nexa-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
           retention-days: 14
