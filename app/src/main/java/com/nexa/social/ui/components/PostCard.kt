@@ -96,13 +96,14 @@ fun PostCard(
     onOpenProfile: (String) -> Unit = {},
     onOpenPost: () -> Unit = {},
     modifier: Modifier = Modifier,
-    commentPreview: List<PostComment> = emptyList()
+    commentPreview: List<PostComment> = emptyList(),
+    previewLimit: Int = 2
 ) {
     var expanded by remember(post.id) { mutableStateOf(false) }
     var textOverflowing by remember(post.id) { mutableStateOf(false) }
     var showOptions by remember(post.id) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = RoundedCornerShape(18.dp)
     val editedLabel = stringResource(R.string.post_edited)
     val authorName = post.author.displayName.trim().takeIf { it.isNotBlank() } ?: post.author.username
     val meta = buildString {
@@ -121,7 +122,7 @@ fun PostCard(
         border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column {
-            Column(modifier = Modifier.padding(start = NexaSpacing.lg, end = NexaSpacing.lg, top = NexaSpacing.sm, bottom = NexaSpacing.md)) {
+            Column(modifier = Modifier.padding(start = NexaSpacing.lg, end = NexaSpacing.lg, top = NexaSpacing.xs, bottom = NexaSpacing.sm)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -201,7 +202,7 @@ fun PostCard(
                 }
 
                 if (!post.title.isNullOrBlank()) {
-                    Spacer(Modifier.height(NexaSpacing.md))
+                    Spacer(Modifier.height(NexaSpacing.sm))
                     Text(
                         text = post.title,
                         style = MaterialTheme.typography.headlineSmall,
@@ -318,7 +319,7 @@ fun PostCard(
                     )
                     PostAction(
                         icon = if (post.savedByMe) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                        label = stringResource(R.string.post_save).takeIf { withLabels },
+                        label = saveLabel.takeIf { withLabels },
                         contentDescription = saveLabel,
                         active = post.savedByMe,
                         onClick = onSave,
@@ -337,7 +338,7 @@ fun PostCard(
                         .padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.xs),
                     verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
                 ) {
-                    commentPreview.take(2).forEach { comment ->
+                    commentPreview.take(previewLimit.coerceIn(0,2)).forEach { comment ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -385,7 +386,7 @@ fun PostCard(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .align(Alignment.End)
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = 44.dp)
                             .clickable(role = Role.Button) { onOpenPost() }
                             .padding(vertical = NexaSpacing.md)
                     )
@@ -631,7 +632,7 @@ private fun PostAction(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val tint = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
+    val tint = if (active) colors.onPrimaryContainer else colors.onSurface
     val interaction = if (onLongClick != null) {
         Modifier.combinedClickable(
             onClick = onClick,
@@ -659,7 +660,7 @@ private fun PostAction(
         if (emoji != null) {
             Text(emoji, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.clearAndSetSemantics { })
         } else if (icon != null) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         }
         if (label != null) {
             Text(
