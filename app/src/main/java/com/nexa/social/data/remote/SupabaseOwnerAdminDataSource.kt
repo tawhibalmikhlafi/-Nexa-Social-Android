@@ -379,6 +379,32 @@ class SupabaseOwnerAdminDataSource(
     }
 
 
+    /** Public delivery endpoint: server filters active campaigns and hidden ads. */
+    suspend fun feedAds(): List<OwnerAdRow>? {
+        val raw = rpc("nexa_feed_ads") ?: return null
+        return runCatching {
+            JsonParser.parseString(raw).asJsonArray.map { element ->
+                val o = element.asJsonObject
+                OwnerAdRow(
+                    o.string("id").orEmpty(), o.string("title").orEmpty(), o.string("body").orEmpty(),
+                    o.string("media_url").orEmpty(), o.string("media_type").orEmpty(),
+                    o.string("click_url").orEmpty(), o.string("placement").orEmpty(), "ALL",
+                    o.string("starts_at").orEmpty(), o.string("ends_at").orEmpty(), 0,
+                    o.get("frequency_per_session")?.asInt ?: 1, true, 0L, 0L
+                )
+            }.filter { it.id.isNotBlank() }
+        }.getOrNull()
+    }
+
+    suspend fun hideFeedAd(id: String): Boolean =
+        rpc("nexa_hide_feed_ad", JsonObject().apply { addProperty("p_ad_id", id) })?.trim() == "true"
+
+    suspend fun recordFeedAd(id: String, event: String): Boolean =
+        rpc("nexa_owner_record_ad_event", JsonObject().apply {
+            addProperty("p_ad_id", id)
+            addProperty("p_event", event)
+        })?.trim() == "true"
+
     suspend fun listAds(): List<OwnerAdRow> {
         val raw = rpc("nexa_owner_list_ads") ?: return emptyList()
         return runCatching { JsonParser.parseString(raw).asJsonArray.map { e ->
