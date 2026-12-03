@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 class ConversationViewModel(
@@ -72,6 +73,9 @@ class ConversationViewModel(
             _attachmentUrls.update{if(url==null)it-id else it+(id to url)}
             if(url==null)_attachmentFailed.update{it+id}
             return url
+        } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(_:Exception){
+            if(preferences.session.first()==session){_attachmentUrls.update{it-id};_attachmentFailed.update{it+id}}
+            return null
         } finally {_attachmentLoading.update{it-id}}
     }
 
@@ -101,7 +105,7 @@ class ConversationViewModel(
     init {
         viewModelScope.launch { messageRepository.markConversationRead(conversationId) }
         viewModelScope.launch {
-            preferences.session.map{when(it){is SessionState.RemoteAccount->it.userId;is SessionState.LocalAccount->it.userId;else->null}}.collect{_attachmentUrls.value=emptyMap();_attachmentFailed.value=emptySet();markedUnread=emptySet()}
+            preferences.session.map{when(it){is SessionState.RemoteAccount->it.userId;is SessionState.LocalAccount->it.userId;else->null}}.distinctUntilChanged().collect{_attachmentUrls.value=emptyMap();_attachmentFailed.value=emptySet();markedUnread=emptySet()}
         }
         viewModelScope.launch {
             conversation.collect { conversation ->
