@@ -385,6 +385,14 @@ class SupabaseOwnerAdminDataSource(
             runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull()
         }
 
+    suspend fun profileStories(id: String, archive: Boolean): List<JsonObject>? =
+        rpc("nexa_profile_story_list", JsonObject().apply { addProperty("p_user",id);addProperty("p_archive",archive) })?.let {
+            runCatching { JsonParser.parseString(it).asJsonArray.map { row -> row.asJsonObject } }.getOrNull()
+        }
+
+    suspend fun profileHighlight(id: String, title: String?): Boolean =
+        rpc("nexa_profile_story_highlight", JsonObject().apply { addProperty("p_story",id);addProperty("p_title",title) })?.trim()=="true"
+
     suspend fun profileArchive(): List<JsonObject>? =
         rpc("nexa_profile_archive")?.let {
             runCatching { JsonParser.parseString(it).asJsonArray.map { row -> row.asJsonObject } }.getOrNull()
