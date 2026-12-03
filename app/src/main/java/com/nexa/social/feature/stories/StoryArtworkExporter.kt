@@ -68,10 +68,10 @@ internal object StoryArtworkExporter {
                 val srcRect = if (!fillImage) Rect(0, 0, width, height)
                     else if (ratio > targetRatio) {
                         val cropWidth = (height * targetRatio).toInt().coerceAtLeast(1)
-                        Rect((width - cropWidth) / 2, 0, (width + cropWidth) / 2, height)
+                        Rect((width - cropWidth) / 2, 0, (width - cropWidth) / 2 + cropWidth, height)
                     } else {
                         val cropHeight = (width / targetRatio).toInt().coerceAtLeast(1)
-                        Rect(0, (height - cropHeight) / 2, width, (height + cropHeight) / 2)
+                        Rect(0, (height - cropHeight) / 2, width, (height - cropHeight) / 2 + cropHeight)
                     }
                 val dst = if (fillImage) RectF(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat()) else {
                     val scale = minOf(WIDTH.toFloat() / width, HEIGHT.toFloat() / height)
@@ -89,11 +89,7 @@ internal object StoryArtworkExporter {
                 if (filterIndex == 2) {
                     canvas.drawRect(dst, Paint().apply { color = Color.argb(34, 255, 168, 99) })
                 }
-                canvas.drawRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(), Paint().apply {
-                    shader = LinearGradient(0f, HEIGHT * 0.20f, 0f, HEIGHT.toFloat(),
-                        intArrayOf(Color.TRANSPARENT, Color.argb(112, 12, 7, 28)),
-                        null, Shader.TileMode.CLAMP)
-                })
+                // Keep the original photo bright; text already has its own contrast backing.
             }
 
             val words = caption.trim().take(180)
@@ -109,12 +105,21 @@ internal object StoryArtworkExporter {
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     setShadowLayer(7f, 0f, 4f, Color.argb(190, 0, 0, 0))
                 }
-                val layout = StaticLayout.Builder.obtain(words, 0, words.length, textPaint, WIDTH - 104)
+                fun makeLayout(): StaticLayout = StaticLayout.Builder.obtain(words, 0, words.length, textPaint, WIDTH - 104)
                     .setAlignment(Layout.Alignment.ALIGN_CENTER)
                     .setIncludePad(false)
                     .setLineSpacing(4f, 1.05f)
-                    .setMaxLines(5)
                     .build()
+                var layout = makeLayout()
+                // Fit the complete caption, including explicit line breaks, rather than clipping it.
+                while (layout.height > HEIGHT * 0.43f && textPaint.textSize > 12f) {
+                    textPaint.textSize = (textPaint.textSize * 0.88f).coerceAtLeast(12f)
+                    layout = makeLayout()
+                }
+                if (layout.height > HEIGHT * 0.43f) {
+                    bitmap.recycle()
+                    return@withContext null
+                }
                 val top = (HEIGHT * 0.48f - layout.height / 2f)
                     .coerceIn(110f, (HEIGHT - layout.height - 170f).coerceAtLeast(110f))
                 canvas.drawRoundRect(
@@ -180,14 +185,18 @@ internal object StoryArtworkExporter {
                 )
             }
         }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
-        val degrees = when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-            else -> 0f
+        val matrix = Matrix().apply {
+            when (orientation) {
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> setScale(-1f, 1f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> setRotate(180f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> setScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> { setRotate(90f); postScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_ROTATE_90 -> setRotate(90f)
+                ExifInterface.ORIENTATION_TRANSVERSE -> { setRotate(-90f); postScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_ROTATE_270 -> setRotate(-90f)
+            }
         }
-        if (degrees == 0f) decoded else {
-            val matrix = Matrix().apply { postRotate(degrees) }
+        if (matrix.isIdentity) decoded else {
             Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
                 .also { if (it !== decoded) decoded.recycle() }
         }
