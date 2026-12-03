@@ -2,6 +2,7 @@
 package com.nexa.social.data.remote
 
 import com.google.gson.JsonArray
+import com.nexa.social.core.storage.OfflineReadCache
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.nexa.social.core.common.FailureReason
@@ -34,7 +35,8 @@ class SupabasePostDataSource(
     private val config: SupabaseConfig,
     private val http: SupabaseHttp,
     private val accessToken: () -> String?,
-    private val currentUid: () -> String?
+    private val currentUid: () -> String?,
+    private val offlineCache: OfflineReadCache? = null
 ) {
     private val restUrl: String
         get() = config.restUrl
@@ -47,31 +49,35 @@ class SupabasePostDataSource(
     }
 
     fun loadMore(): Boolean {
-        pageSize.value += 20L
+        pageSize.value = (pageSize.value + 20L).coerceAtMost(200L)
         notifyChanged()
         return true
     }
 
     fun observeFeed(): Flow<List<Post>> = flow {
+        val owner = currentUid()
+        val cached = owner?.let { offlineCache?.read(it,"feed",Post::class.java) }
+        if (cached != null) emit(cached)
         while (currentCoroutineContext().isActive) {
             val uid = currentUid()
-            val limit = pageSize.value
-
+            if (uid == null || uid != owner) break
             val rows = fetchRows(
                 "posts?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)" +
-                    "&order=created_at.desc&limit=$limit"
+                    "&order=created_at.desc&limit=${pageSize.value}", denyAsEmpty = true
             )
-
-            val reactions = uid?.let { fetchMyReactions(it) } ?: emptyMap()
-
-            val saved = uid?.let {
-                fetchRows("post_saves?select=post_id&user_id=eq.${encode(it)}")
-                    ?.mapNotNull { row -> row.string("post_id") }
-                    .orEmpty()
-                    .toSet()
-            } ?: emptySet()
-
-            emit(rows.orEmpty().mapNotNull { parsePost(it, reactions, saved) })
+            if (rows != null) {
+                val reactions = fetchMyReactions(uid)
+                val saved = fetchRows("post_saves?select=post_id&user_id=eq.${encode(uid)}")
+                    ?.mapNotNull { it.string("post_id") }?.toSet().orEmpty()
+                val fresh = rows.mapNotNull { parsePost(it,reactions,saved) }
+                if (currentUid() != uid) break
+                offlineCache?.put(uid,"feed",fresh)
+                offlineCache?.prefetch(uid,fresh.take(40).flatMap { it.allImages() + listOf(it.author.avatarUri) })
+                emit(fresh)
+            } else if (cached == null) {
+                // A failed request does not replace an already downloaded timeline.
+                offlineCache?.read(uid,"feed",Post::class.java)?.let { emit(it) } ?: emit(emptyList())
+            }
             withTimeoutOrNull(POLL_MS) { refreshSignal.first() }
         }
     }
@@ -138,29 +144,33 @@ class SupabasePostDataSource(
     }
 
     fun observeHiddenPostIds(): Flow<Set<String>> = flow {
+        val owner = currentUid()
+        emit(owner?.let { offlineCache?.read(it,"post_hides",String::class.java)?.toSet() } ?: emptySet())
         while (currentCoroutineContext().isActive) {
             val uid = currentUid()
-            val ids = if (uid == null) emptySet() else {
-                fetchRows("post_hides?select=post_id&user_id=eq.${encode(uid)}")
-                    ?.mapNotNull { it.string("post_id") }
-                    ?.toSet()
-                    .orEmpty()
+            if(uid == null || uid != owner) break
+            val rows = fetchRows("post_hides?select=post_id&user_id=eq.${encode(uid)}")
+            if(rows != null && currentUid()==uid) {
+                val ids = rows.mapNotNull { it.string("post_id") }
+                offlineCache?.put(uid,"post_hides",ids)
+                emit(ids.toSet())
             }
-            emit(ids)
             withTimeoutOrNull(POLL_MS) { refreshSignal.first() }
         }
     }
 
     fun observePinnedPostIds(): Flow<Set<String>> = flow {
+        val owner = currentUid()
+        emit(owner?.let { offlineCache?.read(it,"post_pins",String::class.java)?.toSet() } ?: emptySet())
         while (currentCoroutineContext().isActive) {
             val uid = currentUid()
-            val ids = if (uid == null) emptySet() else {
-                fetchRows("post_pins?select=post_id&user_id=eq.${encode(uid)}")
-                    ?.mapNotNull { it.string("post_id") }
-                    ?.toSet()
-                    .orEmpty()
+            if(uid == null || uid != owner) break
+            val rows = fetchRows("post_pins?select=post_id&user_id=eq.${encode(uid)}")
+            if(rows != null && currentUid()==uid) {
+                val ids = rows.mapNotNull { it.string("post_id") }
+                offlineCache?.put(uid,"post_pins",ids)
+                emit(ids.toSet())
             }
-            emit(ids)
             withTimeoutOrNull(POLL_MS) { refreshSignal.first() }
         }
     }
@@ -264,36 +274,32 @@ class SupabasePostDataSource(
     }
 
     fun observePost(postId: String): Flow<Post?> = flow {
+        val owner = currentUid()
+        val initial = owner?.let { uid ->
+            val direct = offlineCache?.read(uid,"post:$postId",Post::class.java)
+            if (direct != null) direct.firstOrNull()
+            else offlineCache?.read(uid,"feed",Post::class.java)?.firstOrNull { it.id == postId }
+        }
+        emit(initial)
         while (currentCoroutineContext().isActive) {
             val uid = currentUid()
-
+            if(uid == null || uid != owner) break
             val rows = fetchRows(
                 "posts?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)" +
-                    "&id=eq.${encode(postId)}&limit=1"
+                    "&id=eq.${encode(postId)}&limit=1", denyAsEmpty = true
             )
-
-            val row = rows?.firstOrNull()
-
-            if (row == null) {
-                emit(null)
-            } else {
-                val reactions = uid?.let { fetchMyReactions(it, postId) } ?: emptyMap()
-
-                val saved = uid?.let {
-                    fetchRows(
-                        "post_saves?select=post_id&user_id=eq.${encode(it)}&post_id=eq.${encode(postId)}"
-                    )?.isNotEmpty() == true
-                } ?: false
-
-                emit(
-                    parsePost(
-                        row,
-                        reactions,
-                        if (saved) setOf(postId) else emptySet()
-                    )
-                )
+            if (rows != null) {
+                val row = rows.firstOrNull()
+                val post = if (row == null) null else {
+                    val reactions = fetchMyReactions(uid,postId)
+                    val saved = fetchRows("post_saves?select=post_id&user_id=eq.${encode(uid)}&post_id=eq.${encode(postId)}")?.isNotEmpty()==true
+                    parsePost(row,reactions,if(saved)setOf(postId)else emptySet())
+                }
+                if(currentUid()!=uid)break
+                offlineCache?.put(uid,"post:$postId",listOfNotNull(post))
+                post?.let { offlineCache?.prefetch(uid,it.allImages()+listOf(it.author.avatarUri)) }
+                emit(post)
             }
-
             withTimeoutOrNull(POLL_MS) { refreshSignal.first() }
         }
     }
@@ -733,7 +739,7 @@ class SupabasePostDataSource(
         )
     }
 
-    private suspend fun fetchRows(path: String): List<JsonObject>? {
+    private suspend fun fetchRows(path: String, denyAsEmpty: Boolean = false): List<JsonObject>? {
         val token = accessToken()
 
         val builder = if (token != null) {
@@ -743,7 +749,7 @@ class SupabasePostDataSource(
         }
 
         val response = execute(builder.build()) ?: return null
-        if (!response.successful) return null
+        if (!response.successful) return if (denyAsEmpty && response.code == 403) emptyList() else null
 
         return parseArray(response.body)
     }
