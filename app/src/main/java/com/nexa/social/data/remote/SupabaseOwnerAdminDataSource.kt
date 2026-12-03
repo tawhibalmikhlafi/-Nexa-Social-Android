@@ -388,6 +388,13 @@ class SupabaseOwnerAdminDataSource(
     suspend fun profileFieldAudiences(settings:JsonObject):Boolean =
         rpc("nexa_profile_set_field_audiences",JsonObject().apply{add("p_settings",settings)})?.trim()=="true"
 
+    suspend fun profileActivity(kind:String,offset:Int):List<JsonObject>? =
+        rpc("nexa_profile_activity",JsonObject().apply{addProperty("p_kind",kind);addProperty("p_offset",offset)})?.let{runCatching{JsonParser.parseString(it).asJsonArray.map{row->row.asJsonObject}}.getOrNull()}
+    suspend fun removeProfileActivity(kind:String,id:String):Boolean =
+        rpc("nexa_profile_remove_activity",JsonObject().apply{addProperty("p_kind",kind);addProperty("p_id",id)})?.trim()=="true"
+    suspend fun renameProfileAlbum(old:String,new:String):Boolean =
+        rpc("nexa_profile_rename_album",JsonObject().apply{addProperty("p_old",old);addProperty("p_new",new)})?.trim()=="true"
+
     suspend fun profileOverview(id: String): JsonObject? =
         rpc("nexa_profile_overview", JsonObject().apply { addProperty("p_user", id) })?.let {
             runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull()
