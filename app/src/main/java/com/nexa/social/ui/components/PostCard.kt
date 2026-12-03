@@ -249,26 +249,7 @@ fun PostCard(
                     }
                 }
 
-                if (post.tags.isNotEmpty()) {
-                    Spacer(Modifier.height(NexaSpacing.sm))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(NexaSpacing.xs),
-                        verticalArrangement = Arrangement.spacedBy(NexaSpacing.xs),
-                    ) {
-                        post.tags.filter { it.isNotBlank() }.distinct().forEach { tag ->
-                            Text(
-                                text = "#" + tag.trimStart('#'),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.clip(CircleShape)
-                                    .background(colors.primary.copy(alpha = 0.10f))
-                                    .padding(horizontal = NexaSpacing.sm, vertical = NexaSpacing.xs),
-                            )
-                        }
-                    }
-                }
+
             }
 
             val images = post.allImages().filter { it.isNotBlank() }
