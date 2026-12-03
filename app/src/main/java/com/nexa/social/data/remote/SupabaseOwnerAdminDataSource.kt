@@ -445,18 +445,8 @@ class SupabaseOwnerAdminDataSource(
         val settingResult = rpc("nexa_owner_set_setting", body) ?: return false
         val saved = runCatching { JsonParser.parseString(settingResult).asBoolean }.getOrDefault(false)
         if (saved && key == "official_badge_enabled") {
-            val token = accessToken() ?: return false
             val uid = currentUid() ?: return false
-            val profileBody = JsonObject().apply {
-                addProperty("is_verified", enabled)
-                addProperty("verified_label", if (enabled) "مؤسس Nexa" else null as String?)
-            }
-            val response = http.execute(
-                http.authenticatedRequest("$base/profiles?id=eq.${enc(uid)}", token)
-                    .header("Prefer", "return=minimal")
-                    .patch(http.jsonBody(profileBody)).build()
-            ).getOrNull() ?: return false
-            return response.successful
+            return setUserVerified(uid, enabled, "مؤسس Nexa")
         }
         return saved
     }
@@ -518,11 +508,7 @@ class SupabaseOwnerAdminDataSource(
     }
 
     suspend fun enableFounderBadge(): Boolean {
-        val token=accessToken() ?: return false
-        val uid=currentUid() ?: return false
-        val body=JsonObject().apply { addProperty("is_verified",true); addProperty("verified_label","مؤسس Nexa") }
-        val response=http.execute(http.authenticatedRequest("$base/profiles?id=eq.${enc(uid)}",token)
-            .header("Prefer","return=minimal").patch(http.jsonBody(body)).build()).getOrNull() ?: return false
-        return response.successful
+        val uid = currentUid() ?: return false
+        return setUserVerified(uid, true, "مؤسس Nexa")
     }
 }
