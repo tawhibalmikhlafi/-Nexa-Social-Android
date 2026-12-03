@@ -603,6 +603,7 @@ class SupabaseDailyPulseRepository(
             "board" -> "pulse_league_board?period=eq.${enc(period.takeIf { it in setOf("day","week","month","all") } ?: "week")}&order=xp.desc,user_id.asc&limit=40&offset=$page"
             "rewards" -> "pulse_league_rewards?select=reward,claimed_at"
             "worlds" -> "nexa_world_members?select=world_id,nexa_worlds!inner(name,privacy)&nexa_worlds.privacy=eq.PUBLIC_LISTED&user_id=eq.${enc(currentUid().orEmpty())}&limit=100"
+            "final_result" -> "pulse_event_final_results?event_id=eq.${enc(id.orEmpty())}&limit=1"
             "duels" -> "pulse_league_duel_results?order=ends_at.desc&limit=40&offset=$page"
             else -> return@withContext null
         }
@@ -801,6 +802,7 @@ class SupabaseDailyPulseRepository(
         val token = accessToken() ?: return@withContext null
         val uid = currentUid() ?: return@withContext null
         val query = when(resource) {
+            "competition_awards" -> return@withContext cityRpc("pulse_my_competition_awards",JsonObject())?.let{runCatching{it.asJsonArray.map{row->row.asJsonObject}}.getOrNull()}
             "calendar_saves" -> "pulse_calendar_saves?select=event_id&user_id=eq.${enc(uid)}&limit=1000"
             "mission_claims" -> "pulse_mission_claims?order=claimed_at.desc&limit=100"
             "passport" -> "pulse_league_members?select=event_id,joined_at,pulse_league_events(title,kind,starts_at,ends_at)&user_id=eq.${enc(uid)}&order=joined_at.desc&limit=100"
