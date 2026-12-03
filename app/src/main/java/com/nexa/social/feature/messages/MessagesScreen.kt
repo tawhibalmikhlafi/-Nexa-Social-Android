@@ -155,8 +155,26 @@ fun MessagesScreen(
     var noteReply by rememberSaveable { mutableStateOf("") }
     val displayedConversations = conversations.filter { it.archivedLocally == showArchived && (!unreadOnly || it.unreadCount > 0) && (!pinnedOnly || it.pinnedLocally) }.distinctBy { it.id }.sortedWith(compareByDescending<Conversation> { it.pinnedLocally }.thenByDescending { it.lastTimestamp })
 
+    val roomSource = com.nexa.social.core.ui.rememberAppContainer().ownerAdminDataSource
+    var inboxRooms by remember(accountId) { mutableStateOf(emptyList<com.google.gson.JsonObject>()) }
+    var selectedRoom by remember(accountId) { mutableStateOf<com.google.gson.JsonObject?>(null) }
+    androidx.compose.runtime.LaunchedEffect(accountId, online, roomSource, refreshing, showChatRooms) {
+        if (accountId == null || !online || roomSource == null) return@LaunchedEffect
+        while (true) {
+            roomSource.inboxRooms()?.let { inboxRooms = it }
+            kotlinx.coroutines.delay(5000)
+        }
+    }
+    fun roomValue(room: com.google.gson.JsonObject, key: String): String =
+        room.get(key)?.takeUnless { it.isJsonNull }?.asString.orEmpty()
+    val visibleRooms = if (showArchived || unreadOnly || pinnedOnly || selectionMode) emptyList() else
+        inboxRooms.filter { search.isBlank() || roomValue(it, "title").contains(search, true) || roomValue(it, "last_message").contains(search, true) }
+    val inbox = (displayedConversations.map { Triple(it.lastTimestamp, it, null as com.google.gson.JsonObject?) } +
+        visibleRooms.map { room -> Triple(runCatching { java.time.OffsetDateTime.parse(roomValue(room, "last_at")).toInstant().toEpochMilli() }.getOrDefault(0L), null as Conversation?, room) })
+        .sortedWith(compareByDescending<Triple<Long, Conversation?, com.google.gson.JsonObject?>> { it.second?.pinnedLocally == true }.thenByDescending { it.first })
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        if(showChatRooms)ChatRoomsPanel(viewModel::chatExtended,conversations,onDismiss={showChatRooms=false})
+        if(showChatRooms)ChatRoomsPanel(viewModel::chatExtended,conversations,onDismiss={showChatRooms=false;selectedRoom=null},initialRoom=selectedRoom)
         if (showConversationActions && actionConversationId != null) {
             val target = conversations.firstOrNull { it.id == actionConversationId }
             if (target != null) {
@@ -403,7 +421,7 @@ fun MessagesScreen(
                     if(refreshing) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
 
-                if (displayedConversations.isEmpty()) {
+                if (inbox.isEmpty()) {
                     item {
                         Box(
                             modifier = Modifier
@@ -425,8 +443,10 @@ fun MessagesScreen(
                         }
                     }
                 } else {
-                    items(displayedConversations, key = { it.id }) { conversation ->
-                        ChatListItem(
+                    items(inbox, key = { entry -> entry.second?.let { "dm:"+it.id } ?: "room:"+roomValue(entry.third!!,"id") }) { entry ->
+                        val conversation = entry.second
+                        val room = entry.third
+                        if (conversation != null) ChatListItem(
                             conversation = if(accountId?.let{draftStore.isLocked(it,conversation.id)}==true)conversation.copy(lastMessagePreview="🔒 محادثة مقفلة") else conversation,
                             draft = if(accountId?.let{draftStore.isLocked(it,conversation.id)}==true)null else drafts[conversation.id],
                             onSwipe = { actionConversationId=conversation.id;showConversationActions=true },
@@ -446,7 +466,20 @@ fun MessagesScreen(
                                     selectedConversationIds = selectedConversationIds + conversation.id
                                 }
                             }
-                        )
+                        ) else if (room != null) {
+                            Row(Modifier.fillMaxWidth().clickable { selectedRoom=room;showChatRooms=true }.padding(horizontal=16.dp,vertical=12.dp),
+                                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                                Box(Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),contentAlignment=Alignment.Center) {
+                                    Icon(Icons.Filled.People, "دردشة جماعية", tint=MaterialTheme.colorScheme.onPrimaryContainer, modifier=Modifier.size(27.dp))
+                                }
+                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                                    Text(roomValue(room,"title"), fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onSurface,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                    Text(if(roomValue(room,"status")=="INVITED") "دعوة إلى دردشة جماعية" else roomValue(room,"last_message").ifBlank{"دردشة جماعية"},
+                                        color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                }
+                                if(entry.first>0L) Text(TimeUtils.relativeFromNow(entry.first),fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }
