@@ -26,3 +26,6 @@
 - Consent-based crash summaries; aggregate 30-day reporting and retention, without raw exception text, stack traces, or message contents.
 - Edit guards for restricted features and frozen communities, and restrictive Storage upload policies. Delete and internal counters are intentionally preserved.
 - Attachment ViewModel and header regression tests. Physical-device and release verification remain required.
+
+- Dashboard request/state controller plus separate lifecycle ViewModels for community directory, owner operations, support reads and attachments; cancellation and private data clearing on exit. Existing dialog-specific state remains in Compose.
+- Added isolated Android Compose UI smoke tests for dashboard navigation and attachment offline/error state. These tests do not sign into or mutate production accounts.

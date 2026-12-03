@@ -98,42 +98,42 @@ import com.nexa.social.feature.pulse.PulseAdvancedScreen
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OwnerDashboardScreen(onBack: () -> Unit) {
+    val dashboardVm: OwnerDashboardViewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "owner_dashboard")
+    androidx.compose.runtime.DisposableEffect(dashboardVm) { onDispose { dashboardVm.clear() } }
     val container = rememberAppContainer()
     val admin = container.ownerAdminDataSource
     val context = androidx.compose.ui.platform.LocalContext.current
     val metricsCache = remember(context.applicationContext) { OwnerMetricsCache(context.applicationContext) }
-    var offlineSnapshot by remember { mutableStateOf<OwnerMetricsSnapshot?>(null) }
+    var offlineSnapshot by dashboardVm.offlineSnapshot
     var mfaOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    var allowed by remember { mutableStateOf<Boolean?>(null) }
-    var ownerUserId by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(false) }
+    var allowed by dashboardVm.allowed
+    var ownerUserId by dashboardVm.ownerUserId
+    var loading by dashboardVm.loading
     var message by remember { mutableStateOf<String?>(null) }
     var adsSaving by remember { mutableStateOf(false) }
     var adsSaveMessage by remember { mutableStateOf<String?>(null) }
     var tab by remember { mutableIntStateOf(-1) }
     var userOffset by remember { mutableIntStateOf(0) }
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var refreshJob by remember { mutableStateOf<Job?>(null) }
-    var refreshGeneration by remember { mutableIntStateOf(0) }
+    var loadError by dashboardVm.loadError
     var accountDeleteText by remember { mutableStateOf("") }
     var announcementConfirm by remember { mutableStateOf(false) }
     var officialPostConfirm by remember { mutableStateOf(false) }
     var userStatusFilter by remember { mutableStateOf("ALL") }
     var auditSearch by remember { mutableStateOf("") }
-    var stats by remember { mutableStateOf<JsonObject?>(null) }
-    var users by remember { mutableStateOf<List<OwnerUserRow>>(emptyList()) }
-    var reports by remember { mutableStateOf<List<OwnerReportRow>>(emptyList()) }
+    var stats by dashboardVm.stats
+    var users by dashboardVm.users
+    var reports by dashboardVm.reports
     var reportFilter by remember { mutableStateOf("ALL") }
-    var ads by remember { mutableStateOf<List<OwnerAdRow>>(emptyList()) }
-    var auditRows by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var ads by dashboardVm.ads
+    var auditRows by dashboardVm.auditRows
     var contentDeleteTarget by remember { mutableStateOf<OwnerContentRow?>(null) }
     var contentDeleteReason by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
     var announcementTitle by remember { mutableStateOf("") }
     var announcementBody by remember { mutableStateOf("") }
     var officialPost by remember { mutableStateOf("") }
-    var settings by remember { mutableStateOf<JsonObject?>(null) }
+    var settings by dashboardVm.settings
     var confirmDelete by remember { mutableStateOf<OwnerUserRow?>(null) }
     var moderationTarget by remember { mutableStateOf<OwnerUserRow?>(null) }
     var moderationAction by remember { mutableStateOf("RESTRICT") }
@@ -146,56 +146,10 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
     var verificationBusy by remember { mutableStateOf(false) }
 
     fun refresh(section: Int = tab) {
-        val generation = ++refreshGeneration
-        refreshJob?.cancel()
-        loading = true
-        loadError = null
-        offlineSnapshot = null
-        refreshJob = scope.launch {
-            try {
-                val source = admin
-                if (source == null) {
-                    allowed = null
-                    loadError = "اتصال Supabase غير مضبوط"
-                    return@launch
-                }
-                val access = source.ownerAccess()
-                allowed = access
-                if (access == null) {
-                    loadError = source.lastError ?: "تعذر التحقق من صلاحية المالك"
-                    offlineSnapshot = source.currentUserId()?.let { metricsCache.read(it) }
-                    return@launch
-                }
-                if (!access) {
-                    metricsCache.clear()
-                    stats = null; users = emptyList(); reports = emptyList(); settings = null; ads = emptyList(); auditRows = emptyList()
-                    selectedUser = null; selectedUserDetails = null; moderationHistory = emptyList(); confirmDelete = null; moderationTarget = null; contentDeleteTarget = null
-                    return@launch
-                }
-                ownerUserId = source.currentUserId()
-                when (section) {
-                    -1, 8, 13 -> {
-                        stats = source.dashboardStats()
-                        val uid = ownerUserId
-                        val values = stats
-                        if (!uid.isNullOrBlank() && values != null) metricsCache.save(uid, values)
-                    }
-                    0 -> users = source.listUsers(search, userOffset)
-                    1 -> reports = source.listReports(reportFilter)
-                    4 -> settings = source.getSettings()
-                    5 -> Unit
-                    6 -> Unit
-                    7 -> ads = source.listAds()
-                    9 -> auditRows = source.listAudit()
-                }
-                loadError = source.lastError
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                loadError = "تعذر تحميل القسم؛ حاول مرة أخرى"
-            } finally {
-                if (generation == refreshGeneration) loading = false
-            }
+        dashboardVm.refresh(admin, metricsCache, section, search, userOffset, reportFilter) {
+            selectedUser = null; selectedUserDetails = null; moderationHistory = emptyList()
+            confirmDelete = null; moderationTarget = null; contentDeleteTarget = null
+            announcementConfirm = false; officialPostConfirm = false
         }
     }
     LaunchedEffect(tab) { refresh(tab) }

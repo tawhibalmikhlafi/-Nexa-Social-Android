@@ -10,8 +10,11 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.gson.JsonObject
 import kotlinx.coroutines.launch
 import com.nexa.social.data.remote.SupabaseOwnerAdminDataSource
@@ -34,7 +37,7 @@ private val metrics = listOf(
 )
 
 @Composable internal fun OwnerControlHome(stats: JsonObject?, onOpen: (Int) -> Unit, modifier: Modifier = Modifier) {
-    LazyColumn(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
+    LazyColumn(modifier.fillMaxWidth().testTag("owner_home"), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243B), contentColor = Color.White)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -53,7 +56,7 @@ private val metrics = listOf(
         items(sections.chunked(2)) { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { (id, label) ->
-                    Card(onClick = { onOpen(id) }, modifier = Modifier.weight(1f).heightIn(min = 86.dp),
+                    Card(onClick = { onOpen(id) }, modifier = Modifier.weight(1f).heightIn(min = 86.dp).testTag("owner_section_"+id),
                         colors = CardDefaults.cardColors(containerColor = Color(0xFF19253A), contentColor = Color.White)) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(when (id) { 1, 8 -> Icons.Default.Security; 2, 3, 7 -> Icons.Default.Campaign; else -> Icons.Default.AdminPanelSettings }, contentDescription = null, tint = Color(0xFF9DBEFF))
@@ -86,37 +89,32 @@ private val metrics = listOf(
     }
 }
 
-@Composable internal fun OwnerCommunityPanel(admin: SupabaseOwnerAdminDataSource?, kind: String, modifier: Modifier = Modifier) {
+@Composable internal fun OwnerCommunityPanel(admin: SupabaseOwnerAdminDataSource?, kind: String, modifier: Modifier = Modifier, vm: OwnerCommunityViewModel = viewModel(key = "owner_community_"+kind)) {
     var query by remember(kind) { mutableStateOf("") }
     var submitted by remember(kind) { mutableStateOf("") }
     var page by remember(kind) { mutableIntStateOf(0) }
     var revision by remember(kind) { mutableIntStateOf(0) }
-    var loading by remember(kind) { mutableStateOf(true) }
-    var rows by remember(kind) { mutableStateOf<List<JsonObject>?>(null) }
-    var error by remember(kind) { mutableStateOf<String?>(null) }
-    var holds by remember(kind) { mutableStateOf<Set<String>?>(null) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    val loading = state.loading
+    val rows = state.data?.rows
+    val holds = state.data?.holds
+    var actionError by remember(kind) { mutableStateOf<String?>(null) }
     var selected by remember(kind) { mutableStateOf<JsonObject?>(null) }
     var reason by remember(kind) { mutableStateOf("") }
     var busy by remember(kind) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(kind, submitted, page, revision) {
-        loading = true
-        error = null
-        rows = admin?.communityDirectory(kind, submitted, page * 50)
-        if (rows == null) error = admin?.lastError ?: "تعذر تحميل الدليل"
-        holds = admin?.ownerOperation("holds").asRows()?.filter { it.value("kind") == kind }?.map { it.value("entity_id") }?.toSet()
-        loading = false
-    }
+    LaunchedEffect(admin, kind, submitted, page, revision) { actionError = null; vm.load(admin, kind, submitted, page) }
+    DisposableEffect(vm) { onDispose { vm.clear() } }
     selected?.let { row ->
         val frozen = row.value("id") in holds.orEmpty()
         AlertDialog(onDismissRequest = { if (!busy) selected = null }, title = { Text(if (frozen) "رفع التجميد" else "تجميد النشاط الجديد") },
-            text = { Column { Text(row.value("name")); Text("يمنع التجميد إنشاء محتوى أو عضويات جديدة ولا يحذف البيانات."); OutlinedTextField(reason, { reason = it }, label = { Text("سبب الإجراء") }) } },
+            text = { Column { Text(row.value("name")); Text("يمنع التجميد إنشاء المحتوى والعضويات الجديدة وتعديل النشاط الحالي، دون حذف البيانات."); OutlinedTextField(reason, { reason = it }, label = { Text("سبب الإجراء") }) } },
             confirmButton = { TextButton(enabled = !busy && reason.trim().length >= 3, onClick = {
                 busy = true
                 scope.launch {
                     try {
                         val ok = admin?.ownerOperation(if (frozen) "release" else "hold", ownerArgs("id" to row.value("id"), "kind" to kind, "reason" to reason)).isTrue()
-                        if (ok) { selected = null; revision++ } else error = admin?.lastError ?: "لم يؤكد الخادم الإجراء"
+                        if (ok) { selected = null; revision++ } else actionError = admin?.lastError ?: "لم يؤكد الخادم الإجراء"
                     } finally { busy = false }
                 }
             }) { Text("تأكيد") } }, dismissButton = { TextButton(onClick = { selected = null }, enabled = !busy) { Text("إلغاء") } })
@@ -129,7 +127,7 @@ private val metrics = listOf(
             OutlinedButton(onClick = { revision++ }, enabled = !loading) { Text("تحديث") }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        error?.let { Text(it, color = Color(0xFFFF9C9C)) }
+        (actionError ?: state.error)?.let { Text(it, color = Color(0xFFFF9C9C)) }
         if (rows?.isEmpty() == true && !loading) Text("لا توجد نتائج", color = Color.White)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(rows.orEmpty(), key = { it.value("id") }) { row ->

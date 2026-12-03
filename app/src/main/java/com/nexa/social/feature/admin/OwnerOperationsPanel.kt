@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.nexa.social.data.remote.SupabaseOwnerAdminDataSource
@@ -22,14 +24,15 @@ private fun JsonObject.str(k:String) = runCatching { get(k)?.takeUnless { it.isJ
 private fun JsonElement?.confirmed() = this != null && !isJsonNull && (!isJsonPrimitive || !asJsonPrimitive.isBoolean || asBoolean)
 private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(value.trim()).toString()==value.trim().lowercase() }.getOrDefault(false)
 
-@Composable internal fun OwnerOperationsPanel(api: SupabaseOwnerAdminDataSource?, section:Int, modifier:Modifier=Modifier, reviewerOnly:Boolean=false) {
-    var rows by remember(section) { mutableStateOf<List<JsonObject>?>(null) }
-    var health by remember(section) { mutableStateOf<JsonObject?>(null) }
-    var crashes by remember(section) { mutableStateOf<List<JsonObject>?>(null) }
-    var cleanup by remember(section) { mutableStateOf<JsonObject?>(null) }
+@Composable internal fun OwnerOperationsPanel(api: SupabaseOwnerAdminDataSource?, section:Int, modifier:Modifier=Modifier, reviewerOnly:Boolean=false, vm:OwnerOperationsViewModel=viewModel(key="owner_operations_"+section+"_"+reviewerOnly)) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val rows=state.data?.rows
+    val health=state.data?.health
+    val crashes=state.data?.crashes
+    val cleanup=state.data?.cleanup
     var revision by remember(section) { mutableIntStateOf(0) }
     var busy by remember(section) { mutableStateOf(false) }
-    var loading by remember(section) { mutableStateOf(true) }
+    val loading=state.loading
     var message by remember(section) { mutableStateOf("") }
     var id by remember(section) { mutableStateOf("") }
     var body by remember(section) { mutableStateOf("") }
@@ -42,14 +45,8 @@ private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(valu
     var appeals by remember(section,reviewerOnly) { mutableStateOf(reviewerOnly) }
     val scope=rememberCoroutineScope()
     val op=when(section){14->"queue";15->if(appeals)"appeals" else "limits";16->"health";else->"delegates"}
-    LaunchedEffect(section,revision,appeals) {
-        loading=true; message=""
-        val result=api?.ownerOperation(op)
-        if(section==16) { health=runCatching { result?.asJsonObject }.getOrNull(); cleanup=api?.cleanupStats() } else rows=result.asRows()
-        if(section==16) crashes=api?.crashSummary()
-        if(result==null) message=api?.lastError ?: "تعذر الاتصال"
-        loading=false
-    }
+    LaunchedEffect(api,section,revision,appeals) { message=""; vm.load(api,op) }
+    DisposableEffect(vm){onDispose{vm.clear()}}
     fun confirm(name:String, payload:JsonObject){ action=name;args=payload }
     if(action.isNotBlank()) AlertDialog(onDismissRequest={if(!busy)action=""},title={Text("تأكيد العملية")},text={Text("سيتم تنفيذ الإجراء على الخادم وتسجيله في سجل الإدارة.")},confirmButton={TextButton(enabled=!busy,onClick={
         busy=true
@@ -59,7 +56,7 @@ private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(valu
         }finally{busy=false} }
     }){Text("تنفيذ")}},dismissButton={TextButton(enabled=!busy,onClick={action=""}){Text("إلغاء")}})
     LazyColumn(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp),contentPadding=PaddingValues(bottom=16.dp)){
-        item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){ OutlinedButton(onClick={revision++},enabled=!loading&&!busy){Text("تحديث")}; if(loading||busy) CircularProgressIndicator(Modifier.size(24.dp)) }; if(message.isNotBlank()) Text(message,color=MaterialTheme.colorScheme.error) }
+        item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){ OutlinedButton(onClick={revision++},enabled=!loading&&!busy){Text("تحديث")}; if(loading||busy) CircularProgressIndicator(Modifier.size(24.dp)) }; if(message.isNotBlank()) Text(message,color=MaterialTheme.colorScheme.error);state.error?.let{Text(it,color=MaterialTheme.colorScheme.error)} }
         if(section==14) item {
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("جدولة إعلان أو منشور رسمي؛ ينفذ الخادم المهمة عند حلول الموعد.")
@@ -156,14 +153,15 @@ private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(valu
     }
 }
 
-@Composable internal fun OwnerHelpdeskPanel(api:SupabaseOwnerAdminDataSource?,owner:Boolean,modifier:Modifier=Modifier){
-    var tickets by remember{mutableStateOf<List<JsonObject>?>(null)}
-    var thread by remember{mutableStateOf<List<JsonObject>?>(null)}
+@Composable internal fun OwnerHelpdeskPanel(api:SupabaseOwnerAdminDataSource?,owner:Boolean,modifier:Modifier=Modifier,vm:OwnerHelpdeskViewModel=viewModel(key="owner_helpdesk_"+owner)){
+    val state by vm.state.collectAsStateWithLifecycle()
     var selected by remember{mutableStateOf<JsonObject?>(null)}
     var appeals by remember{mutableStateOf(false)}
-    var appealRows by remember{mutableStateOf<List<JsonObject>?>(null)}
+    val tickets=if(!appeals&&selected==null)state.data else null
+    val thread=if(!appeals&&selected!=null)state.data else null
+    val appealRows=if(appeals)state.data else null
     var revision by remember{mutableIntStateOf(0)}
-    var loading by remember{mutableStateOf(true)}
+    val loading=state.loading
     var busy by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf("")}
     var title by remember{mutableStateOf("")}
@@ -171,23 +169,20 @@ private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(valu
     var status by remember{mutableStateOf("IN_PROGRESS")}
     val scope=rememberCoroutineScope()
     suspend fun call(op:String,args:JsonObject=JsonObject()):JsonElement?=if(owner)api?.ownerOperation(op,args)else api?.helpdeskOperation(op,args)
-    LaunchedEffect(revision,selected,appeals){
-        loading=true;error=""
-        if(appeals) appealRows=call("appeals").asRows()
-        else if(selected==null)tickets=call("tickets").asRows()
-        else thread=call("thread",ownerArgs("id" to selected!!.str("id"))).asRows()
-        if((if(appeals)appealRows else if(selected==null)tickets else thread)==null)error=api?.lastError?:"تعذر تحميل البيانات"
-        loading=false
+    LaunchedEffect(api,revision,selected,appeals){
+        error=""
+        vm.load(api,owner,if(appeals)"appeals" else if(selected==null)"tickets" else "thread",if(selected==null)JsonObject() else ownerArgs("id" to selected!!.str("id")))
     }
+    DisposableEffect(vm){onDispose{vm.clear()}}
     fun send(op:String,args:JsonObject){if(busy)return;busy=true;scope.launch{try{val result=call(op,args);if(result.confirmed()){body="";title="";revision++}else error=api?.lastError?:"تعذر تنفيذ العملية"}finally{busy=false}}}
     LazyColumn(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp),contentPadding=PaddingValues(bottom=12.dp)){
-        item{Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedButton(onClick={revision++},enabled=!busy){Text("تحديث")};if(selected!=null)TextButton(onClick={selected=null;body=""}){Text("الطلبات")};if(!owner)TextButton(onClick={appeals=!appeals;selected=null;body=""}){Text(if(appeals)"الدعم" else "الاعتراضات")}};if(loading||busy)LinearProgressIndicator(Modifier.fillMaxWidth());if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)}
+        item{Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedButton(onClick={revision++},enabled=!busy){Text("تحديث")};if(selected!=null)TextButton(enabled=!busy,onClick={vm.clear();selected=null;body=""}){Text("الطلبات")};if(!owner)TextButton(enabled=!busy,onClick={vm.clear();appeals=!appeals;selected=null;body=""}){Text(if(appeals)"الدعم" else "الاعتراضات")}};if(loading||busy)LinearProgressIndicator(Modifier.fillMaxWidth());if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error);state.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}}
         if(appeals){
             item{OutlinedTextField(body,{body=it},Modifier.fillMaxWidth(),label={Text("سبب الاعتراض")});Button(enabled=body.trim().length in 10..2000&&!busy,onClick={send("appeal",ownerArgs("body" to body))}){Text("إرسال اعتراض")}}
             items(appealRows.orEmpty()){row->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp)){Text(row.str("status"));Text(row.str("reason"));Text(row.str("decision"))}}}
         }else if(selected==null){
             if(!owner)item{Column{OutlinedTextField(title,{title=it},Modifier.fillMaxWidth(),label={Text("موضوع الطلب")});OutlinedTextField(body,{body=it},Modifier.fillMaxWidth(),label={Text("التفاصيل")});Button(enabled=title.isNotBlank()&&body.isNotBlank()&&!busy,onClick={send("create",ownerArgs("title" to title,"body" to body))}){Text("فتح تذكرة")}}}
-            items(tickets.orEmpty(),key={it.str("id")}){row->Card(onClick={selected=row;body="";thread=null},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp)){Text(row.str("subject"),style=MaterialTheme.typography.titleMedium);Text(row.str("status")+" • "+row.str("created_at"));Text(row.str("message").take(160))}}}
+            items(tickets.orEmpty(),key={it.str("id")}){row->Card(onClick={vm.clear();selected=row;body=""},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp)){Text(row.str("subject"),style=MaterialTheme.typography.titleMedium);Text(row.str("status")+" • "+row.str("created_at"));Text(row.str("message").take(160))}}}
         }else{
             val ticket=selected!!
             item{Text(ticket.str("subject"),style=MaterialTheme.typography.titleLarge);Text(ticket.str("message"));if(ticket.str("admin_reply").isNotBlank()&&thread.orEmpty().none{it.str("body")==ticket.str("admin_reply")})Text("رد سابق: "+ticket.str("admin_reply"))}
