@@ -158,16 +158,23 @@ class PostDetailViewModel(
         text: String,
         parentId: String? = null,
         imageUri: String? = null,
+        voiceUri: String? = null,
+        voiceDurationMs: Int = 0,
+        voiceWaveform: List<Int> = emptyList(),
         onResult: (FailureReason?) -> Unit
     ) {
         viewModelScope.launch {
-            when (val result = commentRepository.addComment(postId, text, parentId, imageUri)) {
+            val result = if (voiceUri == null) commentRepository.addComment(postId, text, parentId, imageUri)
+                else commentRepository.addVoiceComment(postId, text, parentId, imageUri, voiceUri, voiceDurationMs, voiceWaveform)
+            when (result) {
                 is Resource.Success -> onResult(null)
                 is Resource.Failure -> onResult(result.reason)
                 Resource.Loading -> Unit
             }
         }
     }
+
+    suspend fun resolveVoice(path: String): String? = commentRepository.resolveVoice(path)
 
     fun updatePost(
         text: String,
