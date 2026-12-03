@@ -383,6 +383,11 @@ class SupabaseOwnerAdminDataSource(
     suspend fun profileCosmetics(id: String): JsonObject? =
         rpc("nexa_profile_cosmetics",JsonObject().apply{addProperty("p_user",id)})?.let{runCatching{JsonParser.parseString(it).asJsonObject}.getOrNull()}
 
+    suspend fun profilePersonalFields(id:String,preview:String?=null):JsonObject? =
+        rpc("nexa_profile_personal_fields",JsonObject().apply{addProperty("p_user",id);if(preview!=null)addProperty("p_preview",preview)})?.let{runCatching{JsonParser.parseString(it).asJsonObject}.getOrNull()}
+    suspend fun profileFieldAudiences(settings:JsonObject):Boolean =
+        rpc("nexa_profile_set_field_audiences",JsonObject().apply{add("p_settings",settings)})?.trim()=="true"
+
     suspend fun profileOverview(id: String): JsonObject? =
         rpc("nexa_profile_overview", JsonObject().apply { addProperty("p_user", id) })?.let {
             runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull()
