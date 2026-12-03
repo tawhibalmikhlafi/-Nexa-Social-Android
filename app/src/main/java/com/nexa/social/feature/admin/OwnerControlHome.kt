@@ -20,7 +20,7 @@ private val sections = listOf(
     0 to "المستخدمون", 1 to "البلاغات", 6 to "المحتوى", 10 to "المجموعات",
     11 to "العوالم", 12 to "نبض نيكسا", 2 to "الإعلانات الرسمية", 3 to "المنشورات الرسمية",
     7 to "الحملات الإعلانية", 5 to "الدعم الفني", 4 to "إعدادات المنصة", 8 to "الأمان",
-    9 to "سجل العمليات", 13 to "التحليلات", 14 to "جدولة النشر", 15 to "العقوبات والاعتراضات", 16 to "صحة النظام", 17 to "المشرفون"
+    9 to "سجل العمليات", 13 to "التحليلات", 14 to "جدولة النشر", 15 to "العقوبات والاعتراضات", 16 to "صحة النظام", 17 to "المشرفون", 18 to "بلاغات العوالم"
 )
 internal fun ownerSectionTitle(section: Int): String = sections.firstOrNull { it.first == section }?.second ?: "مركز قيادة Nexa"
 private fun JsonObject.value(key: String): String = runCatching { get(key)?.takeUnless { it.isJsonNull }?.asString.orEmpty() }.getOrDefault("")

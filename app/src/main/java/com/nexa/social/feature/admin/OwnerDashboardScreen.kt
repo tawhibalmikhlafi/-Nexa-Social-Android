@@ -118,24 +118,16 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
     var accountDeleteText by remember { mutableStateOf("") }
     var announcementConfirm by remember { mutableStateOf(false) }
     var officialPostConfirm by remember { mutableStateOf(false) }
-    var supportSending by remember { mutableStateOf<String?>(null) }
     var userStatusFilter by remember { mutableStateOf("ALL") }
     var auditSearch by remember { mutableStateOf("") }
     var stats by remember { mutableStateOf<JsonObject?>(null) }
     var users by remember { mutableStateOf<List<OwnerUserRow>>(emptyList()) }
     var reports by remember { mutableStateOf<List<OwnerReportRow>>(emptyList()) }
     var reportFilter by remember { mutableStateOf("ALL") }
-    var support by remember { mutableStateOf<List<OwnerSupportRow>>(emptyList()) }
-    var contentRows by remember { mutableStateOf<List<OwnerContentRow>>(emptyList()) }
     var ads by remember { mutableStateOf<List<OwnerAdRow>>(emptyList()) }
     var auditRows by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var contentDeleteTarget by remember { mutableStateOf<OwnerContentRow?>(null) }
     var contentDeleteReason by remember { mutableStateOf("") }
-    var selectedContentKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var selectedContentTab by remember { mutableIntStateOf(0) }
-    var contentBulkDeleteConfirm by remember { mutableStateOf(false) }
-    var contentBulkDeleteReason by remember { mutableStateOf("") }
-    val supportReplies = remember { mutableStateMapOf<String, String>() }
     var search by remember { mutableStateOf("") }
     var announcementTitle by remember { mutableStateOf("") }
     var announcementBody by remember { mutableStateOf("") }
@@ -178,8 +170,8 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                     0 -> users = source.listUsers(search, userOffset)
                     1 -> reports = source.listReports(reportFilter)
                     4 -> settings = source.getSettings()
-                    5 -> support = source.listSupport()
-                    6 -> contentRows = source.listContent()
+                    5 -> Unit
+                    6 -> Unit
                     7 -> ads = source.listAds()
                     9 -> auditRows = source.listAudit()
                 }
@@ -314,6 +306,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                     }
                     1 -> Column(Modifier.fillMaxSize()) {
                         Text("مركز مراجعة البلاغات", style = MaterialTheme.typography.titleLarge)
+                        OutlinedButton(onClick = { tab = 18 }) { Text("بلاغات العوالم") }
                         Text("يظهر صاحب البلاغ والحساب أو المحتوى المبلّغ عليه، مع حفظ كل قرار إداري في سجل التدقيق.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("ALL" to "الكل", "POST" to "منشورات", "GROUP_POST" to "منشورات المجموعات", "COMMENT" to "تعليقات", "CLIP" to "ريلز", "USER" to "حسابات").forEach { (value, label) ->
@@ -567,161 +560,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                         }
                     }
                     5 -> OwnerHelpdeskPanel(admin, true, Modifier.weight(1f))
-                    55 -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (support.isEmpty() && !loading && loadError == null) item { Text("لا توجد طلبات دعم", color = Color.White) }
-                        items(support, key = { it.id }) { ticket ->
-                            Card(Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(ticket.subject, style = MaterialTheme.typography.titleMedium)
-                                    Text(ticket.message)
-                                    Text("الحالة: ${ticket.status} • ${ticket.createdAt}")
-                                    if (ticket.reply.isNotBlank()) Text("الرد السابق: ${ticket.reply}")
-                                    val reply = supportReplies[ticket.id].orEmpty()
-                                    OutlinedTextField(reply, { supportReplies[ticket.id] = it }, Modifier.fillMaxWidth(), label = { Text("اكتب رد الدعم") }, minLines = 2)
-                                    Button(onClick = {
-                                        if (supportSending == null) {
-                                            supportSending = ticket.id
-                                            scope.launch {
-                                                try {
-                                                    val ok = admin?.replySupport(ticket.id, reply) == true
-                                                    message = if (ok) "تم إرسال الرد" else "تعذر إرسال الرد"
-                                                    if (ok) { supportReplies.remove(ticket.id); if (tab == 5) refresh(5) }
-                                                } finally { supportSending = null }
-                                            }
-                                        }
-                                    }, enabled = reply.isNotBlank() && !loading && supportSending == null) { Text(if (supportSending == ticket.id) "جارٍ الإرسال..." else "إرسال الرد وإغلاق الطلب") }
-                                }
-                            }
-                        }
-                    }
-                    6 -> Column(Modifier.fillMaxSize()) {
-                        Text("إدارة وحذف المحتوى", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "افصلنا محتوى الملف الشخصي عن منشورات المجموعات، ويظهر اسم المجموعة مع كل منشور. تحديد الكل يحدد عناصر التبويب الحالي فقط.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf("الملف الشخصي", "المجموعات", "التعليقات").forEachIndexed { index, label ->
-                                FilterChip(
-                                    selected = selectedContentTab == index,
-                                    onClick = {
-                                        selectedContentTab = index
-                                        selectedContentKeys = emptySet()
-                                    },
-                                    label = { Text(label) }
-                                )
-                            }
-                        }
-                        val visibleContentRows = when (selectedContentTab) {
-                            0 -> contentRows.filter { it.type == "POST" || it.type == "CLIP" }
-                            1 -> contentRows.filter { it.type == "GROUP_POST" }
-                            else -> contentRows.filter { it.type == "COMMENT" || it.type == "CLIP_COMMENT" }
-                        }
-                        val visibleContentKeys = visibleContentRows.map { "${it.type}:${it.id}" }.toSet()
-                        val visibleSelectedKeys = selectedContentKeys.intersect(visibleContentKeys)
-                        val allContentSelected = visibleContentKeys.isNotEmpty() && visibleSelectedKeys.containsAll(visibleContentKeys)
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = allContentSelected,
-                                    onCheckedChange = { checked ->
-                                        selectedContentKeys = if (checked) visibleContentKeys else emptySet()
-                                    }
-                                )
-                                Text(if (allContentSelected) "إلغاء تحديد الكل" else "تحديد الكل")
-                            }
-                            Text(
-                                "${visibleSelectedKeys.size} / ${visibleContentRows.size} محدد",
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { contentBulkDeleteReason = ""; contentBulkDeleteConfirm = true },
-                                enabled = visibleSelectedKeys.isNotEmpty(),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.Delete, contentDescription = null)
-                                Text("حذف المحدد")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        contentRows = admin?.listContent().orEmpty()
-                                        selectedContentKeys = emptySet()
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("تحديث المحتوى") }
-                        }
-                        if (visibleContentRows.isEmpty()) {
-                            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                                Text(
-                                    when (selectedContentTab) {
-                                        0 -> "لا توجد منشورات أو مقاطع في الملف الشخصي"
-                                        1 -> "لا توجد منشورات مجموعات"
-                                        else -> "لا توجد تعليقات"
-                                    },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else {
-                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(visibleContentRows, key = { it.type + it.id }) { item ->
-                                    val contentKey = "${item.type}:${item.id}"
-                                    Card(Modifier.fillMaxWidth()) {
-                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                                Checkbox(
-                                                    checked = contentKey in selectedContentKeys,
-                                                    onCheckedChange = { checked ->
-                                                        selectedContentKeys = if (checked) selectedContentKeys + contentKey else selectedContentKeys - contentKey
-                                                    }
-                                                )
-                                                Text(
-                                                    when (item.type) {
-                                                        "GROUP_POST" -> "منشور مجموعة"
-                                                        "POST" -> "منشور شخصي"
-                                                        "CLIP" -> "ريل"
-                                                        "COMMENT" -> "تعليق"
-                                                        "CLIP_COMMENT" -> "تعليق على ريل"
-                                                        else -> item.type
-                                                    },
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                            if (item.type == "GROUP_POST") {
-                                                Text(
-                                                    "المجموعة: ${item.groupName.ifBlank { "مجموعة غير معروفة" }}",
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    color = Color(0xFFB9A3FF)
-                                                )
-                                            }
-                                            Text(item.body.ifBlank { "بدون نص" }, style = MaterialTheme.typography.bodyMedium)
-                                            Text(
-                                                "بواسطة ${item.authorName} • ${item.createdAt}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            OutlinedButton(onClick = { contentDeleteTarget = item; contentDeleteReason = "" }) {
-                                                Icon(Icons.Default.Delete, contentDescription = null)
-                                                Text("حذف هذا المحتوى")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    6 -> OwnerContentPanel(admin, Modifier.weight(1f))
                 }
                 if (tab == 7) {
                     OwnerAdsManagementPanel(
@@ -744,6 +583,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                     OwnerHistoryPanel(admin, stats, Modifier.weight(1f))
                 }
                 if (tab in 14..17) OwnerOperationsPanel(admin, tab, Modifier.weight(1f))
+                if (tab == 18) OwnerWorldReportsPanel(admin, Modifier.weight(1f))
                 if (tab == 8) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("الصلاحيات والأمان", style = MaterialTheme.typography.titleLarge)
@@ -1069,54 +909,11 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                     scope.launch {
                         val ok = admin?.deleteContent(target.type, target.id, reason) == true
                         message = if (ok) admin?.lastError ?: "تم حذف المحتوى وحفظ سجل التدقيق" else "تعذر حذف المحتوى: " + admin?.lastError.orEmpty()
-                        contentRows = admin?.listContent().orEmpty()
                         stats = admin?.dashboardStats()
                     }
                 }) { Text("حذف نهائي") }
             },
             dismissButton = { TextButton(onClick = { contentDeleteTarget = null }) { Text("إلغاء") } }
-        )
-    }
-
-    if (contentBulkDeleteConfirm) {
-        val selectedItems = contentRows.filter { "${it.type}:${it.id}" in selectedContentKeys }
-        AlertDialog(
-            onDismissRequest = { contentBulkDeleteConfirm = false },
-            title = { Text("تأكيد الحذف الجماعي") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("سيتم حذف ${selectedItems.size} عنصراً نهائياً من جداول Supabase، مع حفظ سجل لكل عنصر. لا يمكن التراجع عن الحذف.")
-                    OutlinedTextField(
-                        value = contentBulkDeleteReason,
-                        onValueChange = { contentBulkDeleteReason = it.take(1000) },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("سبب الحذف (مطلوب)") },
-                        minLines = 2
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = selectedItems.isNotEmpty() && contentBulkDeleteReason.isNotBlank(),
-                    onClick = {
-                        val targets = selectedItems.toList()
-                        val reason = contentBulkDeleteReason
-                        contentBulkDeleteConfirm = false
-                        scope.launch {
-                            message = "جارٍ حذف ${targets.size} عنصراً من قاعدة البيانات..."
-                            val ok = admin?.deleteContentBatch(targets, reason) == true
-                            message = if (ok) {
-                                val warning = admin?.lastError
-                                if (warning.isNullOrBlank()) "تم حذف ${targets.size} عنصراً نهائياً من قاعدة البيانات وتنظيف وسائطها" else warning
-                            } else "فشل الحذف الجماعي: ${admin?.lastError.orEmpty()}"
-                            contentRows = admin?.listContent().orEmpty()
-                            selectedContentKeys = emptySet()
-                            stats = admin?.dashboardStats()
-                        }
-                    }
-                ) { Text("حذف نهائي للجميع") }
-            },
-            dismissButton = { TextButton(onClick = { contentBulkDeleteConfirm = false }) { Text("إلغاء") } }
         )
     }
 

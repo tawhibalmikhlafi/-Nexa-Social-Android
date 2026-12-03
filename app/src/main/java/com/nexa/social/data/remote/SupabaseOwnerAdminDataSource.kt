@@ -103,6 +103,20 @@ class SupabaseOwnerAdminDataSource(
         return runCatching { JsonParser.parseString(raw) }.getOrElse { lastError = "تعذر قراءة استجابة الخادم"; null }
     }
 
+    suspend fun contentPage(kind: String, query: String, offset: Int): List<JsonObject>? {
+        val payload = JsonObject().apply { addProperty("p_kind", kind); addProperty("p_query", query.trim()); addProperty("p_offset", offset.coerceAtLeast(0)) }
+        return rpc("nexa_owner_content_page", payload)?.let { raw -> runCatching { JsonParser.parseString(raw).asJsonArray.map { it.asJsonObject } }.getOrNull() }
+    }
+
+    suspend fun setContentHidden(kind: String, id: String, hidden: Boolean, reason: String): Boolean {
+        val payload = JsonObject().apply { addProperty("p_kind",kind); addProperty("p_id",id); addProperty("p_hidden",hidden); addProperty("p_reason",reason) }
+        return rpc("nexa_owner_content_visibility", payload)?.let { raw -> runCatching { JsonParser.parseString(raw).asBoolean }.getOrDefault(false) } == true
+    }
+
+    suspend fun worldReports(offset: Int): List<JsonObject>? = rpc("nexa_owner_world_reports", JsonObject().apply { addProperty("p_offset",offset) })?.let { raw -> runCatching { JsonParser.parseString(raw).asJsonArray.map { it.asJsonObject } }.getOrNull() }
+
+    suspend fun worldReportDecision(id: String, status: String, note: String): Boolean = rpc("nexa_owner_world_report_decision", JsonObject().apply { addProperty("p_id",id); addProperty("p_status",status); addProperty("p_note",note) })?.let { raw -> runCatching { JsonParser.parseString(raw).asBoolean }.getOrDefault(false) } == true
+
     suspend fun currentUserId(): String? = currentUid()
 
     suspend fun ownerAccess(): Boolean? {
