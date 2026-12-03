@@ -19,6 +19,7 @@ class NexaApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         container = DefaultAppContainer(this)
         NotificationChannels.create(this)
+        com.nexa.social.core.notifications.SystemNotificationDelivery.start(this)
         container.presenceTracker.register()
         container.syncCoordinator.start()
     }
