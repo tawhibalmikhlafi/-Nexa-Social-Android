@@ -610,6 +610,16 @@ class SupabaseDailyPulseRepository(
         getRows(query, token)
     }
 
+    suspend fun challengeCatalog(status:String,query:String,kinds:Set<String>,mine:Boolean,offset:Int):List<JsonObject>? =
+        pulseModuleRpc("pulse_challenge_catalog",JsonObject().apply{
+            addProperty("p_status",status);addProperty("p_query",query.take(100))
+            add("p_kinds",com.google.gson.JsonArray().apply{kinds.forEach{add(it)}})
+            addProperty("p_mine",mine);addProperty("p_offset",offset)
+        })?.let{runCatching{it.asJsonArray.map{row->row.asJsonObject}}.getOrNull()}
+
+    suspend fun challengeRank(id:String):JsonObject? =
+        pulseModuleRpc("pulse_my_challenge_rank",JsonObject().apply{addProperty("p_event",id)})?.let{runCatching{it.asJsonObject}.getOrNull()}
+
     suspend fun leagueProgress(): JsonObject? = withContext(Dispatchers.IO) {
         val token = accessToken() ?: return@withContext null
         val response = http.execute(http.authenticatedRequest("$rest/rpc/pulse_league_progress", token)
