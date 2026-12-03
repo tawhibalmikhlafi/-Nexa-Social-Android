@@ -3,6 +3,7 @@ package com.nexa.social.feature.messages
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -41,7 +42,7 @@ private fun JsonElement?.ok()=this!=null&&!isJsonNull&&(!isJsonPrimitive||!asJso
             item{OutlinedTextField(body,{body=it.take(if(mode=="POLL")240 else 8000)},Modifier.fillMaxWidth(),label={Text(if(mode=="POLL")"السؤال" else "نص الرسالة")},maxLines=3)}
             if(mode=="TEMP")item{Row(horizontalArrangement=Arrangement.spacedBy(3.dp)){listOf(60 to "دقيقة",3600 to "ساعة",86400 to "يوم",604800 to "أسبوع").forEach{(v,l)->FilterChip(selected=ttl==v,onClick={ttl=v},label={Text(l)})}}}
             else {
-                items(choices.size){i->OutlinedTextField(choices[i],{v->choices=choices.mapIndexed{j,s->if(i==j)v.take(100) else s}},Modifier.fillMaxWidth(),label={Text("خيار "+(i+1))})}
+                itemsIndexed(choices){i,_->OutlinedTextField(choices[i],{v->choices=choices.mapIndexed{j,s->if(i==j)v.take(100) else s}},Modifier.fillMaxWidth(),label={Text("خيار "+(i+1))})}
                 item{TextButton(enabled=choices.size<6,onClick={choices=choices+""}){Text("إضافة خيار")}}
             }
             item{Button(enabled=!busy&&body.isNotBlank()&&(mode=="TEMP"||choices.all{it.isNotBlank()}),onClick={val a=args("conversation" to conversation,"body" to body);if(mode=="TEMP")a.addProperty("ttl",ttl)else a.add("options",JsonArray().apply{choices.forEach{add(it.trim())}});action(if(mode=="TEMP")"temp" else "poll",a)},modifier=Modifier.fillMaxWidth()){Text("إرسال")};if(busy)LinearProgressIndicator(Modifier.fillMaxWidth());if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)}

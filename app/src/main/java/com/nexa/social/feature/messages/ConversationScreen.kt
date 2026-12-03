@@ -210,6 +210,24 @@ fun ConversationScreen(
     ),
     presenceViewModel: PresenceViewModel = viewModel(factory = PresenceViewModel.Factory)
 ) {
+    val lockAccount by viewModel.accountId.collectAsStateWithLifecycle()
+    val lockContext=LocalContext.current
+    val lockPrefs=remember(lockContext.applicationContext){ChatLocalPreferences(lockContext.applicationContext)}
+    var locked by remember(lockAccount,conversationId){mutableStateOf(lockAccount?.let{lockPrefs.isLocked(it,conversationId)}?:false)}
+    var unlocked by remember(lockAccount,conversationId){mutableStateOf(false)}
+    var lockAction by remember{mutableStateOf(false)}
+    val authenticate=rememberChatAuthentication {
+        lockAccount?.let{uid->if(lockAction){locked=!locked;lockPrefs.setLocked(uid,conversationId,locked);unlocked=!locked}else unlocked=true}
+        lockAction=false
+    }
+    val lifecycleOwner=androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner,locked){val observer=androidx.lifecycle.LifecycleEventObserver{_,event->if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP&&locked)unlocked=false};lifecycleOwner.lifecycle.addObserver(observer);onDispose{lifecycleOwner.lifecycle.removeObserver(observer)}}
+    if(lockAccount==null){Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally){NexaTopBar(title="المحادثة",onBack=onBack);CircularProgressIndicator()};return}
+    if(locked&&!unlocked){Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally){NexaTopBar(title="محادثة مقفلة",onBack=onBack);Spacer(Modifier.height(32.dp));Text("🔒",fontSize=40.sp);Text("تحقق من هويتك لعرض المحادثة");TextButton(onClick={lockAction=false;authenticate()}){Text("فتح المحادثة")}};return}
+    ConversationContent(conversationId,onBack,viewModel,presenceViewModel,locked,onToggleLock={lockAction=true;authenticate()})
+}
+
+@Composable private fun ConversationContent(conversationId:String,onBack:()->Unit,viewModel:ConversationViewModel,presenceViewModel:PresenceViewModel,locked:Boolean,onToggleLock:()->Unit){
     val conversation by viewModel.conversation.collectAsStateWithLifecycle()
     val canSend by viewModel.canSend.collectAsStateWithLifecycle()
     val isRemote by viewModel.isRemote.collectAsStateWithLifecycle()
@@ -237,6 +255,9 @@ fun ConversationScreen(
     var showInfo by remember { mutableStateOf(false) }
     var showSchedule by remember{mutableStateOf(false)}
     var showExtras by remember{mutableStateOf(false)}
+    var translateText by remember{mutableStateOf<String?>(null)}
+    var showStickerPicker by remember{mutableStateOf(false)}
+    var shareKind by remember{mutableStateOf<String?>(null)}
     var selectedIds by remember{mutableStateOf<Set<String>>(emptySet())}
     var selectBusy by remember{mutableStateOf(false)}
     var confirmSelectionDelete by remember{mutableStateOf(false)}
@@ -356,6 +377,7 @@ fun ConversationScreen(
         }
     }
 
+    val pickGif=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){attachmentUri=uri.toString();attachmentKind="image"}}
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){attachmentUri=uri.toString();attachmentKind="file"}}
     val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){attachmentUri=uri.toString();attachmentKind="audio"}}
     val messages = conversation?.messages.orEmpty()
@@ -673,6 +695,10 @@ fun ConversationScreen(
                                 Icon(Icons.Filled.AttachFile, contentDescription = stringResource(R.string.message_attachment_add))
                             }
                             DropdownMenu(expanded = showAttachmentMenu, onDismissRequest = { showAttachmentMenu = false }) {
+                                DropdownMenuItem(text={Text("صورة GIF من الجهاز")},onClick={showAttachmentMenu=false;pickGif.launch("image/gif")})
+                                DropdownMenuItem(text={Text("رموز وملصقات نصية")},onClick={showAttachmentMenu=false;showStickerPicker=true})
+                                DropdownMenuItem(text={Text("مشاركة رابط موقع")},onClick={showAttachmentMenu=false;shareKind="location"})
+                                DropdownMenuItem(text={Text("مشاركة جهة اتصال")},onClick={showAttachmentMenu=false;shareKind="contact"})
                                 if(isRemote)DropdownMenuItem(text={Text("استطلاعات ورسائل مؤقتة")},onClick={showAttachmentMenu=false;showExtras=true})
                                 DropdownMenuItem(text={Text("مستند PDF")},leadingIcon={Icon(Icons.Filled.AttachFile,contentDescription=null)},onClick={showAttachmentMenu=false;pickFile.launch("application/pdf")})
                                 DropdownMenuItem(text={Text("ملف صوتي")},leadingIcon={Icon(Icons.Filled.Mic,contentDescription=null)},onClick={showAttachmentMenu=false;pickAudio.launch("audio/*")})
@@ -782,10 +808,13 @@ fun ConversationScreen(
         }
     }
 
+    translateText?.let{ChatTranslationDialog(it,onDismiss={translateText=null})}
+    if(showStickerPicker){ChatStickerDialog(onDismiss={showStickerPicker=false},onPick={input=(input+it).take(8000);showStickerPicker=false})}
+    shareKind?.let{kind->ChatShareDialog(kind,onDismiss={shareKind=null},onShare={input=(input+if(input.isBlank())it else "\n"+it).take(8000);shareKind=null})}
     if(showExtras){ChatExtrasPanel(conversationId,viewModel::chatExtended,onDismiss={showExtras=false})}
     if(showSchedule){ChatSchedulePanel(viewModel,input,onDismiss={showSchedule=false},onScheduled={if(input==it)input=""})}
     if(confirmSelectionDelete){AlertDialog(onDismissRequest={if(!selectBusy)confirmSelectionDelete=false},title={Text("حذف الرسائل المحددة؟")},text={Text("حذف لدي فقط يزيلها من عرضك. حذف لدى الجميع متاح فقط لرسائلك.")},confirmButton={TextButton(enabled=!selectBusy&&messages.filter{it.id in selectedIds}.all{it.isMine},onClick={selectBusy=true;viewModel.deleteSelected(selectedIds,true){ok,total->selectBusy=false;confirmSelectionDelete=false;selectedIds=emptySet();Toast.makeText(context,"تم حذف "+ok+" من "+total,Toast.LENGTH_SHORT).show()}}){Text("لدى الجميع")}},dismissButton={Row{TextButton(enabled=!selectBusy,onClick={selectBusy=true;viewModel.deleteSelected(selectedIds,false){ok,total->selectBusy=false;confirmSelectionDelete=false;selectedIds=emptySet();Toast.makeText(context,"تم حذف "+ok+" من "+total,Toast.LENGTH_SHORT).show()}}){Text("لدي فقط")};TextButton(enabled=!selectBusy,onClick={confirmSelectionDelete=false}){Text("إلغاء")}}})}
-    if(showInfo && conversation!=null){ConversationInfoPanel(conversation!!,messages,attachmentUrls,shareActivity=shareActivity,onToggleActivity={shareActivity=!shareActivity;accountId?.let{localPrefs.setShareActivity(it,conversationId,shareActivity)}},theme=chatTheme,onTheme={style->chatTheme=style;accountId?.let{localPrefs.setTheme(it,conversationId,style)}},onSchedule=if(isRemote) ({showInfo=false;showSchedule=true}) else null,onDismiss={showInfo=false},onSearch={showInfo=false;searchOpen=true},onPin={viewModel.setPinned(!conversation!!.pinnedLocally)},onMute={viewModel.setMuted(!conversation!!.mutedLocally)},onOpenMessage={id->showInfo=false;val idx=messages.indexOfFirst{it.id==id};if(idx>=0)scope.launch{listState.animateScrollToItem(idx+messageOffset)}})}
+    if(showInfo && conversation!=null){ConversationInfoPanel(conversation!!,messages,attachmentUrls,shareActivity=shareActivity,onToggleActivity={shareActivity=!shareActivity;accountId?.let{localPrefs.setShareActivity(it,conversationId,shareActivity)}},theme=chatTheme,onTheme={style->chatTheme=style;accountId?.let{localPrefs.setTheme(it,conversationId,style)}},locked=locked,onToggleLock={showInfo=false;onToggleLock()},onSchedule=if(isRemote) ({showInfo=false;showSchedule=true}) else null,onDismiss={showInfo=false},onSearch={showInfo=false;searchOpen=true},onPin={viewModel.setPinned(!conversation!!.pinnedLocally)},onMute={viewModel.setMuted(!conversation!!.mutedLocally)},onOpenMessage={id->showInfo=false;val idx=messages.indexOfFirst{it.id==id};if(idx>=0)scope.launch{listState.animateScrollToItem(idx+messageOffset)}})}
     forwardMessage?.let{m->AlertDialog(onDismissRequest={if(!forwardBusy)forwardMessage=null},title={Text("إعادة توجيه النص")},text={Column{Text("سيتم إرسال النص فقط إلى المحادثة التي تختارها.");if(forwardError.isNotBlank())Text(forwardError,color=MaterialTheme.colorScheme.error);LazyColumn(Modifier.heightIn(max=320.dp)){itemsIndexed(forwardTargets,key={_,c->c.id}){_,c->TextButton(enabled=!forwardBusy,onClick={forwardBusy=true;viewModel.forwardText(c.id,m.text){ok->forwardBusy=false;if(ok){forwardMessage=null;Toast.makeText(context,"تم قبول الرسالة للإرسال",Toast.LENGTH_SHORT).show()}else forwardError="تعذر إرسال الرسالة"}}){Text(c.participant.displayName)}}}}},confirmButton={TextButton(enabled=!forwardBusy,onClick={forwardMessage=null}){Text("إغلاق")}})}
     selected?.let { message ->
         MessageActionSheet(
@@ -794,6 +823,7 @@ fun ConversationScreen(
             onReply = { editingId?.let{finishEditing()};replyId=message.id;selected=null },
             onPin = { pinnedId=if(pinnedId==message.id)null else message.id;selected=null },
             onForward = { forwardMessage=message;forwardError="";selected=null },
+            onTranslate={translateText=message.text;selected=null},
             onSelect = {selectedIds=setOf(message.id);selected=null},
             onRetry = {viewModel.retryMessage(message.id);selected=null},
             onCopy = {
@@ -1052,7 +1082,7 @@ private fun MessageBubble(
                             )
                         } else {
                             AsyncImage(
-                                model = attachmentUrl,
+                                model = if(message.attachmentMime=="image/gif") coil.request.ImageRequest.Builder(contextForMessageSave).data(attachmentUrl).decoderFactory(if(android.os.Build.VERSION.SDK_INT>=28)coil.decode.ImageDecoderDecoder.Factory() else coil.decode.GifDecoder.Factory()).build() else attachmentUrl,
                                 contentDescription = stringResource(R.string.message_attachment_image),
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
@@ -1279,6 +1309,7 @@ private fun MessageActionSheet(
     onReply: () -> Unit,
     onPin: () -> Unit,
     onForward: () -> Unit,
+    onTranslate: () -> Unit,
     onSelect: () -> Unit,
     onRetry: () -> Unit,
     onCopy: () -> Unit,
@@ -1338,6 +1369,7 @@ private fun MessageActionSheet(
 
         if (message.text.isNotBlank()) {
             NexaOptionRow(icon=Icons.Filled.Reply,label="إعادة توجيه النص",onClick=onForward)
+            NexaOptionRow(icon=Icons.Filled.ContentCopy,label="ترجمة الرسالة",onClick=onTranslate)
             NexaOptionRow(
                 icon = Icons.Filled.ContentCopy,
                 label = stringResource(R.string.message_action_copy),

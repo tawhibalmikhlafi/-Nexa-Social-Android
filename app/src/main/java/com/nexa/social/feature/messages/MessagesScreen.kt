@@ -427,8 +427,8 @@ fun MessagesScreen(
                 } else {
                     items(displayedConversations, key = { it.id }) { conversation ->
                         ChatListItem(
-                            conversation = conversation,
-                            draft = drafts[conversation.id],
+                            conversation = if(accountId?.let{draftStore.isLocked(it,conversation.id)}==true)conversation.copy(lastMessagePreview="🔒 محادثة مقفلة") else conversation,
+                            draft = if(accountId?.let{draftStore.isLocked(it,conversation.id)}==true)null else drafts[conversation.id],
                             onSwipe = { actionConversationId=conversation.id;showConversationActions=true },
                             presenceViewModel = presenceViewModel,
                             selectionMode = selectionMode,
