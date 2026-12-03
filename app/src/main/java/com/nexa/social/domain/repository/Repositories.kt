@@ -336,6 +336,7 @@ interface ClipRepository {
     val uploadProgress: Flow<Int> get() = flowOf(0)
     suspend fun fetchClipById(id: String): Clip? = null
     suspend fun loadMore() {}
+    suspend fun profileClips(authorId: String, offset: Int = 0): List<Clip>? = null
     fun observeClips(): Flow<List<Clip>>
     fun observeClip(id: String): Flow<Clip?>
     suspend fun addClip(videoUri: String, caption: String, coverUri: String? = null): Resource<Clip>
