@@ -19,6 +19,8 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
+import androidx.compose.material3.AlertDialog
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -103,6 +105,7 @@ fun EditProfileScreen(
     val saving by viewModel.saving.collectAsStateWithLifecycle()
     val uploadProgress by viewModel.uploadProgress.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val coverPostFailed by viewModel.coverPostFailed.collectAsStateWithLifecycle()
 
     val remoteMode = rememberRemoteMode()
     val snackbarHost = LocalSnackbarHostState.current
@@ -114,6 +117,10 @@ fun EditProfileScreen(
     var displayName by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
     var bio by rememberSaveable { mutableStateOf("") }
+    var city by rememberSaveable { mutableStateOf("") }
+    var website by rememberSaveable { mutableStateOf("") }
+    var confirmExit by remember { mutableStateOf(false) }
+    var available by remember { mutableStateOf<Boolean?>(null) }
     var placeOfOrigin by rememberSaveable { mutableStateOf("") }
     var currentResidence by rememberSaveable { mutableStateOf("") }
     var birthDate by rememberSaveable { mutableStateOf<String?>(null) }
@@ -130,7 +137,7 @@ fun EditProfileScreen(
     var shareCoverToProfile by rememberSaveable { mutableStateOf(false) }
     var coverCaption by rememberSaveable { mutableStateOf("") }
     var coverSelectedForPost by rememberSaveable { mutableStateOf(false) }
-    var prefilled by remember { mutableStateOf(false) }
+    var prefilled by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(user) {
         val current = user
@@ -138,6 +145,8 @@ fun EditProfileScreen(
             displayName = current.displayName
             username = current.username
             bio = current.bio
+            city=current.city.orEmpty()
+            website=current.website.orEmpty()
             placeOfOrigin = current.placeOfOrigin.orEmpty()
             currentResidence = current.currentResidence.orEmpty()
             birthDate = current.birthDate
@@ -154,6 +163,7 @@ fun EditProfileScreen(
     LaunchedEffect(saved) {
         if (saved) {
             val message = when {
+                coverPostFailed -> "تم حفظ الملف، ولكن تعذر نشر الغلاف كمنشور"
                 avatarUri != originalAvatarUri -> photoSavedMessage
                 coverUri != originalCoverUri -> coverSavedMessage
                 else -> savedMessage
@@ -174,6 +184,11 @@ fun EditProfileScreen(
         }
     }
 
+    val dirty=user?.let{u->displayName!=u.displayName||username!=u.username||bio!=u.bio||city!=u.city.orEmpty()||website!=u.website.orEmpty()||avatarUri!=u.avatarUri||coverUri!=u.coverUri||placeOfOrigin!=u.placeOfOrigin.orEmpty()||currentResidence!=u.currentResidence.orEmpty()||birthDate!=u.birthDate||skills!=u.skills.orEmpty()||hobbies!=u.hobbies.orEmpty()}==true
+    val exit:()->Unit={if(!saving){if(prefilled&&dirty&&!saved)confirmExit=true else onBack()}}
+    BackHandler(enabled=true){exit()}
+    LaunchedEffect(username){available=null;if(username.isNotBlank()){delay(350);available=viewModel.usernameAvailable(username)}}
+    if(confirmExit) AlertDialog(onDismissRequest={confirmExit=false},title={Text("تعديلات غير محفوظة")},text={Text("هل تريد الخروج دون حفظ التعديلات؟")},confirmButton={TextButton(onClick={confirmExit=false;onBack()}){Text("خروج دون حفظ")}},dismissButton={TextButton(onClick={confirmExit=false}){Text("متابعة التعديل")}})
     val pickAvatar = rememberImagePicker { uri ->
         uri?.let { avatarUri = it.toString() }
     }
@@ -190,7 +205,7 @@ fun EditProfileScreen(
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
         NexaTopBar(
             title = stringResource(R.string.edit_profile_title),
-            onBack = onBack
+            onBack = exit
         )
 
         Column(
@@ -389,6 +404,7 @@ fun EditProfileScreen(
                 }
             }
 
+            Text("الهوية والنبذة",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
             NexaTextField(
                 value = displayName,
                 onValueChange = { displayName = it },
@@ -403,6 +419,9 @@ fun EditProfileScreen(
                 imeAction = ImeAction.Default
             )
 
+            Text("الموقع والروابط",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+            NexaTextField(value=city,onValueChange={city=it},label="المدينة")
+            NexaTextField(value=website,onValueChange={website=it},label="الموقع الإلكتروني (https://)")
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.extraLarge,
@@ -537,13 +556,14 @@ fun EditProfileScreen(
                 }
             }
 
+            if(available==false)Text("اسم المستخدم غير متاح أو غير صالح",color=MaterialTheme.colorScheme.error)
             NexaPrimaryButton(
                 text = if (saving) {
                     "جارٍ الحفظ..."
                 } else {
                     stringResource(R.string.action_save)
                 },
-                enabled = displayName.isNotBlank() && !saving && !saved,
+                enabled = displayName.isNotBlank() && !saving && !saved && available!=false,
                 onClick = {
                     viewModel.save(
                         displayName = displayName,
@@ -557,7 +577,9 @@ fun EditProfileScreen(
                         currentResidence = currentResidence,
                         birthDate = birthDate,
                         skills = skills,
-                        hobbies = hobbies
+                        hobbies = hobbies,
+                        city = city,
+                        website = website
                     )
                 }
             )
