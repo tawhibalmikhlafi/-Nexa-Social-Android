@@ -18,7 +18,8 @@ data class UserNote(
     val username: String,
     val avatarUrl: String?,
     val visibility: String = "FOLLOWING",
-    val durationHours: Int = 24
+    val durationHours: Int = 24,
+    val expiresAt: String? = null
 )
 
 data class UserNoteInteraction(
@@ -41,7 +42,7 @@ class SupabaseNotesDataSource(
         val token = accessToken() ?: return@withContext emptyList()
         val response = runCatching {
             http.execute(http.authenticatedRequest(
-                "$restUrl/user_notes?select=user_id,note,visibility,duration_hours&expires_at=gt.${encode(Instant.now().toString())}&order=updated_at.desc&limit=50",
+                "$restUrl/user_notes?select=user_id,note,visibility,duration_hours,expires_at&expires_at=gt.${encode(Instant.now().toString())}&order=updated_at.desc&limit=50",
                 token
             ).get().build()).getOrNull()
         }.getOrNull() ?: return@withContext emptyList()
@@ -54,7 +55,7 @@ class SupabaseNotesDataSource(
                 item.takeIf { it.isJsonObject }?.asJsonObject?.let { row ->
                     val id = row.string("user_id") ?: return@let null
                     val note = row.string("note") ?: return@let null
-                    id to Triple(note, row.string("visibility") ?: "FOLLOWING", runCatching { row.get("duration_hours")?.asInt }.getOrNull() ?: 24)
+                    id to (Triple(note, row.string("visibility") ?: "FOLLOWING", runCatching { row.get("duration_hours")?.asInt }.getOrNull() ?: 24) to row.string("expires_at"))
                 }
             }
         }.getOrDefault(emptyList())
@@ -81,7 +82,7 @@ class SupabaseNotesDataSource(
         }.getOrDefault(emptyMap())
         notes.mapNotNull { (id, note) ->
             val profile = profiles[id] ?: return@mapNotNull null
-            UserNote(id, note.first, profile.first, profile.second, profile.third, note.second, note.third)
+            UserNote(id, note.first.first, profile.first, profile.second, profile.third, note.first.second, note.first.third, note.second)
         }
     }
 
