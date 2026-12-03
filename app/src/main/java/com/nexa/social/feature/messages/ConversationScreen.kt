@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -215,6 +216,7 @@ fun ConversationScreen(
     val attachmentUrls by viewModel.attachmentUrls.collectAsStateWithLifecycle()
     val sending by viewModel.sending.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle(initialValue=true)
+    val peerActivity by viewModel.peerActivity.collectAsStateWithLifecycle()
     val loadingOlder by viewModel.loadingOlder.collectAsStateWithLifecycle()
     val hasOlder by viewModel.hasOlder.collectAsStateWithLifecycle()
     var input by rememberSaveable(conversationId,currentUserId) { mutableStateOf("") }
@@ -230,6 +232,10 @@ fun ConversationScreen(
     var editingId by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
     var replyId by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
     var showInfo by remember { mutableStateOf(false) }
+    var forwardMessage by remember{mutableStateOf<Message?>(null)}
+    var forwardBusy by remember{mutableStateOf(false)}
+    var forwardError by remember{mutableStateOf("")}
+    val forwardTargets by viewModel.forwardTargets.collectAsStateWithLifecycle()
     var pinnedId by rememberSaveable(conversationId,currentUserId) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -260,6 +266,12 @@ fun ConversationScreen(
     LaunchedEffect(accountKey,conversationId,pinnedId,draftLoaded){if(accountKey!=null&&draftLoaded)localPrefs.setPinned(accountKey,conversationId,pinnedId)}
     var isRecording by remember { mutableStateOf(false) }
     var isRecordingPaused by remember { mutableStateOf(false) }
+    var shareActivity by rememberSaveable(conversationId){mutableStateOf(true)}
+    var lastInputAt by remember(conversationId){mutableStateOf(0L)}
+    LaunchedEffect(isRemote,online,shareActivity,conversationId){
+        if(isRemote&&online){while(true){val state=when{!shareActivity->"idle";isRecording&&!isRecordingPaused->"recording";input.isNotBlank()&&android.os.SystemClock.elapsedRealtime()-lastInputAt<5000->"typing";else->"idle"};viewModel.activity(state);delay(3500)}}
+    }
+    DisposableEffect(conversationId){onDispose{viewModel.clearActivity()}}
     var recordingSeconds by remember { mutableStateOf(0) }
     val recorderState = remember { mutableStateOf<MediaRecorder?>(null) }
     val recordingFile = remember { mutableStateOf<File?>(null) }
@@ -411,6 +423,7 @@ fun ConversationScreen(
             NexaTopBar(title = stringResource(R.string.chat_screen_title), onBack = onBack)
         }
 
+        if(peerActivity=="typing"||peerActivity=="recording"){Text(if(peerActivity=="typing")conversation?.participant?.displayName.orEmpty()+" يكتب الآن…" else conversation?.participant?.displayName.orEmpty()+" يسجل رسالة صوتية…",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium,modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=4.dp))}
         pinnedMessage?.let{p -> Surface(color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()) { Row(Modifier.padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f).clickable{val index=messages.indexOfFirst{it.id==p.id};if(index>=0)scope.launch{listState.animateScrollToItem(index+messageOffset)}}){Text("📌 رسالة مثبتة على هذا الجهاز",color=androidx.compose.ui.graphics.Color(0xFF80ACFF),style=MaterialTheme.typography.labelSmall);Text(p.text.ifBlank{p.attachmentName?:"مرفق"},maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick={pinnedId=null}){Icon(Icons.Filled.Close,contentDescription="إلغاء التثبيت")}} } }
         if (searchOpen) {
             ConversationSearchPanel(
@@ -667,7 +680,7 @@ fun ConversationScreen(
                     }
                     OutlinedTextField(
                         value = input,
-                        onValueChange = { input = it },
+                        onValueChange = { input = it;lastInputAt=android.os.SystemClock.elapsedRealtime() },
                         placeholder = { Text(stringResource(R.string.conversation_hint_send)) },
                         enabled = canSend && !isRecording && (editingId == null || !sending),
                         maxLines = 5,
@@ -749,13 +762,15 @@ fun ConversationScreen(
         }
     }
 
-    if(showInfo && conversation!=null){ConversationInfoPanel(conversation!!,messages,attachmentUrls,onDismiss={showInfo=false},onSearch={showInfo=false;searchOpen=true},onPin={viewModel.setPinned(!conversation!!.pinnedLocally)},onMute={viewModel.setMuted(!conversation!!.mutedLocally)},onOpenMessage={id->showInfo=false;val idx=messages.indexOfFirst{it.id==id};if(idx>=0)scope.launch{listState.animateScrollToItem(idx+messageOffset)}})}
+    if(showInfo && conversation!=null){ConversationInfoPanel(conversation!!,messages,attachmentUrls,shareActivity=shareActivity,onToggleActivity={shareActivity=!shareActivity},onDismiss={showInfo=false},onSearch={showInfo=false;searchOpen=true},onPin={viewModel.setPinned(!conversation!!.pinnedLocally)},onMute={viewModel.setMuted(!conversation!!.mutedLocally)},onOpenMessage={id->showInfo=false;val idx=messages.indexOfFirst{it.id==id};if(idx>=0)scope.launch{listState.animateScrollToItem(idx+messageOffset)}})}
+    forwardMessage?.let{m->AlertDialog(onDismissRequest={if(!forwardBusy)forwardMessage=null},title={Text("إعادة توجيه النص")},text={Column{Text("سيتم إرسال النص فقط إلى المحادثة التي تختارها.");if(forwardError.isNotBlank())Text(forwardError,color=MaterialTheme.colorScheme.error);LazyColumn(Modifier.heightIn(max=320.dp)){itemsIndexed(forwardTargets,key={_,c->c.id}){_,c->TextButton(enabled=!forwardBusy,onClick={forwardBusy=true;viewModel.forwardText(c.id,m.text){ok->forwardBusy=false;if(ok){forwardMessage=null;Toast.makeText(context,"تم قبول الرسالة للإرسال",Toast.LENGTH_SHORT).show()}else forwardError="تعذر إرسال الرسالة"}}){Text(c.participant.displayName)}}}}},confirmButton={TextButton(enabled=!forwardBusy,onClick={forwardMessage=null}){Text("إغلاق")}})}
     selected?.let { message ->
         MessageActionSheet(
             message = message,
             onDismiss = { selected = null },
             onReply = { editingId?.let{finishEditing()};replyId=message.id;selected=null },
             onPin = { pinnedId=if(pinnedId==message.id)null else message.id;selected=null },
+            onForward = { forwardMessage=message;forwardError="";selected=null },
             onCopy = {
                 if (message.text.isNotBlank()) {
                     clipboard.setText(AnnotatedString(message.text))
@@ -1245,6 +1260,7 @@ private fun MessageActionSheet(
     onDismiss: () -> Unit,
     onReply: () -> Unit,
     onPin: () -> Unit,
+    onForward: () -> Unit,
     onCopy: () -> Unit,
     onReact: (String) -> Unit,
     onEdit: () -> Unit,
@@ -1299,6 +1315,7 @@ private fun MessageActionSheet(
         NexaOptionRow(icon=Icons.Filled.Star,label="تثبيت / إلغاء التثبيت على هذا الجهاز",onClick=onPin)
 
         if (message.text.isNotBlank()) {
+            NexaOptionRow(icon=Icons.Filled.Reply,label="إعادة توجيه النص",onClick=onForward)
             NexaOptionRow(
                 icon = Icons.Filled.ContentCopy,
                 label = stringResource(R.string.message_action_copy),

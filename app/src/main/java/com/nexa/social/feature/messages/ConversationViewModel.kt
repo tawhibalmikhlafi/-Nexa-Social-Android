@@ -188,6 +188,17 @@ class ConversationViewModel(
         _failure.value = null
     }
 
+    private val _peerActivity=MutableStateFlow("idle")
+    val peerActivity=_peerActivity.asStateFlow()
+    suspend fun activity(state:String?){
+        _peerActivity.value=messageRepository.exchangeActivity(conversationId,state)?:"idle"
+    }
+    fun clearActivity(){_peerActivity.value="idle";viewModelScope.launch{messageRepository.exchangeActivity(conversationId,"idle")}}
+    val forwardTargets=messageRepository.observeConversations().map{list->list.filter{it.id!=conversationId&&!it.archivedLocally}}.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),emptyList())
+    fun forwardText(target:String,text:String,onComplete:(Boolean)->Unit){
+        if(text.isBlank()||forwardTargets.value.none{it.id==target}){onComplete(false);return}
+        viewModelScope.launch{onComplete(messageRepository.sendMessage(target,text) is Resource.Success<*>)}
+    }
     fun setPinned(value:Boolean){viewModelScope.launch{messageRepository.setPinned(conversationId,value)}}
     fun setMuted(value:Boolean){viewModelScope.launch{messageRepository.setMuted(conversationId,value)}}
     fun retrySync(){viewModelScope.launch{messageRepository.refresh()}}

@@ -12,7 +12,7 @@ import com.nexa.social.domain.model.Conversation
 import com.nexa.social.domain.model.Message
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun ConversationInfoPanel(conversation:Conversation,messages:List<Message>,attachmentUrls:Map<String,String>,onDismiss:()->Unit,onSearch:()->Unit,onPin:()->Unit,onMute:()->Unit,onOpenMessage:(String)->Unit){
+@Composable internal fun ConversationInfoPanel(conversation:Conversation,messages:List<Message>,attachmentUrls:Map<String,String>,shareActivity:Boolean,onToggleActivity:()->Unit,onDismiss:()->Unit,onSearch:()->Unit,onPin:()->Unit,onMute:()->Unit,onOpenMessage:(String)->Unit){
     var filter by remember{mutableStateOf("MEDIA")}
     val filtered=remember(messages,filter){messages.filter{!it.isDeleted&&when(filter){
         "MEDIA"->it.attachmentMime?.let{m->m.startsWith("image/")||m.startsWith("video/")}==true
@@ -26,6 +26,7 @@ import com.nexa.social.domain.model.Message
             Text(conversation.participant.displayName,style=MaterialTheme.typography.headlineSmall)
             Text("@"+conversation.participant.username)
             Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){OutlinedButton(onClick=onPin){Text(if(conversation.pinnedLocally)"إلغاء التثبيت" else "تثبيت")};OutlinedButton(onClick=onMute){Text(if(conversation.mutedLocally)"إلغاء الكتم" else "كتم")};TextButton(onClick=onSearch){Text("بحث")}}
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("مشاركة حالة الكتابة والتسجيل");Switch(checked=shareActivity,onCheckedChange={onToggleActivity()})}
             Text("الوسائط والرسائل المحمّلة",style=MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement=Arrangement.spacedBy(3.dp)){listOf("MEDIA" to "صور وفيديو","AUDIO" to "صوت","FILES" to "ملفات").forEach{(k,l)->FilterChip(selected=filter==k,onClick={filter=k},label={Text(l)})}}
             Row(horizontalArrangement=Arrangement.spacedBy(3.dp)){listOf("LINKS" to "روابط","STAR" to "مميزة").forEach{(k,l)->FilterChip(selected=filter==k,onClick={filter=k},label={Text(l)})}}

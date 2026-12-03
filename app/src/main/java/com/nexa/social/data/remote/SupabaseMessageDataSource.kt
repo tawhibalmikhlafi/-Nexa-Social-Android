@@ -254,6 +254,13 @@ class SupabaseMessageDataSource(
         )
     }
 
+    suspend fun exchangeActivity(conversationId:String,state:String?):String? {
+        val token=accessToken()?:return null
+        val body=JsonObject().apply{addProperty("p_conversation",conversationId);state?.let{addProperty("p_state",it)}}
+        val response=execute(http.authenticatedRequest("$restUrl/rpc/nexa_chat_activity",token).post(http.jsonBody(body)).build())?:return null
+        if(!response.successful)return null
+        return runCatching{JsonParser.parseString(response.body).asString}.getOrNull()
+    }
     suspend fun startConversation(uid: String, participantId: String, conversationId: String = Ids.newId()): String? {
         val token = accessToken() ?: return null
         val userA = if (uid < participantId) uid else participantId

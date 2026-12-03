@@ -339,6 +339,11 @@ class MessageRepositoryImpl(
         return Resource.Success(message)
     }
 
+    override suspend fun exchangeActivity(conversationId:String,state:String?):String? {
+        val session=prefs.session.first()
+        if(session !is SessionState.RemoteAccount)return null
+        return remote?.exchangeActivity(conversationId,state)
+    }
     override suspend fun resolveAttachmentUrl(message: Message): String? {
         val path = message.attachmentPath ?: return null
         if (path.contains("://")) return path
