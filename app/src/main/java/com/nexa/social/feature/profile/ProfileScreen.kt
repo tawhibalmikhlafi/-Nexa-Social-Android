@@ -66,6 +66,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -242,9 +245,35 @@ fun ProfileScreen(
             ownerAdminDataSource?.isUserVerified(profile.id) == true
         } ?: false
     }
-    val showOwnerTools = viewModel.isSelf || isOwnProfile
+    val showOwnerTools = isOwnProfile
+    val container = rememberAppContainer()
+    var overview by remember(current?.id) { mutableStateOf<com.google.gson.JsonObject?>(null) }
+    var profileRefresh by remember(current?.id) { mutableIntStateOf(0) }
+    var gridPosts by rememberSaveable(current?.id) { mutableStateOf(false) }
+    var previewVisitor by rememberSaveable(current?.id) { mutableStateOf(false) }
+    var showArchive by remember { mutableStateOf(false) }
+    var showPostAction by remember { mutableStateOf<Post?>(null) }
+    var actionBusy by remember { mutableStateOf(false) }
+    var reelRows by remember(current?.id) { mutableStateOf<List<com.nexa.social.domain.model.Clip>?>(null) }
+    var reelLoading by remember(current?.id) { mutableStateOf(false) }
+    var reelMore by remember(current?.id) { mutableStateOf(true) }
+    val isPlatformOwner = overview?.get("is_owner")?.asBoolean == true
+    val canViewContent = showOwnerTools || (overview?.get("can_view")?.asBoolean ?: (!remoteMode && current?.isPrivateAccount != true))
+    val canMessageProfile = canMessage && (overview?.get("can_message")?.asBoolean ?: !remoteMode)
+    val pinnedIds = overview?.getAsJsonArray("pinned")?.map { it.asString }?.toSet().orEmpty()
+    val profilePosts = posts.sortedWith(compareByDescending<Post> { it.id in pinnedIds }.thenByDescending { it.createdAt })
+    LaunchedEffect(current?.id,profileRefresh, isFollowing) {
+        val id=current?.id ?: return@LaunchedEffect
+        overview=ownerAdminDataSource?.profileOverview(id)
+    }
+    LaunchedEffect(current?.id,selectedTab,canViewContent,profileRefresh) {
+        if(selectedTab==2 && canViewContent && current!=null){
+            reelLoading=true
+            try { reelRows=container.clipRepository.profileClips(current.id,0);reelMore=(reelRows?.size ?: 0)>=30 } finally { reelLoading=false }
+        }
+    }
 
-    if (!showOwnerTools && selectedTab > 1) {
+    if (!showOwnerTools && selectedTab == 3) {
         selectedTab = 0
     }
 
@@ -340,6 +369,8 @@ fun ProfileScreen(
     }
 
     val profileBlocked = current.id in blockedIds
+    val ownerActions = showOwnerTools && !previewVisitor
+    val allowedContent = canViewContent && !profileBlocked
     val blockProfile: () -> Unit = {
         if (!blockBusy && !showOwnerTools && !isOwnProfile) {
             scope.launch {
@@ -429,7 +460,7 @@ fun ProfileScreen(
                     MenuEntry("استوديو Nexa", Icons.Filled.AutoAwesome, onOpenStudio)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MenuEntry("الإعدادات", Icons.Filled.Settings, onSettings)
-                    if (showOwnerTools && current.id == "b81639ff-c669-416e-8a58-452710658bd2") {
+                    if (showOwnerTools && isPlatformOwner) {
                         MenuEntry("لوحة مالك Nexa", Icons.Filled.AdminPanelSettings, onOpenOwnerDashboard)
                     }
                 }
@@ -524,6 +555,15 @@ fun ProfileScreen(
         }
     }
 
+    if(showArchive && ownerActions) ProfileArchiveDialog(ownerAdminDataSource,onDismiss={showArchive=false},onChanged={profileRefresh++})
+    showPostAction?.let { post ->
+        AlertDialog(onDismissRequest={if(!actionBusy)showPostAction=null},title={Text("إدارة المنشور")},text={
+            Column {
+                TextButton(enabled=!actionBusy,onClick={scope.launch{actionBusy=true;try{val ok=ownerAdminDataSource?.profilePostAction(post.id,if(post.id in pinnedIds)"UNPIN" else "PIN")==true;if(ok){profileRefresh++;showPostAction=null}else snackbarHost?.showSnackbar("تعذر التثبيت؛ الحد ثلاثة منشورات")}finally{actionBusy=false}}}){Text(if(post.id in pinnedIds)"إلغاء التثبيت" else "تثبيت على الملف")}
+                TextButton(enabled=!actionBusy,onClick={scope.launch{actionBusy=true;try{if(ownerAdminDataSource?.profilePostAction(post.id,"ARCHIVE")==true){profileRefresh++;showPostAction=null;snackbarHost?.showSnackbar("تمت الأرشفة")}else snackbarHost?.showSnackbar("تعذرت الأرشفة")}finally{actionBusy=false}}}){Text("نقل إلى الأرشيف")}
+            }
+        },confirmButton={TextButton(enabled=!actionBusy,onClick={showPostAction=null}){Text("إغلاق")}})
+    }
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
@@ -531,15 +571,6 @@ fun ProfileScreen(
         horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm),
         verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
     ) {
-        if (current.id == "b81639ff-c669-416e-8a58-452710658bd2") {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Button(onClick = onOpenOwnerDashboard, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Filled.AdminPanelSettings, contentDescription = null)
-                    Text("لوحة مالك Nexa")
-                }
-            }
-        }
-
         // 1. Top Bar Header
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(
@@ -718,18 +749,13 @@ fun ProfileScreen(
                         )
                     }
 
-                    if (showOwnerTools) {
+                    if (ownerActions) {
                         Row(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(NexaSpacing.md),
                             horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
                         ) {
-                            CoverActionChip(
-                                icon = Icons.Filled.Edit,
-                                label = stringResource(R.string.profile_edit_cover),
-                                onClick = onEditProfile
-                            )
                             CoverActionChip(
                                 icon = Icons.Filled.Add,
                                 label = stringResource(R.string.profile_add_story),
@@ -805,10 +831,9 @@ fun ProfileScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (ownerBadgeVerified) {
-                                    NexaVerifiedBadge(size = 19.dp)
-                                }
+                                if (ownerBadgeVerified) NexaVerifiedBadge(size = 19.dp)
                             }
+                            if(isPlatformOwner) Text("مالك نيكسا", color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold)
                             profileStatusLabel?.let { statusLabel ->
                                 Surface(
                                     color = MaterialTheme.colorScheme.secondaryContainer,
@@ -898,9 +923,7 @@ fun ProfileScreen(
                         !current.currentResidence.isNullOrBlank() ||
                         !current.birthDate.isNullOrBlank() ||
                         current.skills.orEmpty().isNotEmpty() || current.hobbies.orEmpty().isNotEmpty()
-                    if (hasPersonalDetails &&
-                        (!current.isPrivateAccount || isFollowing || showOwnerTools)
-                    ) {
+                    if (hasPersonalDetails && allowedContent && selectedTab == 4) {
                         Spacer(Modifier.height(NexaSpacing.sm))
                         Card(
                             modifier = Modifier.fillMaxWidth(),
@@ -920,7 +943,7 @@ fun ProfileScreen(
                                 current.currentResidence?.takeIf { it.isNotBlank() }?.let { value ->
                                     ProfileDetailRow("مكان الإقامة", value, Icons.Filled.Home)
                                 }
-                                current.birthDate?.takeIf { it.isNotBlank() }?.let { value ->
+                                current.birthDate?.takeIf { it.isNotBlank() && ownerActions }?.let { value ->
                                     val birthLabel = remember(value) {
                                         runCatching {
                                             LocalDate.parse(value)
@@ -1001,7 +1024,7 @@ fun ProfileScreen(
                             NexaPrimaryButton(text = stringResource(R.string.action_follow), onClick = viewModel::toggleFollow, enabled = !followBusy, loading = followBusy)
                         }
                     }
-                    if (canMessage) {
+                    if (canMessageProfile) {
                         Box(modifier = Modifier.weight(1f)) {
                             NexaSecondaryButton(text = stringResource(R.string.profile_message), onClick = viewModel::startConversation, icon = Icons.AutoMirrored.Filled.Chat, enabled = !messageBusy)
                         }
@@ -1020,41 +1043,25 @@ fun ProfileScreen(
             }
         }
 
-        // 5. Shortcuts
-        if (showOwnerTools) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(modifier = Modifier.padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.sm)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
-                        LargeShortcutCard(title = stringResource(R.string.profile_subscriptions), icon = Icons.Filled.AutoAwesome, modifier = Modifier.weight(1f), onClick = onOpenLabs, color = neonPurple)
-                        LargeShortcutCard(title = stringResource(R.string.profile_analytics), icon = Icons.AutoMirrored.Filled.Launch, modifier = Modifier.weight(1f), onClick = onOpenStudio, color = neonBlue)
-                    }
-                    Spacer(Modifier.height(NexaSpacing.sm))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
-                        LargeShortcutCard(title = "تفاصيل الملف الشخصي", icon = Icons.Filled.Person, modifier = Modifier.weight(1f), onClick = onOpenProfileDetails, color = neonPurple)
-                        LargeShortcutCard(
-                            title = stringResource(R.string.post_share),
-                            icon = Icons.Filled.Share,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                if (!sharePost(context, current.id, current.displayName)) {
-                                    scope.launch { snackbarHost?.showSnackbar(shareFailedMessage) }
-                                }
-                            },
-                            color = neonBlue
-                        )
-                    }
-                    if (!remoteMode) {
-                        Spacer(Modifier.height(NexaSpacing.sm))
-                        LocalDataBanner(text = stringResource(R.string.notice_local_account))
-                    }
-                }
+        if (allowedContent) item(span = { GridItemSpan(maxLineSpan) }) {
+            ProfileOverviewCard(current, overview, ownerActions, onOpenAchievements, onOpenProfileDetails)
+        }
+        if(ownerActions) item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick={showArchive=true},modifier=Modifier.weight(1f)){Text("الأرشيف")}
+                OutlinedButton(onClick={previewVisitor=true},modifier=Modifier.weight(1f)){Text("معاينة الزائر")}
+                OutlinedButton(onClick={launchProfileShare(false)},modifier=Modifier.weight(1f)){Text("مشاركة")}
             }
         }
+        if(previewVisitor) item(span = { GridItemSpan(maxLineSpan) }) {
+            TextButton(onClick={previewVisitor=false},modifier=Modifier.fillMaxWidth()){Text("إنهاء معاينة التصميم")}
+        }
 
+        if(ownerActions && !remoteMode) item(span={GridItemSpan(maxLineSpan)}){LocalDataBanner(text=stringResource(R.string.notice_local_account))}
         // 6. Tabs
         item(span = { GridItemSpan(maxLineSpan) }) {
             ScrollableTabRow(
-                selectedTabIndex = selectedTab,
+                selectedTabIndex = when(selectedTab){4->3;3->4;else->selectedTab},
                 containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.primary,
                 edgePadding = NexaSpacing.lg,
@@ -1062,8 +1069,9 @@ fun ProfileScreen(
             ) {
                 Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text(stringResource(R.string.profile_posts), fontWeight = FontWeight.Bold) })
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(stringResource(R.string.profile_photos), fontWeight = FontWeight.Bold) })
-                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(stringResource(R.string.profile_no_videos), fontWeight = FontWeight.Bold) }) 
-                if (showOwnerTools) {
+                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("الريلز", fontWeight = FontWeight.Bold) }) 
+                Tab(selected = selectedTab == 4,onClick={selectedTab=4},text={Text("حول")})
+                if (ownerActions) {
                     Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text(stringResource(R.string.profile_saved_tab), fontWeight = FontWeight.Bold) })
                     Tab(
                         selected = false,
@@ -1077,7 +1085,7 @@ fun ProfileScreen(
         // 7. Tab Content (Fixed spacing & empty state so no large black space appears)
         when (selectedTab) {
             0 -> {
-                if (showOwnerTools) {
+                if (ownerActions) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Box(
                             modifier = Modifier
@@ -1098,7 +1106,7 @@ fun ProfileScreen(
                     }
                 }
                 
-                val isLockedPrivateProfile = !showOwnerTools && current.isPrivateAccount && !isFollowing
+                val isLockedPrivateProfile = !allowedContent
                 if (isLockedPrivateProfile) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Column(
@@ -1122,59 +1130,47 @@ fun ProfileScreen(
                         }
                     }
                 } else {
-                    items(posts, key = { it.id }) { post ->
-                        ProfilePostGridItem(
-                            post = post,
-                            onOpenPost = { onOpenPost(post.id) },
-                            onLike = { viewModel.toggleLike(post.id) },
-                            onComment = { onOpenPost(post.id) }
-                        )
+                    item(span={GridItemSpan(maxLineSpan)}) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            FilterChip(selected=!gridPosts,onClick={gridPosts=false},label={Text("قائمة")})
+                            FilterChip(selected=gridPosts,onClick={gridPosts=true},label={Text("شبكة")})
+                        }
+                    }
+                    items(profilePosts,key={it.id},span={GridItemSpan(if(gridPosts)1 else maxLineSpan)}){post->
+                        Column {
+                            if(post.id in pinnedIds) Text("📌 منشور مثبت",color=MaterialTheme.colorScheme.primary,modifier=Modifier.padding(8.dp))
+                            if(gridPosts) ProfilePostGridItem(post,{onOpenPost(post.id)},{viewModel.toggleLike(post.id)},{onOpenPost(post.id)})
+                            else com.nexa.social.ui.components.PostCard(post=post,onLike={viewModel.toggleLike(post.id)},onReaction={viewModel.toggleLike(post.id,it)},onComment={onOpenPost(post.id)},onShare={com.nexa.social.ui.share.requestPostShare(post.id,post.text)},onSave={viewModel.toggleSave(post.id)},onOpenPost={onOpenPost(post.id)})
+                            if(ownerActions && remoteMode) TextButton(onClick={showPostAction=post},modifier=Modifier.fillMaxWidth()){Text("إدارة المنشور")}
+                        }
                     }
                 }
             }
             1 -> {
-                if (photos.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Box(modifier = Modifier.padding(vertical = NexaSpacing.xl)) {
-                            NexaEmptyState(
-                                icon = Icons.Filled.GridView,
-                                title = stringResource(R.string.profile_empty_photos),
-                                body = stringResource(R.string.create_add_image)
-                            )
-                        }
-                    }
-                } else {
-                    items(photos, key = { "photo_${it.id}" }) { post ->
-                        val imageUrl = post.imageUris.firstOrNull() ?: post.imageUri
-                        if (!imageUrl.isNullOrBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(horizontal = NexaSpacing.xs)
-                                    .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onOpenPost(post.id) }
-                            ) {
-                                AsyncImage(
-                                    model = imageUrl,
-                                    contentDescription = null,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
-                        }
-                    }
+                val pictures=if(allowedContent) photos.flatMap{p->p.allImages().mapIndexed{idx,url->Triple(p.id,idx,url)}} else emptyList()
+                if(pictures.isEmpty()) item(span={GridItemSpan(maxLineSpan)}){NexaEmptyState(icon=Icons.Filled.GridView,title=if(allowedContent)"لا توجد صور" else "المحتوى غير متاح",body="")}
+                items(pictures,key={"photo_"+it.first+"_"+it.second}){(id,idx,url)->
+                    AsyncImage(model=url,contentDescription="صورة منشور",modifier=Modifier.padding(3.dp).aspectRatio(1f).clip(RoundedCornerShape(8.dp)).clickable{fullImageUri=url;fullImageTitle="صورة منشور"},contentScale=ContentScale.Crop)
                 }
             }
             2 -> {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Box(modifier = Modifier.padding(vertical = NexaSpacing.xl)) {
-                        NexaEmptyState(
-                            icon = Icons.Filled.PlayArrow,
-                            title = stringResource(R.string.profile_no_videos),
-                            body = stringResource(R.string.profile_videos_body)
-                        )
+                if(!allowedContent) item(span={GridItemSpan(maxLineSpan)}){Text("المحتوى غير متاح",modifier=Modifier.padding(16.dp))}
+                else {
+                    if(reelLoading)item(span={GridItemSpan(maxLineSpan)}){CircularProgressIndicator(Modifier.padding(20.dp))}
+                    if(!reelLoading && reelRows==null)item(span={GridItemSpan(maxLineSpan)}){TextButton(onClick={profileRefresh++}){Text("تعذر التحميل • إعادة المحاولة")}}
+                    if(reelRows?.isEmpty()==true)item(span={GridItemSpan(maxLineSpan)}){Text("لا توجد ريلز منشورة",modifier=Modifier.padding(16.dp))}
+                    items(reelRows.orEmpty(),key={"clip_"+it.id}){clip->
+                        Box(Modifier.aspectRatio(.72f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable{DeepLinkRouter.handle(Uri.parse(DeepLinkRouter.clipLink(clip.id)))},contentAlignment=Alignment.Center){
+                            if(!clip.coverUrl.isNullOrBlank()) AsyncImage(clip.coverUrl,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+                            Icon(Icons.Filled.PlayArrow,"تشغيل",tint=Color.White,modifier=Modifier.size(36.dp))
+                            Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth(),color=Color.Black.copy(alpha=.65f)){Text("▶ "+clip.viewCount+"   ♥ "+clip.likeCount,color=Color.White,modifier=Modifier.padding(6.dp))}
+                        }
                     }
+                    if(reelMore && !reelLoading && !reelRows.isNullOrEmpty())item(span={GridItemSpan(maxLineSpan)}){TextButton(onClick={scope.launch{reelLoading=true;try{val next=container.clipRepository.profileClips(current.id,reelRows.orEmpty().size);if(next!=null){reelRows=(reelRows.orEmpty()+next).distinctBy{it.id};reelMore=next.size>=30}}finally{reelLoading=false}}}){Text("تحميل المزيد")}}
                 }
+            }
+            4 -> {
+                if(allowedContent && profileExperienceDataSource!=null)item(span={GridItemSpan(maxLineSpan)}){ProfileExperiencePanel(current.id,ownerActions,profileExperienceDataSource)}
             }
             3 -> {
                 if (savedPosts.isEmpty()) {
@@ -1200,74 +1196,7 @@ fun ProfileScreen(
             }
         }
 
-        // 8. Bottom Sections (Activity & Interactions)
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(modifier = Modifier.padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.md)) {
-                if (showOwnerTools && notifications.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(text = stringResource(R.string.profile_activity_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(text = stringResource(R.string.profile_activity_all), style = MaterialTheme.typography.labelMedium, color = neonPurple, modifier = Modifier.clickable { onOpenNotifications() })
-                    }
-                    Spacer(Modifier.height(NexaSpacing.xs))
-                    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = darkCardBg)) {
-                        Column(modifier = Modifier.padding(NexaSpacing.md)) {
-                            notifications.take(2).forEach { notif ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
-                                ) {
-                                    Icon(Icons.Filled.Notifications, contentDescription = null, tint = neonPurple, modifier = Modifier.size(18.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(text = notif.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(text = TimeUtils.relativeFromNow(notif.timestamp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(NexaSpacing.md))
-                }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(text = stringResource(R.string.profile_interaction), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(text = stringResource(R.string.profile_activity_all), style = MaterialTheme.typography.labelMedium, color = neonPurple, modifier = Modifier.clickable { onOpenNotifications() })
-                }
-                Spacer(Modifier.height(NexaSpacing.xs))
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = darkCardBg)) {
-                    Column(modifier = Modifier.padding(NexaSpacing.md)) {
-                        if (notifications.isNotEmpty()) {
-                            val latestNotif = notifications.first()
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
-                            ) {
-                                Icon(Icons.Filled.Favorite, contentDescription = null, tint = Color.Red, modifier = Modifier.size(18.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = latestNotif.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(text = TimeUtils.relativeFromNow(latestNotif.timestamp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        } else {
-                            Text(stringResource(R.string.no_interactions_yet), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
