@@ -31,11 +31,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelfImprovement
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -82,16 +82,12 @@ import com.nexa.social.ui.components.NexaAvatar
 import com.nexa.social.ui.components.NexaCard
 import com.nexa.social.ui.components.NexaConfirmDialog
 import com.nexa.social.ui.components.NexaEmptyState
-import com.nexa.social.ui.components.NexaInfoBanner
 import com.nexa.social.ui.components.NexaWordmark
 import com.nexa.social.ui.components.PostCard
 import com.nexa.social.ui.share.sharePost
 import com.nexa.social.ui.theme.NexaRadius
 import com.nexa.social.ui.theme.NexaSpacing
 import kotlinx.coroutines.launch
-import com.nexa.social.feature.labs.rememberLabsTime
-import java.time.Instant
-import java.time.ZoneId
 
 @Composable
 fun HomeScreen(
@@ -110,11 +106,7 @@ fun HomeScreen(
 ) {
     val feed by viewModel.feed.collectAsStateWithLifecycle()
     val stories by viewModel.storyGroups.collectAsStateWithLifecycle()
-    val nextGathering by viewModel.nextGathering.collectAsStateWithLifecycle()
     val unread by viewModel.unreadCount.collectAsStateWithLifecycle()
-    val wellbeing by viewModel.wellbeingPlan.collectAsStateWithLifecycle()
-    val now by rememberLabsTime(30_000)
-    val quiet = wellbeing.isQuietAt(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).hour)
     val userId by viewModel.userId.collectAsStateWithLifecycle()
 
     var postToDelete by remember { mutableStateOf<Post?>(null) }
@@ -149,7 +141,7 @@ fun HomeScreen(
     ) {
         item(key = "home_header") {
             HomeHeader(
-                unread = if (quiet || wellbeing.focusMode) 0 else unread,
+                unread = unread,
                 onOpenLabs = onOpenLabs,
                 onSearch = onSearch,
                 onNotifications = onNotifications
@@ -165,56 +157,16 @@ fun HomeScreen(
             }
         }
 
-        item {
+        // Keep the social feed intact regardless of wellbeing preferences.
+        // Focus and intention remain available in Wellbeing, not as blocking home banners.
+        item(key = "home_stories") {
+            StoryTray(stories = stories, onCreateStory = onCreateStory, onOpenStory = onOpenStory)
+        }
+        item(key = "home_composer") {
             CreatePostCard(
                 onCreatePost = onCreatePost,
                 modifier = Modifier.padding(horizontal = NexaSpacing.lg)
             )
-        }
-
-        if (wellbeing.focusMode || quiet) {
-            item {
-                NexaInfoBanner(
-                    text = stringResource(
-                        if (wellbeing.focusMode) R.string.wellbeing_focus_active else R.string.wellbeing_quiet_active
-                    ),
-                    icon = Icons.Filled.SelfImprovement,
-                    modifier = Modifier.padding(horizontal = NexaSpacing.lg)
-                )
-            }
-        }
-        if (wellbeing.mindfulReminders && wellbeing.dailyIntention.isNotBlank()) {
-            item {
-                NexaCard(
-                    onClick = onOpenWellbeing,
-                    modifier = Modifier.padding(horizontal = NexaSpacing.lg)
-                ) {
-                    Text(
-                        stringResource(R.string.wellbeing_intention_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(wellbeing.dailyIntention, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        stringResource(R.string.wellbeing_daily_target, wellbeing.dailyGoalMinutes),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-        }
-        if (!wellbeing.focusMode) {
-            item {
-                StoryTray(stories = stories, onCreateStory = onCreateStory, onOpenStory = onOpenStory)
-            }
-            nextGathering?.takeUnless { it.isPast(now) }?.let { gathering ->
-                item {
-                    UpcomingGatheringCard(
-                        gathering = gathering,
-                        onOpen = onOpenGatherings,
-                        modifier = Modifier.padding(horizontal = NexaSpacing.lg)
-                    )
-                }
-            }
         }
 
         item(key = "feed_section_title") {
@@ -435,7 +387,7 @@ private fun StoryTray(
 /** A short create tile when no stories exist; never repeat "قصتك" in a heading. */
 @Composable
 private fun CreateStoryTile(compact: Boolean, onClick: () -> Unit) {
-    val height = if (compact) 88.dp else 138.dp
+    val height = if (compact) 82.dp else 126.dp
     val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = Modifier
@@ -492,7 +444,7 @@ private fun StoryPreviewTile(group: StoryGroup, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .width(102.dp)
-            .height(138.dp)
+            .height(126.dp)
             .clip(shape)
             .background(
                 Brush.verticalGradient(
@@ -572,68 +524,51 @@ private fun CreatePostCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(26.dp)
-    Box(
+    val shape = RoundedCornerShape(18.dp)
+    Row(
         modifier = modifier.fillMaxWidth()
             .clip(shape)
-            .background(
-                Brush.horizontalGradient(
-                    listOf(colors.primaryContainer, colors.primaryContainer, colors.secondaryContainer)
-                )
-            )
-            .border(1.dp, colors.primary.copy(alpha = 0.18f), shape)
-            .clickable(role = Role.Button, onClick = onCreatePost),
+            .background(colors.surface)
+            .border(1.dp, colors.outline.copy(alpha = 0.7f), shape)
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Native vector detail: decorative only, scales with card height and layout width.
-        Canvas(Modifier.matchParentSize()) {
-            val color = colors.primary
-            val end = if (layoutDirection == LayoutDirection.Rtl) 0.10f else 0.90f
-            val point = Offset(size.width * end, -size.height * 0.04f)
-            listOf(34.dp, 56.dp, 82.dp).forEachIndexed { index, line ->
-                drawCircle(
-                    color = color.copy(alpha = 0.12f - index * 0.02f),
-                    radius = line.toPx(),
-                    center = point,
-                    style = Stroke(width = 1.dp.toPx()),
+        Surface(
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = onCreatePost),
+            shape = RoundedCornerShape(14.dp),
+            color = colors.surfaceVariant,
+            contentColor = colors.onSurface
+        ) {
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Filled.Edit, contentDescription = null,
+                    tint = colors.primary, modifier = Modifier.size(22.dp))
+                Text(
+                    stringResource(R.string.home_create_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 98.dp).padding(NexaSpacing.lg),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(NexaSpacing.md),
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = colors.primaryContainer,
+            contentColor = colors.onPrimaryContainer
         ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = colors.primary,
-                contentColor = colors.onPrimary,
-            ) {
-                Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(22.dp))
-                }
+            IconButton(onClick = onCreatePost, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.AddPhotoAlternate,
+                    contentDescription = stringResource(R.string.feed_compose_title),
+                    modifier = Modifier.size(25.dp))
             }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(NexaSpacing.xs),
-            ) {
-                Text(
-                    stringResource(R.string.feed_compose_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.onPrimaryContainer,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    stringResource(R.string.home_create_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onPrimaryContainer,
-                )
-            }
-            Icon(
-                Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = null,
-                tint = colors.onPrimaryContainer,
-                modifier = Modifier.size(21.dp),
-            )
         }
     }
 }
