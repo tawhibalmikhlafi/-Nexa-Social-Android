@@ -27,7 +27,8 @@ class ConversationViewModel(
     private val conversationId: String,
     private val messageRepository: MessageRepository,
     private val safetyRepository: SafetyRepository,
-    preferences: PreferenceStorage
+    preferences: PreferenceStorage,
+    val online: kotlinx.coroutines.flow.Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
 ) : ViewModel() {
 
     val conversation: StateFlow<Conversation?> = messageRepository.observeConversation(conversationId)
@@ -204,7 +205,8 @@ class ConversationViewModel(
                     conversationId = conversationId,
                     messageRepository = container.messageRepository,
                     safetyRepository = container.safetyRepository,
-                    preferences = container.preferenceStorage
+                    preferences = container.preferenceStorage,
+                    online = container.isOnline
                 )
             }
         }

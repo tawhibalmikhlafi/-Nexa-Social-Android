@@ -1022,7 +1022,10 @@ class MessageRepositoryImpl(
                 val input = context.contentResolver.openInputStream(uri)
                     ?: return@withContext null
                 input.use { source ->
-                    target.outputStream().use { sink -> source.copyTo(sink) }
+                    target.outputStream().use { sink ->
+                        val buffer=ByteArray(8192);var total=0L
+                        while(true){val count=source.read(buffer);if(count<0)break;total+=count;if(total>25L*1024L*1024L)throw IOException("attachment too large");sink.write(buffer,0,count)}
+                    }
                 }
                 if (target.length() == 0L) {
                     target.delete()

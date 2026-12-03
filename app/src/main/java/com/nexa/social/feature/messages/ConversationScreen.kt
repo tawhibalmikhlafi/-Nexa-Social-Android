@@ -21,6 +21,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -212,9 +214,10 @@ fun ConversationScreen(
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     val attachmentUrls by viewModel.attachmentUrls.collectAsStateWithLifecycle()
     val sending by viewModel.sending.collectAsStateWithLifecycle()
+    val online by viewModel.online.collectAsStateWithLifecycle(initialValue=true)
     val loadingOlder by viewModel.loadingOlder.collectAsStateWithLifecycle()
     val hasOlder by viewModel.hasOlder.collectAsStateWithLifecycle()
-    var input by rememberSaveable(conversationId) { mutableStateOf("") }
+    var input by rememberSaveable(conversationId,currentUserId) { mutableStateOf("") }
     var attachmentUri by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
     var attachmentKind by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
     var showAttachmentMenu by remember { mutableStateOf(false) }
@@ -227,7 +230,7 @@ fun ConversationScreen(
     var editingId by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
     var replyId by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
     var showInfo by remember { mutableStateOf(false) }
-    var pinnedId by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
+    var pinnedId by rememberSaveable(conversationId,currentUserId) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
@@ -246,6 +249,15 @@ fun ConversationScreen(
     BackHandler(enabled = searchOpen) { closeSearch() }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val chatAudio = rememberChatAudio()
+    val localPrefs = remember(context.applicationContext){ChatLocalPreferences(context.applicationContext)}
+    val accountKey = currentUserId ?: if(!isRemote&&canSend) "local" else null
+    var draftLoaded by remember(conversationId,accountKey){mutableStateOf(false)}
+    LaunchedEffect(accountKey,conversationId){
+        if(accountKey!=null){if(input.isBlank())input=localPrefs.read(accountKey,conversationId);pinnedId=localPrefs.pinned(accountKey,conversationId);draftLoaded=true}
+    }
+    LaunchedEffect(accountKey,conversationId,input,editingId,draftLoaded){if(accountKey!=null&&draftLoaded&&editingId==null){localPrefs.write(accountKey,conversationId,input)}}
+    LaunchedEffect(accountKey,conversationId,pinnedId,draftLoaded){if(accountKey!=null&&draftLoaded)localPrefs.setPinned(accountKey,conversationId,pinnedId)}
     var isRecording by remember { mutableStateOf(false) }
     var isRecordingPaused by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableStateOf(0) }
@@ -295,15 +307,8 @@ fun ConversationScreen(
         isRecordingPaused = false
         recordingSeconds = 0
         if (send && file != null && file.exists() && file.length() > 0L) {
-            viewModel.send("", Uri.fromFile(file).toString()) { successful ->
-                // A private backup is now owned by the repository even for offline sends.
-                if (successful) file.delete()
-                else {
-                    attachmentUri = Uri.fromFile(file).toString()
-                    attachmentKind = "audio"
-                    Toast.makeText(context, R.string.chat_voice_retry, Toast.LENGTH_LONG).show()
-                }
-            }
+            attachmentUri=Uri.fromFile(file).toString()
+            attachmentKind="audio"
         } else file?.delete()
     }
 
@@ -326,6 +331,8 @@ fun ConversationScreen(
         }
     }
 
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){attachmentUri=uri.toString();attachmentKind="file"}}
+    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){attachmentUri=uri.toString();attachmentKind="audio"}}
     val messages = conversation?.messages.orEmpty()
     val byId = remember(messages){messages.associateBy{it.id}}
     val replyTarget = replyId?.let{byId[it]}
@@ -421,6 +428,7 @@ fun ConversationScreen(
             )
         }
 
+        if(isRemote&&!online){Surface(color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){Text("دون اتصال • الرسائل المحمّلة متاحة والإرسال في قائمة الانتظار",modifier=Modifier.weight(1f),style=MaterialTheme.typography.labelSmall);TextButton(onClick=viewModel::retrySync){Text("إعادة المحاولة")}}}}
         if (!isRemote) {
             LocalDataBanner(
                 text = stringResource(R.string.conversation_local_notice),
@@ -472,6 +480,7 @@ fun ConversationScreen(
                     MessageBubble(
                         message = message,
                         quotedMessage = message.replyToMessageId?.let{byId[it]},
+                        audio = chatAudio,
                         onReply = { if(!message.isDeleted&&!message.isLocal){editingId?.let{finishEditing()};replyId=message.id} },
                         onJumpReply = { val index=messages.indexOfFirst{it.id==message.replyToMessageId};if(index>=0)scope.launch{listState.animateScrollToItem(index+messageOffset)}else if(showOlder)viewModel.loadOlder() },
                         attachmentUrl = attachmentUrls[message.id],
@@ -556,6 +565,7 @@ fun ConversationScreen(
                     }
                 }
                 if(replyId!=null && editingId==null){Surface(color=MaterialTheme.colorScheme.surfaceVariant,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(start=10.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(if(replyTarget?.isMine==true)"رد على رسالتك" else "رد على "+conversation?.participant?.displayName.orEmpty(),color=androidx.compose.ui.graphics.Color(0xFF80ACFF),style=MaterialTheme.typography.labelMedium);Text(replyTarget?.text?.ifBlank{replyTarget.attachmentName?:"مرفق"}?:"رسالة سابقة",maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick={replyId=null}){Icon(Icons.Filled.Close,contentDescription="إلغاء الرد")}}}}
+                if(attachmentKind=="audio"&&attachmentUri!=null&&!isRecording){CompactChatAudio("voice-preview",attachmentUri,chatAudio,MaterialTheme.colorScheme.onSurface)}
                 if (editingId != null || attachmentUri != null) {
                     val isEditing = editingId != null
                     val attachmentType = when (attachmentKind) {
@@ -601,6 +611,10 @@ fun ConversationScreen(
                             IconButton(
                                 onClick = {
                                     if (isEditing) finishEditing() else {
+                                        if(attachmentKind=="audio"){
+                                            if(chatAudio.selected=="voice-preview"){chatAudio.player.stop();chatAudio.player.clearMediaItems();chatAudio.selected=null}
+                                            runCatching{val f=File(Uri.parse(attachmentUri).path.orEmpty()).canonicalFile;val dir=File(context.filesDir,"message_voice").canonicalFile;if(f.parentFile==dir)f.delete()}
+                                        }
                                         attachmentUri = null
                                         attachmentKind = null
                                     }
@@ -627,6 +641,8 @@ fun ConversationScreen(
                                 Icon(Icons.Filled.AttachFile, contentDescription = stringResource(R.string.message_attachment_add))
                             }
                             DropdownMenu(expanded = showAttachmentMenu, onDismissRequest = { showAttachmentMenu = false }) {
+                                DropdownMenuItem(text={Text("مستند PDF")},leadingIcon={Icon(Icons.Filled.AttachFile,contentDescription=null)},onClick={showAttachmentMenu=false;pickFile.launch("application/pdf")})
+                                DropdownMenuItem(text={Text("ملف صوتي")},leadingIcon={Icon(Icons.Filled.Mic,contentDescription=null)},onClick={showAttachmentMenu=false;pickAudio.launch("audio/*")})
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.chat_attachment_photo)) },
                                     leadingIcon = { Icon(Icons.Filled.Photo, contentDescription = null) },
@@ -838,6 +854,7 @@ private fun ConversationSearchPanel(
 private fun MessageBubble(
     message: Message,
     quotedMessage: Message?,
+    audio: ChatAudioController,
     onReply: () -> Unit,
     onJumpReply: () -> Unit,
     attachmentUrl: String?,
@@ -932,6 +949,7 @@ private fun MessageBubble(
                         onLongClick = onOpenActions,
                         onLongClickLabel = stringResource(R.string.chat_message_actions),
                     )
+                    .pointerInput(message.id){var drag=0f;detectHorizontalDragGestures(onDragStart={drag=0f},onHorizontalDrag={change,amount->drag+=amount;if(kotlin.math.abs(drag)>24f)change.consume()},onDragEnd={if(kotlin.math.abs(drag)>72.dp.toPx())onReply()},onDragCancel={drag=0f})}
                     .padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.sm)
             ) {
                 if(message.replyToMessageId!=null){Column(Modifier.clip(RoundedCornerShape(8.dp)).background(contentColor.copy(alpha=0.12f)).clickable(onClick=onJumpReply).padding(horizontal=8.dp,vertical=5.dp)){Text(if(quotedMessage?.isMine==true)"أنت" else if(quotedMessage!=null)senderDisplayName else "رسالة سابقة",color=if(mine)androidx.compose.ui.graphics.Color(0xFFB9D7FF) else MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium);Text(quotedMessage?.text?.ifBlank{quotedMessage.attachmentName?:"مرفق"}?:"اضغط لتحميل الرسالة إن كانت متاحة",color=contentColor,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)};Spacer(Modifier.height(5.dp))}
@@ -964,7 +982,11 @@ private fun MessageBubble(
                     }
                     Spacer(Modifier.height(NexaSpacing.xs))
                 }
-                if (!message.attachmentPath.isNullOrBlank()) {
+                if (!message.attachmentPath.isNullOrBlank() && message.attachmentMime?.startsWith("audio/")==true) {
+                    CompactChatAudio(message.id,attachmentUrl,audio,contentColor)
+                } else if (!message.attachmentPath.isNullOrBlank() && message.attachmentMime=="application/pdf"){
+                    Row(Modifier.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Filled.AttachFile,contentDescription=null,tint=contentColor);Text(message.attachmentName?:"مستند PDF",color=contentColor,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis);IconButton(enabled=attachmentUrl!=null,onClick={runCatching{val request=DownloadManager.Request(Uri.parse(attachmentUrl)).setTitle("مستند Nexa").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,"Nexa/document-${message.id.hashCode().toUInt()}.pdf");(contextForMessageSave.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)}.onFailure{Toast.makeText(contextForMessageSave,"تعذر حفظ الملف",Toast.LENGTH_SHORT).show()}}){Icon(Icons.Filled.Download,contentDescription="حفظ PDF",tint=contentColor)}}
+                } else if (!message.attachmentPath.isNullOrBlank()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -984,7 +1006,7 @@ private fun MessageBubble(
                                 modifier = Modifier.size(24.dp),
                                 color = if (mine) contentColor else MaterialTheme.colorScheme.primary
                             )
-                        } else if (message.attachmentMime?.let { it.startsWith("video/") || it.startsWith("audio/") } == true) {
+                        } else if (message.attachmentMime?.startsWith("video/") == true) {
                             AndroidView(
                                 modifier = Modifier.fillMaxSize(),
                                 factory = { context ->

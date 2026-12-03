@@ -128,6 +128,11 @@ fun MessagesScreen(
     var pinnedOnly by rememberSaveable { mutableStateOf(false) }
     val requestCount by viewModel.requestCount.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val online by viewModel.online.collectAsStateWithLifecycle(initialValue=true)
+    val accountId by viewModel.accountId.collectAsStateWithLifecycle()
+    val context=androidx.compose.ui.platform.LocalContext.current
+    val draftStore=remember(context.applicationContext){ChatLocalPreferences(context.applicationContext)}
+    val drafts by androidx.compose.runtime.produceState<Map<String,String>>(emptyMap(),accountId,conversations){value=emptyMap();val uid=accountId;if(uid!=null)value=conversations.take(150).mapNotNull{c->draftStore.read(uid,c.id).takeIf{it.isNotBlank()}?.let{c.id to it}}.toMap()}
     var selectedConversationIds by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })) { mutableStateOf(emptySet<String>()) }
     var bulkActionMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var showDeleteChoice by rememberSaveable { mutableStateOf(false) }
@@ -293,6 +298,7 @@ fun MessagesScreen(
                         onSettings = onNotificationSettings
                     )
                 }
+                if(!online)item{Text("دون اتصال • عرض المحادثات المحمّلة",color=MaterialTheme.colorScheme.onSurface,modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp),fontSize=12.sp)}
                 item {
                     SearchBarSection(
                         search = search,
@@ -411,6 +417,7 @@ fun MessagesScreen(
                     items(displayedConversations, key = { it.id }) { conversation ->
                         ChatListItem(
                             conversation = conversation,
+                            draft = drafts[conversation.id],
                             presenceViewModel = presenceViewModel,
                             selectionMode = selectionMode,
                             selected = conversation.id in selectedConversationIds,
@@ -567,7 +574,8 @@ fun ChatListItem(
     onClick: () -> Unit,
     selectionMode: Boolean = false,
     selected: Boolean = false,
-    onLongClick: () -> Unit = {}
+    onLongClick: () -> Unit = {},
+    draft: String? = null
 ) {
     val participant = conversation.participant
     val muted = conversation.mutedLocally
@@ -603,8 +611,8 @@ fun ChatListItem(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = conversation.lastMessagePreview.ifBlank { "..." },
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha=if(conversation.unreadCount>0)1f else 0.82f),
+                    text = draft?.let{"مسودة: "+it} ?: conversation.lastMessagePreview.ifBlank { "..." },
+                    color = if(draft!=null)MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface.copy(alpha=if(conversation.unreadCount>0)1f else 0.82f),
                     fontWeight = if(conversation.unreadCount>0)FontWeight.SemiBold else FontWeight.Normal,
                     fontSize = 14.sp,
                     maxLines = 1,
