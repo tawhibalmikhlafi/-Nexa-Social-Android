@@ -72,7 +72,7 @@ internal fun PulseAdvancedScreen(section:String,repo:SupabaseDailyPulseRepositor
                     "justice"->{rows=read("appeals");val history=r.cityRows("passport");if(history==null)error=true;other=history.orEmpty()}
                     "pulse_notices"->{rows=read("notices");other=read("preferences")}
                     "projects"->{rows=read("projects");other=if(selected.isBlank())emptyList() else read("parts",selected)}
-                    "pulse_admin"->{owner=runCatching{r.pulseModuleRpc("pulse_owner_data")?.asJsonObject}.getOrNull();if(owner==null)error=true}
+                    "pulse_admin"->{owner=runCatching{r.pulseModuleRpc("pulse_owner_data")?.asJsonObject}.getOrNull();if(owner==null)error=true;else{rows=read("live_events");other=read("live_streams")}}
                 }
                 loading=false
             }
@@ -245,7 +245,7 @@ internal fun PulseAdvancedScreen(section:String,repo:SupabaseDailyPulseRepositor
                     if(data!=null){
                         item{PulseGlassCard(accent=PulseCityDesign.gold){
                             Text("لوحة المالك",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text("المنافسات: "+data.value("events")+" • المشاركات: "+data.value("entries"));Text("الممالك: "+data.value("kingdoms")+" • الطلاب: "+data.value("students"))
-                            LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){items(listOf("reports" to "البلاغات","appeals" to "الاعتراضات","catalog" to "المتجر","flags" to "الميزات","events" to "الفعاليات","audit" to "السجل")){(key,label)->FilterChip(selected=ownerTab==key,onClick={ownerTab=key},label={Text(label)})}}
+                            LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){items(listOf("reports" to "البلاغات","appeals" to "الاعتراضات","catalog" to "المتجر","flags" to "الميزات","events" to "الفعاليات","streams" to "البث","audit" to "السجل")){(key,label)->FilterChip(selected=ownerTab==key,onClick={ownerTab=key},label={Text(label)})}}
                         }}
                         when(ownerTab){
                             "reports"->items(data.list("reports")){r->PulseGlassCard{Text(r.value("body"));Text("البلاغ: "+r.value("reason"));Text(r.value("status"));if(r.value("status")=="pending"){TextButton(onClick={confirmAction="hide_anon";actionId=r.value("post_id")}){Text("إخفاء المنشور")};TextButton(onClick={admin("dismiss_anon",r.value("post_id"),r.value("reporter_id"))},enabled=!busy){Text("رفض البلاغ")}}}}
@@ -259,6 +259,26 @@ internal fun PulseAdvancedScreen(section:String,repo:SupabaseDailyPulseRepositor
                                 OutlinedTextField(body,{body=it.take(1000)},label={Text("الوصف")},modifier=Modifier.fillMaxWidth())
                                 PulseActionButton(onClick={admin("event",eventKind,title,body){title="";body=""}},enabled=!busy&&title.trim().length>=3&&body.trim().length>=3,modifier=Modifier.fillMaxWidth()){Text("نشر الفعالية")}
                             }}
+                            "streams"->{
+                                item{PulseGlassCard{Text("مصدر بث خارجي HLS",fontWeight=FontWeight.Bold);Text("أدخل رابط مشاهدة HTTPS ينتهي بامتداد m3u8 من مزود بث موثوق. لا تدخل مفاتيح النشر أو كلمات المرور.")}}
+                                items(rows,key={it.value("id")}){e->
+                                    val stream=other.firstOrNull{it.value("event_id")==e.value("id")}
+                                    PulseGlassCard{
+                                        Text(e.value("title"),fontWeight=FontWeight.Bold);Text(if(stream?.value("enabled")=="true")"مصدر مفعّل" else "لا يوجد مصدر مفعّل")
+                                        if(actionId==e.value("id")){
+                                            OutlinedTextField(body,{body=it.take(1000)},label={Text("رابط HLS للمشاهدة")},modifier=Modifier.fillMaxWidth())
+                                            TextButton(onClick={
+                                                val r=repo
+                                                if(r!=null)run({runCatching{r.pulseModuleRpc("pulse_set_live_stream",params("p_event" to e.value("id"),"p_url" to body.trim()).apply{addProperty("p_enabled",true)})?.asBoolean==true}.getOrDefault(false)}){body="";actionId=""}
+                                            },enabled=!busy&&body.startsWith("https://")&&body.contains(".m3u8")){Text("حفظ المصدر")}
+                                        }else TextButton(onClick={actionId=e.value("id");body=stream?.value("stream_url").orEmpty()}){Text("ضبط المصدر")}
+                                        if(stream?.value("enabled")=="true")TextButton(onClick={
+                                            val r=repo
+                                            if(r!=null)run({runCatching{r.pulseModuleRpc("pulse_set_live_stream",params("p_event" to e.value("id")).apply{addProperty("p_enabled",false)})?.asBoolean==true}.getOrDefault(false)})
+                                        },enabled=!busy){Text("إيقاف المشاهدة")}
+                                    }
+                                }
+                            }
                             "audit"->items(data.list("audit")){a->PulseGlassCard{Text(a.value("action"));Text(a.value("created_at"))}}
                         }
                     }
