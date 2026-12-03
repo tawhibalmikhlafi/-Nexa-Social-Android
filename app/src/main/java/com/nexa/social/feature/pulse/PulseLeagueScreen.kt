@@ -91,6 +91,7 @@ internal fun PulseLeagueScreen(
     var worlds by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var mine by remember { mutableStateOf<JsonObject?>(null) }
     var ownEntry by remember { mutableStateOf<JsonObject?>(null) }
+    var stream by remember { mutableStateOf<JsonObject?>(null) }
     var vote by remember { mutableStateOf("") }
     var uid by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
@@ -130,6 +131,7 @@ internal fun PulseLeagueScreen(
     LaunchedEffect(section, selectedId) {
         mine = null
         ownEntry = null
+        stream = null
         vote = ""
         entries = emptyList()
         groups = emptyList()
@@ -170,6 +172,7 @@ internal fun PulseLeagueScreen(
                         vote = read("votes", selectedId).firstOrNull()?.str("entry_id").orEmpty()
                         groups = if (currentEvent?.str("kind") in setOf("team","world")) read("groups", selectedId) else emptyList()
                         worlds = if (currentEvent?.str("kind") == "world") read("worlds") else emptyList()
+                        stream = if(currentEvent?.str("kind")=="live") repo.pulseModuleRows("live_stream",selectedId)?.firstOrNull() else null
                     }
                     section in setOf("board","hall") -> { board = read("board", page = offset); hasMore = board.size == 40 }
                     section in setOf("xp","streak","rewards") -> {
@@ -263,6 +266,13 @@ internal fun PulseLeagueScreen(
                         val left = event.endTime()?.let { Duration.between(Instant.now(), it).toHours().coerceAtLeast(0) } ?: 0
                         val remainingMinutes = event.endTime()?.let { Duration.between(Instant.now(),it).toMinutes().coerceAtLeast(0) } ?: 0
                         Text(if (open) "متبقي: ${left} ساعة و${remainingMinutes%60} دقيقة" else "انتهت المنافسة", color = gold)
+                        if(event.str("kind")=="live"){
+                            val url=stream?.takeIf{it.str("enabled")=="true"}?.str("stream_url").orEmpty()
+                            if(open&&url.isNotBlank()){
+                                Text("● بث مباشر من المصدر المعتمد",color=cyan,fontWeight=FontWeight.Bold)
+                                PulseVideoPreview(url)
+                            }else Text("لا يوجد مصدر بث حي مفعّل الآن. المشاركة والتصويت متاحان حسب وقت الفعالية.",color=cyan)
+                        }
                         if(open && event.str("kind")=="private" && event.str("creator_id")==uid){
                             Text("هذا التحدي مرئي لك وللأصدقاء المدعوين فقط.",color=cyan)
                             TextButton(onClick={
