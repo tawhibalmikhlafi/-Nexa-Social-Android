@@ -58,7 +58,7 @@ private fun JsonElement?.ok()=this!=null&&!isJsonNull&&(!isJsonPrimitive||!asJso
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun ChatRoomsPanel(call:ChatExtension,contacts:List<Conversation>,onDismiss:()->Unit,initialRoom:JsonObject?=null){
+@Composable internal fun ChatRoomsPanel(call:ChatExtension,contacts:List<Conversation>,onDismiss:()->Unit,initialRoom:JsonObject?=null,startCreating:Boolean=false){
     val scope=rememberCoroutineScope()
     var rooms by remember{mutableStateOf<List<JsonObject>>(emptyList())}
     var messages by remember{mutableStateOf<List<JsonObject>>(emptyList())}
@@ -66,6 +66,8 @@ private fun JsonElement?.ok()=this!=null&&!isJsonNull&&(!isJsonPrimitive||!asJso
     var selected by remember(initialRoom){mutableStateOf<JsonObject?>(initialRoom?.takeIf{it.str("status")=="ACTIVE"})}
     var input by remember{mutableStateOf("")}
     var title by remember{mutableStateOf("")}
+    var creatingRoom by remember(startCreating){mutableStateOf(startCreating)}
+    var inviteIds by remember{mutableStateOf(emptySet<String>())}
     var busy by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf("")}
     suspend fun refresh(){
@@ -78,7 +80,28 @@ private fun JsonElement?.ok()=this!=null&&!isJsonNull&&(!isJsonPrimitive||!asJso
     ModalBottomSheet(onDismissRequest=onDismiss){LazyColumn(Modifier.fillMaxWidth().heightIn(max=640.dp).padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(7.dp),contentPadding=PaddingValues(bottom=24.dp)){
         item{Text(selected?.str("title")?:"الدردشات الجماعية",style=MaterialTheme.typography.titleLarge);if(selected!=null)TextButton(onClick={selected=null;input=""}){Text("رجوع للقائمة")};if(busy)LinearProgressIndicator(Modifier.fillMaxWidth());if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)}
         if(selected==null){
-            item{OutlinedTextField(title,{title=it.take(80)},Modifier.fillMaxWidth(),label={Text("اسم الدردشة الجديدة")});Button(enabled=!busy&&title.isNotBlank(),onClick={action("room_create",args("body" to title)){title=""}}){Text("إنشاء دردشة")}}
+            item{TextButton(onClick={creatingRoom=!creatingRoom},enabled=!busy){Text(if(creatingRoom)"إخفاء نموذج الإنشاء" else "إنشاء دردشة جماعية جديدة")}}
+            if(creatingRoom){
+                item{OutlinedTextField(title,{title=it.take(80)},Modifier.fillMaxWidth(),label={Text("اسم المجموعة")},enabled=!busy);Text("اختر أشخاصاً لدعوتهم من محادثاتك الحالية")}
+                items(contacts.distinctBy{it.participant.id},key={"invite:"+it.participant.id}){contact->
+                    val id=contact.participant.id
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                        Checkbox(checked=id in inviteIds,onCheckedChange={checked->inviteIds=if(checked)inviteIds+id else inviteIds-id},enabled=!busy&&(id in inviteIds||inviteIds.size<49));Text(contact.participant.displayName)
+                    }
+                }
+                item{Button(enabled=!busy&&title.isNotBlank(),modifier=Modifier.fillMaxWidth(),onClick={busy=true;scope.launch{
+                    try{
+                        val created=call("room_create",args("body" to title))
+                        val id=runCatching{created?.asString}.getOrNull()
+                        if(id.isNullOrBlank()||id=="false"){error="تعذر إنشاء المجموعة";return@launch}
+                        var failed=0
+                        inviteIds.forEach{peer->if(!call("room_invite",args("room" to id,"user" to peer)).ok())failed++}
+                        selected=JsonObject().apply{addProperty("id",id);addProperty("title",title);addProperty("status","ACTIVE");addProperty("owner",true)}
+                        title="";inviteIds=emptySet();creatingRoom=false;refresh()
+                        if(failed>0)error="تم إنشاء المجموعة؛ تعذر إرسال "+failed+" دعوة"
+                    }finally{busy=false}
+                }}){Text("إنشاء وإرسال الدعوات")}}
+            }
             items(rooms,key={it.str("id")}){r->Row(Modifier.fillMaxWidth()){Text(r.str("title"),modifier=Modifier.weight(1f));if(r.str("status")=="INVITED"){TextButton(enabled=!busy,onClick={action("room_accept",args("room" to r.str("id")))}){Text("قبول")};TextButton(enabled=!busy,onClick={action("room_leave",args("room" to r.str("id")))}){Text("رفض")}}else TextButton(onClick={selected=r}){Text("فتح")}}}
         }else{
             val room=selected!!
