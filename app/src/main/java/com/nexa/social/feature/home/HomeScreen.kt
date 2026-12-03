@@ -38,6 +38,13 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.nexa.social.feature.post.PostDetailScreen
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -91,6 +98,7 @@ import com.nexa.social.ui.theme.NexaRadius
 import com.nexa.social.ui.theme.NexaSpacing
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     onSearch: () -> Unit,
@@ -117,6 +125,8 @@ fun HomeScreen(
     val showGatheringShortcut = !wellbeing.focusMode && nextGathering?.isPast(now) == false
 
     var postToDelete by remember { mutableStateOf<Post?>(null) }
+    var commentsPostId by rememberSaveable { mutableStateOf<String?>(null) }
+    var focusCommentInput by rememberSaveable { mutableStateOf(false) }
 
     val snackbarHost = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
@@ -144,7 +154,7 @@ fun HomeScreen(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = NexaSpacing.xxxl),
-        verticalArrangement = Arrangement.spacedBy(NexaSpacing.md)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         item(key = "home_header") {
             HomeHeader(
@@ -201,7 +211,8 @@ fun HomeScreen(
                     previewLimit = 1,
                     onLike = { viewModel.toggleLike(post.id) },
                     onReaction = { emoji -> viewModel.toggleLike(post.id, emoji) },
-                    onComment = { onOpenPost(post.id) },
+                    onComment = { focusCommentInput = false; commentsPostId = post.id },
+                    onQuickComment = { focusCommentInput = true; commentsPostId = post.id },
                     onShare = {
                         if (sharePost(context, post.id, post.text)) {
                             viewModel.recordShare(post.id)
@@ -217,8 +228,22 @@ fun HomeScreen(
                     },
                     onOpenProfile = onOpenProfile,
                     onOpenPost = { onOpenPost(post.id) },
-                    modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+                    modifier = Modifier.fillMaxWidth()
                 )
+            }
+        }
+    }
+
+    commentsPostId?.let { id ->
+        key(id) {
+            val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+            ModalBottomSheet(onDismissRequest = { commentsPostId = null }, sheetState = sheet,
+                containerColor = MaterialTheme.colorScheme.surface) {
+                Box(Modifier.fillMaxWidth().fillMaxHeight(0.90f)) {
+                    PostDetailScreen(postId = id, onBack = { commentsPostId = null },
+                        onOpenProfile = { user -> commentsPostId = null; onOpenProfile(user) },
+                        commentsOnly = true, focusComposer = focusCommentInput)
+                }
             }
         }
     }
