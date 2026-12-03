@@ -87,14 +87,12 @@ import com.google.gson.JsonObject
 import com.nexa.social.core.ui.rememberAppContainer
 import com.nexa.social.data.remote.OwnerReportRow
 import com.nexa.social.data.remote.OwnerUserRow
-import com.nexa.social.data.remote.OwnerSupportRow
 import com.nexa.social.data.remote.OwnerContentRow
 import com.nexa.social.data.remote.OwnerAdRow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import androidx.activity.compose.BackHandler
-import androidx.compose.runtime.mutableStateMapOf
 import com.nexa.social.feature.pulse.PulseAdvancedScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -102,6 +100,9 @@ import com.nexa.social.feature.pulse.PulseAdvancedScreen
 fun OwnerDashboardScreen(onBack: () -> Unit) {
     val container = rememberAppContainer()
     val admin = container.ownerAdminDataSource
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val metricsCache = remember(context.applicationContext) { OwnerMetricsCache(context.applicationContext) }
+    var offlineSnapshot by remember { mutableStateOf<OwnerMetricsSnapshot?>(null) }
     var mfaOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var allowed by remember { mutableStateOf<Boolean?>(null) }
@@ -149,6 +150,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
         refreshJob?.cancel()
         loading = true
         loadError = null
+        offlineSnapshot = null
         refreshJob = scope.launch {
             try {
                 val source = admin
@@ -161,12 +163,23 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                 allowed = access
                 if (access == null) {
                     loadError = source.lastError ?: "تعذر التحقق من صلاحية المالك"
+                    offlineSnapshot = source.currentUserId()?.let { metricsCache.read(it) }
                     return@launch
                 }
-                if (!access) return@launch
+                if (!access) {
+                    metricsCache.clear()
+                    stats = null; users = emptyList(); reports = emptyList(); settings = null; ads = emptyList(); auditRows = emptyList()
+                    selectedUser = null; selectedUserDetails = null; moderationHistory = emptyList(); confirmDelete = null; moderationTarget = null; contentDeleteTarget = null
+                    return@launch
+                }
                 ownerUserId = source.currentUserId()
                 when (section) {
-                    -1, 8, 13 -> stats = source.dashboardStats()
+                    -1, 8, 13 -> {
+                        stats = source.dashboardStats()
+                        val uid = ownerUserId
+                        val values = stats
+                        if (!uid.isNullOrBlank() && values != null) metricsCache.save(uid, values)
+                    }
                     0 -> users = source.listUsers(search, userOffset)
                     1 -> reports = source.listReports(reportFilter)
                     4 -> settings = source.getSettings()
@@ -232,6 +245,11 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                 Text(if (allowed == false) "غير مصرح بالدخول" else "تعذر التحقق من الاتصال", style = MaterialTheme.typography.titleLarge, color = Color.White)
                 Text(loadError ?: "هذه المساحة مخصصة لمالك Nexa فقط.", color = Color(0xFFDFE7F4))
                 OutlinedButton(onClick = { refresh() }) { Text("إعادة المحاولة") }
+                if (allowed == null) offlineSnapshot?.let { snapshot ->
+                    Text("نسخة إحصائية محلية للقراءة فقط • آخر تحديث: " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(snapshot.capturedAt)), color = Color(0xFFFFD18A))
+                    Text("لا يمكن تنفيذ عمليات إدارية حتى يعاد التحقق من الصلاحية.", color = Color.White)
+                    OwnerMetricsPanel(snapshot.stats, Modifier.weight(1f))
+                }
             } else {
                 if (loading) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                 loadError?.let { error ->
@@ -885,7 +903,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
         }
     }
 
-    contentDeleteTarget?.let { item ->
+    contentDeleteTarget?.takeIf { allowed == true }?.let { item ->
         AlertDialog(
             onDismissRequest = { contentDeleteTarget = null },
             title = { Text("تأكيد حذف المحتوى نهائياً") },
@@ -917,7 +935,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
         )
     }
 
-    moderationTarget?.let { user ->
+    moderationTarget?.takeIf { allowed == true }?.let { user ->
         AlertDialog(
             onDismissRequest = { moderationTarget = null },
             title = { Text(when(moderationAction) { "BAN" -> "حظر المستخدم"; "RESTRICT" -> "تقييد المستخدم"; else -> "إعادة تفعيل المستخدم" }) },

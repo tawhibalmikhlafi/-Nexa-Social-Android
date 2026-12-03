@@ -1,6 +1,8 @@
 package com.nexa.social.feature.admin
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -114,15 +116,36 @@ private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(valu
 
 @Composable internal fun OwnerHistoryPanel(api:SupabaseOwnerAdminDataSource?, stats:JsonObject?,modifier:Modifier=Modifier){
     var history by remember{mutableStateOf<List<JsonObject>?>(null)}
-    LaunchedEffect(api){history=api?.ownerOperation("history").asRows()}
-    Column(modifier){
+    var range by remember{mutableIntStateOf(7)}
+    var metric by remember{mutableStateOf("users")}
+    var revision by remember{mutableIntStateOf(0)}
+    LaunchedEffect(api,revision){history=api?.ownerOperation("history").asRows()}
+    val days=history.orEmpty().takeLast(range)
+    val points=days.mapNotNull{row->runCatching{row.str("day") to row.getAsJsonObject("metrics").get(metric).asLong}.getOrNull()}
+    Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(7.dp)){
         Text("سجل النمو اليومي (UTC)",style=MaterialTheme.typography.titleMedium)
-        history?.lastOrNull()?.let{row->Text("آخر لقطة محفوظة: "+row.str("day"))}
+        Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf(7,30,90).forEach{n->FilterChip(selected=range==n,onClick={range=n},label={Text(n.toString()+" يوم")})};TextButton(onClick={revision++}){Text("تحديث")}}
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("users" to "المستخدمون","posts" to "المنشورات","clips" to "الريلز","stories" to "القصص","groups" to "المجموعات","worlds" to "العوالم").forEach{(k,label)->FilterChip(selected=metric==k,onClick={metric=k},label={Text(label)})}}
         if(history==null)Text("لم يتم تحميل السجل")
-        else if(history.orEmpty().size<2)Text("بدأ التسجيل اليومي؛ لا توجد مقارنة زمنية كافية بعد.")
-        else history.orEmpty().takeLast(7).forEach{row->
-            val metrics=runCatching{row.getAsJsonObject("metrics")}.getOrNull()
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(row.str("day"));Text("مستخدمون "+metrics?.str("users").orEmpty()+" • منشورات "+metrics?.str("posts").orEmpty())}
+        else if(points.size<2)Text("بدأ التسجيل اليومي؛ لا توجد نقطتان زمنيتان للمقارنة بعد.")
+        else{
+            Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                Text("آخر قيمة: "+points.last().second,style=MaterialTheme.typography.headlineSmall)
+                val lineColor=MaterialTheme.colorScheme.primary
+                val guideColor=MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.20f)
+                androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(104.dp)){
+                    val lo=points.minOf{it.second}.toDouble()
+                    val hi=points.maxOf{it.second}.toDouble()
+                    val spread=(hi-lo).coerceAtLeast(1.0)
+                    val margin=8.dp.toPx()
+                    for(i in 0..3){val y=margin+(size.height-2*margin)*i/3;drawLine(guideColor,androidx.compose.ui.geometry.Offset(margin,y),androidx.compose.ui.geometry.Offset(size.width-margin,y))}
+                    val positions=points.mapIndexed{i,v->androidx.compose.ui.geometry.Offset(margin+(size.width-2*margin)*i/(points.size-1),size.height-margin-((v.second-lo)/spread*(size.height-2*margin)).toFloat())}
+                    positions.zipWithNext().forEach{(x,y)->drawLine(lineColor,x,y,strokeWidth=3.dp.toPx())}
+                    positions.forEach{drawCircle(lineColor,3.dp.toPx(),it)}
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(points.first().first,style=MaterialTheme.typography.labelSmall);Text(points.last().first,style=MaterialTheme.typography.labelSmall)}
+                Text("البداية: "+points.first().second+" • النهاية: "+points.last().second,style=MaterialTheme.typography.bodySmall)
+            }}
         }
         OwnerMetricsPanel(stats,Modifier.weight(1f))
     }
