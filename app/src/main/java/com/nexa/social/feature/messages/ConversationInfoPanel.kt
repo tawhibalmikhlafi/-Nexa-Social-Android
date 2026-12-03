@@ -38,7 +38,7 @@ import kotlinx.coroutines.launch
     shareActivity:Boolean,onToggleActivity:()->Unit,theme:String,onTheme:(String)->Unit,
     locked:Boolean,onToggleLock:()->Unit,onSchedule:(()->Unit)?,onDismiss:()->Unit,
     onSearch:()->Unit,onPin:()->Unit,onMute:()->Unit,onOpenMessage:(String)->Unit,
-    hasOlder:Boolean=false,loadingOlder:Boolean=false,onLoadOlder:()->Unit={}
+    hasOlder:Boolean=false,loadingOlder:Boolean=false,onLoadOlder:()->Unit={},onOpenMedia:(String)->Unit=onOpenMessage
 ){
     val peer=conversation.participant
     val container=rememberAppContainer()
@@ -56,17 +56,19 @@ import kotlinx.coroutines.launch
     var confirm by remember(peer.id){mutableStateOf<String?>(null)}
     var reportReason by remember{mutableStateOf(ReportReason.HARASSMENT)}
     var note by remember{mutableStateOf("")}
-    var filter by remember{mutableStateOf("IMAGE")}
+    var filter by remember(conversation.id){mutableStateOf("VISUAL")}
+    val activeMedia=remember(messages){messages.filter{it.hasChatMedia()}}
     LaunchedEffect(peer.id,source){
         restricted=source?.restrictedChatIds()?.contains(peer.id)
         common=source?.commonChatGroups(peer.id)
         loaded=true
     }
     val filtered=remember(messages,filter){messages.filter{!it.isDeleted&&when(filter){
-        "IMAGE"->it.attachmentMime?.startsWith("image/")==true
-        "VIDEO"->it.attachmentMime?.startsWith("video/")==true
-        "AUDIO"->it.attachmentMime?.startsWith("audio/")==true
-        "FILES"->it.attachmentPath!=null&&it.attachmentMime?.let{m->!m.startsWith("audio/")&&!m.startsWith("video/")&&!m.startsWith("image/")}==true
+        "VISUAL"->it.hasChatMedia()&&it.chatMediaKind() in setOf(ChatMediaKind.IMAGE,ChatMediaKind.VIDEO)
+        "IMAGE"->it.hasChatMedia()&&it.chatMediaKind()==ChatMediaKind.IMAGE
+        "VIDEO"->it.hasChatMedia()&&it.chatMediaKind()==ChatMediaKind.VIDEO
+        "AUDIO"->it.hasChatMedia()&&it.chatMediaKind()==ChatMediaKind.AUDIO
+        "FILES"->it.hasChatMedia()&&it.chatMediaKind()==ChatMediaKind.FILE
         "LINKS"->Regex("(?:https?://|nexasocial://)[^\\s]+").containsMatchIn(it.text)
         else->it.isStarred
     }}.sortedByDescending{it.timestamp}}
@@ -102,17 +104,18 @@ import kotlinx.coroutines.launch
             item{InfoSection("الوسائط والملفات والروابط")}
             item{
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    listOf("IMAGE" to "الصور","VIDEO" to "الفيديو","AUDIO" to "الصوت","FILES" to "الملفات","LINKS" to "الروابط","STAR" to "المميزة").forEach{(k,l)->FilterChip(selected=filter==k,onClick={filter=k},label={Text(l)})}
+                    listOf("VISUAL" to "الوسائط","IMAGE" to "الصور","VIDEO" to "الفيديو","AUDIO" to "الصوت","FILES" to "الملفات","LINKS" to "الروابط","STAR" to "المميزة").forEach{(k,l)->FilterChip(selected=filter==k,onClick={filter=k},label={Text(l)})}
                 }
             }
-            if(filtered.isEmpty())item{Text("لا توجد عناصر في السجل المحمّل",color=MaterialTheme.colorScheme.onSurfaceVariant)}
-            if(filter=="IMAGE"){
+            item{Text("${filtered.size} عنصر في السجل المحمّل",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+            if(filtered.isEmpty())item{Text(if(hasOlder)"لا توجد عناصر في السجل المحمّل. يمكنك تحميل سجل أقدم." else "لا توجد عناصر في هذا القسم",color=MaterialTheme.colorScheme.onSurfaceVariant)}
+            if(filter in setOf("VISUAL","IMAGE","VIDEO")){
                 items(filtered.chunked(3),key={it.first().id}){row->
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                         row.forEach{m->
-                            Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable{onOpenMessage(m.id)},contentAlignment=Alignment.Center){
-                                Icon(Icons.Default.Image,"فتح الصورة")
-                                attachmentUrls[m.id]?.let{url->AsyncImage(url,"صورة مشتركة",Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}
+                            Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable{onOpenMedia(m.id)},contentAlignment=Alignment.Center){
+                                ChatMediaThumbnail(m,attachmentUrls[m.id],Modifier.fillMaxSize())
+                                if(m.chatMediaKind()==ChatMediaKind.VIDEO)Surface(color=androidx.compose.ui.graphics.Color.Black.copy(alpha=.72f),modifier=Modifier.align(Alignment.BottomEnd)){Text("فيديو",color=androidx.compose.ui.graphics.Color.White,modifier=Modifier.padding(4.dp),style=MaterialTheme.typography.labelSmall)}
                             }
                         }
                         repeat(3-row.size){Spacer(Modifier.weight(1f))}
@@ -121,7 +124,7 @@ import kotlinx.coroutines.launch
             }else items(filtered,key={it.id}){m->
                 val icon=when(filter){"VIDEO"->Icons.Default.PlayCircle;"AUDIO"->Icons.Default.Mic;"LINKS"->Icons.Default.Link;"STAR"->Icons.Default.Star;else->Icons.Default.Description}
                 val label=when(filter){"VIDEO"->"فيديو";"AUDIO"->"رسالة صوتية";"FILES"->"ملف";else->"رسالة"}
-                InfoRow(icon,m.attachmentName?.takeIf{it.isNotBlank()}?:m.text.ifBlank{label},subtitle=com.nexa.social.core.common.TimeUtils.relativeFromNow(m.timestamp),onClick={onOpenMessage(m.id)})
+                InfoRow(icon,m.attachmentName?.takeIf{it.isNotBlank()}?:m.text.ifBlank{label},subtitle=com.nexa.social.core.common.TimeUtils.relativeFromNow(m.timestamp),onClick={if(filter in setOf("AUDIO","FILES"))onOpenMedia(m.id) else onOpenMessage(m.id)})
             }
             if(hasOlder)item{OutlinedButton(onClick=onLoadOlder,enabled=!loadingOlder,modifier=Modifier.fillMaxWidth()){Text(if(loadingOlder)"جارٍ تحميل السجل…" else "تحميل عناصر أقدم")}}
             item{InfoSection("المجموعات المشتركة")}
