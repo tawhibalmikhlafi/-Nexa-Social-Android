@@ -140,7 +140,7 @@ internal fun CompactCommentVoice(id:String,durationMs:Int,waveform:List<Int>,pla
 }
 
 @Composable
-internal fun CommentVoiceRecorder(enabled:Boolean,onReady:(VoiceDraft)->Unit,onError:(String)->Unit){
+internal fun CommentVoiceRecorder(enabled:Boolean,onReady:(VoiceDraft)->Unit,onError:(String)->Unit,onRecordingChanged:(Boolean)->Unit){
     val context=LocalContext.current
     var recording by remember{mutableStateOf(false)}
     var elapsed by remember{mutableIntStateOf(0)}
@@ -152,7 +152,7 @@ internal fun CommentVoiceRecorder(enabled:Boolean,onReady:(VoiceDraft)->Unit,onE
         val file=output.value
         val duration=(SystemClock.elapsedRealtime()-started).toInt().coerceAtMost(120000)
         val valid=runCatching{recorder.value?.stop();true}.getOrDefault(false)
-        runCatching{recorder.value?.release()};recorder.value=null;output.value=null;recording=false
+        runCatching{recorder.value?.release()};recorder.value=null;output.value=null;recording=false;onRecordingChanged(false)
         if(keep&&valid&&file!=null&&file.length()>0&&duration>=500){
             val values=samples.toList()
             val wave=(0 until 30).map{i->
@@ -171,7 +171,7 @@ internal fun CommentVoiceRecorder(enabled:Boolean,onReady:(VoiceDraft)->Unit,onE
             instance.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);instance.setAudioSamplingRate(44100)
             instance.setAudioChannels(1);instance.setAudioEncodingBitRate(64000);instance.setOutputFile(file.absolutePath)
             instance.prepare();instance.start()
-        }.onSuccess{recorder.value=instance;output.value=file;samples.clear();elapsed=0;started=SystemClock.elapsedRealtime();recording=true}
+        }.onSuccess{recorder.value=instance;output.value=file;samples.clear();elapsed=0;started=SystemClock.elapsedRealtime();recording=true;onRecordingChanged(true)}
             .onFailure{runCatching{instance.release()};file.delete();onError("تعذر تشغيل الميكروفون")}
     }
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){if(it)start()else onError("اسمح باستخدام الميكروفون")}
