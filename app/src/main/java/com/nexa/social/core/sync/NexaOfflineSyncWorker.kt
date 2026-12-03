@@ -51,6 +51,18 @@ class NexaOfflineSyncWorker(
     companion object {
         private const val UNIQUE_WORK_NAME = "nexa-supabase-offline-outboxes"
 
+        fun scheduleReels(context: Context, append: Boolean = false) {
+            val request = OneTimeWorkRequestBuilder<NexaReelUploadWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+                "nexa-reel-upload-queue",
+                if (append) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
+                request
+            )
+        }
+
         fun schedule(context: Context) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -64,6 +76,21 @@ class NexaOfflineSyncWorker(
                 ExistingWorkPolicy.APPEND_OR_REPLACE,
                 request
             )
+        }
+    }
+}
+
+/** Separate worker: reel uploads never block message or feed synchronization. */
+class NexaReelUploadWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as? NexaApplication ?: return Result.failure()
+        return try {
+            app.container.clipRepository.drainBackgroundUploads()
+            Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            Result.retry()
         }
     }
 }
