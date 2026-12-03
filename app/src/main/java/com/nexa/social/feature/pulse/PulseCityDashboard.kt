@@ -47,16 +47,16 @@ private fun page(tab:PulseCityTab):CityPage=when(tab){
         listOf(d("calendar","تقويم النبض","المنافسات الحالية والقادمة"),d("notifications","إشعارات النبض","الدعوات والنتائج والتنبيهات"),d("archive","أرشيف التحديات","تصفح التحديات السابقة"),d("daily","المشاركات","نبضات المجتمع ومناقشاته")))
     PulseCityTab.COMPETE->CityPage("كأس نيكسا","ابدأ من التصفيات","اعرض الجولات والمباريات والنتائج.","فتح البطولة","cup",PulseCityDesign.gold,
         listOf(d("duel","ساحة المواجهات","منافسة فردية"),d("world_league","دوري العوالم","جدول وترتيب"),d("lightning","تحديات البرق","5 • 15 • 30 دقيقة"),d("quiz","معركة العقول","أسئلة وترتيب")),
-        listOf(d("team","تحديات الفرق","انضم إلى فريق"),d("private","التحديات الخاصة","دعوة الأصدقاء"),d("live","النبض المباشر","فعاليات وتصويت متجدد"),d("season","البطولات الموسمية","أسبوعية وشهرية"),d("world","بطولات العوالم","نافس باسم عالمك"),d("board","لوحة المتصدرين","يومي • أسبوعي • شهري"),d("votes","التصويت المباشر","صوت لمشاركة"),d("cup_bracket","شجرة الكأس","المباريات والمتأهلون"),d("create","إنشاء تحدٍّ","أنشئ منافستك")))
+        listOf(d("kingdoms","ممالك النبض","فرق دائمة وأعضاء"),d("team","تحديات الفرق","انضم إلى فريق"),d("private","التحديات الخاصة","دعوة الأصدقاء"),d("live","النبض المباشر","فعاليات وتصويت متجدد"),d("season","البطولات الموسمية","أسبوعية وشهرية"),d("world","بطولات العوالم","نافس باسم عالمك"),d("board","لوحة المتصدرين","يومي • أسبوعي • شهري"),d("votes","التصويت المباشر","صوت لمشاركة"),d("cup_bracket","شجرة الكأس","المباريات والمتأهلون"),d("create","إنشاء تحدٍّ","أنشئ منافستك")))
     PulseCityTab.DISCOVER->CityPage("رادار النبض","الفعاليات الآن","اكتشف الأنشطة دون كشف موقعك.","فتح الرادار","radar",PulseCityDesign.cyan,
-        listOf(d("map","نبض العالم","النشاط المجمع"),d("calendar","تقويم النبض","الفعاليات والمنافسات"),d("quiz","معركة العقول","تحدي المعرفة"),d("talent","نبض المواهب","اكتشف الإبداع")),
-        listOf(d("media","النبض الصوتي والمرئي","مسابقات تدعم الصوت والصورة والفيديو"),d("polls","نبض الرأي","استطلاعات المجتمع"),d("collab","نبض التعاون","أفكار مجتمعية"),d("community","مجتمع النبض","كل أنواع التحديات"),d("anon","النبض المجهول","شارك دون إظهار اسمك")))
+        listOf(d("map","نبض العالم","النشاط المجمع"),d("calendar","تقويم النبض","الفعاليات والمنافسات"),d("academy","أكاديمية النبض","مسارات التعلم"),d("talent","نبض المواهب","اكتشف الإبداع")),
+        listOf(d("media","النبض الصوتي والمرئي","مسابقات تدعم الصوت والصورة والفيديو"),d("polls","نبض الرأي","استطلاعات المجتمع"),d("projects","نبض التعاون","مشاريع وقصص مشتركة"),d("community","مجتمع النبض","كل أنواع التحديات"),d("anon","النبض المجهول","شارك دون إظهار اسمك")))
     PulseCityTab.SHOP->CityPage("محفظتي","رصيد عملات نيكسا","العملات تُكتسب من مكافآت الإنجازات.","عرض المحفظة","wallet",PulseCityDesign.gold,
         listOf(d("shop","إطارات شخصية","أورورا • ذهبي"),d("shop","ثيمات","المحيط • الوردي"),d("shop","أوسمة","نجمة النبض"),d("gifts","هدايا","تقدير الأصدقاء")),
         listOf(d("rewards","المكافآت","استلم المكافآت المؤهلة"),d("inventory","مشترياتي","جهّز المظاهر المملوكة"),d("wallet","سجل العمليات","الخصومات والإهداءات")))
     PulseCityTab.IDENTITY->CityPage("بصمة النبض","رحلتك في نيكسا","الرتبة والخبرة والمظهر الشخصي.","عرض جواز النبض","passport",PulseCityDesign.purple,
         listOf(d("museum","متحف الإنجازات","كؤوس وأوسمة"),d("passport","جواز السفر","مشاركات وفعاليات"),d("missions","المهام","تقدم اختياري"),d("inventory","التخصيص","مظهر وإطار")),
-        listOf(d("identity","بصمة النبض","الرتبة والمظهر المجهز"),d("xp","نقاط الخبرة","مستويات وتقدم"),d("streak","سلسلة النبض","أيام المشاركة المتتالية"),d("hall","قاعة المشاهير","ترتيب المبدعين"),d("notifications","الإشعارات","الدعوات والنتائج")))
+        listOf(d("identity","بصمة النبض","الرتبة والمظهر المجهز"),d("xp","نقاط الخبرة","مستويات وتقدم"),d("streak","سلسلة النبض","أيام المشاركة المتتالية"),d("hall","قاعة المشاهير","ترتيب المبدعين"),d("justice","مركز العدالة","اعتراضات ومراجعة النتائج"),d("notifications","الإشعارات","الدعوات والنتائج")))
 }
 @Composable
 internal fun PulseCityNav(tab:PulseCityTab,onTab:(PulseCityTab)->Unit){
@@ -83,7 +83,7 @@ private fun CityDestination(item:Destination,index:String?,modifier:Modifier=Mod
     }
 }
 @Composable
-internal fun PulseCityDashboard(tab:PulseCityTab,promptTitle:String?,promptDescription:String?,onOpen:(String)->Unit){
+internal fun PulseCityDashboard(tab:PulseCityTab,promptTitle:String?,promptDescription:String?,onOpen:(String)->Unit,owner:Boolean=false){
     val p=page(tab)
     LazyColumn(Modifier.fillMaxSize().background(PulseCityDesign.background),contentPadding=PaddingValues(horizontal=20.dp,vertical=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item{
@@ -112,13 +112,14 @@ internal fun PulseCityDashboard(tab:PulseCityTab,promptTitle:String?,promptDescr
             pair.forEachIndexed{i,item->CityDestination(item,(index*2+i+1).toString().padStart(2,'0'),Modifier.weight(1f),onOpen)}
         }}}
         p.rows.forEach{row->item{CityDestination(row,null,Modifier.fillMaxWidth(),onOpen)}}
+        if(owner && tab==PulseCityTab.IDENTITY)item{CityDestination(d("pulse_admin","إدارة نبض نيكسا","لوحة المالك • البلاغات والتحكم"),null,Modifier.fillMaxWidth(),onOpen)}
         item{Spacer(Modifier.height(12.dp))}
     }
 }
 @Composable
 internal fun PulseCityCommunity(onBack:()->Unit,onOpen:(String)->Unit,media:Boolean=false){
     val sections=if(media) listOf(d("creative","الإبداع المرئي","صور وفيديو"),d("talent","المواهب","صور وفيديو وصوت"),d("custom","تحديات المجتمع","مشاركات صوتية ومرئية")) else listOf(
-        d("custom","تحديات المجتمع","أنشئ تحديًا أو شارك"),d("talent","نبض المواهب","اكتشف أعمال المجتمع"),d("creative","الإبداع","الفنون والتصميم"),d("charity","نبض الخير","مبادرات آمنة"),d("collab","التعاون","أفكار مشتركة"),d("country","الثقافات","تجارب متنوعة"),d("opinion","الرأي","تحديات الرأي"),d("polls","الاستطلاعات","أنشئ تصويتًا"),d("anon","النبض المجهول","مشاركات دون اسم"),d("media","الصوت والصورة","مشاركات متعددة الوسائط"))
+        d("custom","تحديات المجتمع","أنشئ تحديًا أو شارك"),d("talent","نبض المواهب","اكتشف أعمال المجتمع"),d("creative","الإبداع","الفنون والتصميم"),d("charity","نبض الخير","مبادرات آمنة"),d("projects","التعاون","مشاريع وقصص مشتركة"),d("country","الثقافات","تجارب متنوعة"),d("opinion","الرأي","تحديات الرأي"),d("polls","الاستطلاعات","أنشئ تصويتًا"),d("anon","النبض المجهول","مشاركات دون اسم"),d("media","الصوت والصورة","مشاركات متعددة الوسائط"))
     Column(Modifier.fillMaxSize().background(PulseCityDesign.background)){
         com.nexa.social.ui.components.NexaTopBar(title=if(media)"النبض الصوتي والمرئي" else "مجتمع النبض",onBack=onBack)
         LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
