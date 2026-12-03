@@ -142,6 +142,9 @@ fun MessagesScreen(
     val noteError by viewModel.noteError.collectAsStateWithLifecycle()
     var showNotesEditor by rememberSaveable { mutableStateOf(false) }
     var showChatRooms by rememberSaveable { mutableStateOf(false) }
+    var showComposeMenu by rememberSaveable { mutableStateOf(false) }
+    var showNewChat by rememberSaveable { mutableStateOf(false) }
+    var createRoomFirst by rememberSaveable { mutableStateOf(false) }
     var selectionMode by rememberSaveable { mutableStateOf(false) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
     var showRestricted by rememberSaveable { mutableStateOf(false) }
@@ -195,7 +198,12 @@ fun MessagesScreen(
         .sortedWith(compareByDescending<Triple<Long, Conversation?, com.google.gson.JsonObject?>> { it.second?.pinnedLocally == true }.thenByDescending { it.first })
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        if(showChatRooms)ChatRoomsPanel(viewModel::chatExtended,conversations,onDismiss={showChatRooms=false;selectedRoom=null},initialRoom=selectedRoom)
+        if(showChatRooms)ChatRoomsPanel(viewModel::chatExtended,conversations,onDismiss={showChatRooms=false;selectedRoom=null;createRoomFirst=false},initialRoom=selectedRoom,startCreating=createRoomFirst)
+        if(showNewChat) NewDirectChatDialog(accountId,onDismiss={showNewChat=false},onOpen={id->showNewChat=false;onOpenConversation(id)})
+        if(showComposeMenu)AlertDialog(onDismissRequest={showComposeMenu=false},title={Text("إنشاء جديد")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+            TextButton(onClick={showComposeMenu=false;showNewChat=true},modifier=Modifier.fillMaxWidth()){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){Icon(Icons.Outlined.Edit,null);Column{Text("محادثة فردية",fontWeight=FontWeight.Bold);Text("اختر شخصاً وابدأ المراسلة",style=MaterialTheme.typography.bodySmall)}}}
+            TextButton(onClick={showComposeMenu=false;selectedRoom=null;createRoomFirst=true;showChatRooms=true},modifier=Modifier.fillMaxWidth()){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){Icon(Icons.Filled.People,null);Column{Text("دردشة جماعية",fontWeight=FontWeight.Bold);Text("أنشئ مجموعة وادعُ الأعضاء",style=MaterialTheme.typography.bodySmall)}}}
+        }},confirmButton={TextButton(onClick={showComposeMenu=false}){Text("إلغاء")}})
         if (showConversationActions && actionConversationId != null) {
             val target = conversations.firstOrNull { it.id == actionConversationId }
             if (target != null) {
@@ -295,12 +303,12 @@ fun MessagesScreen(
             containerColor = MaterialTheme.colorScheme.background,
             floatingActionButton = {
                 FloatingActionButton(
-                    onClick = onNewMessage,
+                    onClick = { showComposeMenu=true },
                     containerColor = MaterialTheme.colorScheme.primary,
                     shape = CircleShape,
                     modifier = Modifier.padding(16.dp)
                 ) {
-                    Icon(Icons.Outlined.Edit, contentDescription = "رسالة جديدة", tint = MaterialTheme.colorScheme.onPrimary)
+                    Icon(Icons.Outlined.Edit, contentDescription = "إنشاء محادثة أو دردشة جماعية", tint = MaterialTheme.colorScheme.onPrimary)
                 }
             }
         ) { paddingValues ->
@@ -509,7 +517,6 @@ fun TopBarSection(
 
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick=onSearchClick,modifier=Modifier.size(44.dp)) { Icon(Icons.Default.Search,"بحث المحادثات",modifier=Modifier.size(19.dp),tint=MaterialTheme.colorScheme.onSurface) }
             IconButton(onClick = onSettings) {
                 Icon(
                     Icons.Filled.Settings,
@@ -517,6 +524,7 @@ fun TopBarSection(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            IconButton(onClick=onSearchClick,modifier=Modifier.size(44.dp)) { Icon(Icons.Default.Search,"بحث المحادثات",modifier=Modifier.size(19.dp),tint=MaterialTheme.colorScheme.onSurface) }
             IconButton(onClick = onNotifications) {
             Box {
                 Icon(
