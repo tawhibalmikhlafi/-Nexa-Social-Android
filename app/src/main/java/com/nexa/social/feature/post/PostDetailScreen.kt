@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,6 +45,17 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.ThumbUpOffAlt
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.AddCircleOutline
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -198,7 +210,7 @@ private fun List<PostComment>.toCommentThread(popularFirst: Boolean = false): Li
 }
 
 @Composable
-private fun relativeTimeLabel(timestamp: Long): String {
+internal fun relativeTimeLabel(timestamp: Long): String {
     val diff = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
     val minutes = TimeUnit.MILLISECONDS.toMinutes(diff)
     val hours = TimeUnit.MILLISECONDS.toHours(diff)
@@ -252,7 +264,9 @@ fun PostDetailScreen(
     postId: String,
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
-    viewModel: PostDetailViewModel = viewModel(factory = PostDetailViewModel.factory(postId))
+    viewModel: PostDetailViewModel = viewModel(key = "post-detail-$postId", factory = PostDetailViewModel.factory(postId)),
+    commentsOnly: Boolean = false,
+    focusComposer: Boolean = false
 ) {
     val post by viewModel.post.collectAsStateWithLifecycle()
     val current = post
@@ -307,26 +321,17 @@ fun PostDetailScreen(
         suggestedUsers
     }
     var popularComments by rememberSaveable(postId) { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
     val commentThread = remember(comments, popularComments) { comments.toCommentThread(popularComments) }
-    var showAllComments by rememberSaveable(postId) { mutableStateOf(false) }
-    var expandedCommentThreads by rememberSaveable(postId) { mutableStateOf(setOf<String>()) }
-    val visibleCommentThread = remember(commentThread, showAllComments, expandedCommentThreads) {
-        val limitedRoots = if (showAllComments) commentThread else {
-            var rootsSeen = 0
-            commentThread.takeWhile { node ->
-                if (node.depth == 0) rootsSeen++
-                rootsSeen <= 2
-            }
-        }
-        val firstReplyByRoot = limitedRoots
-            .filter { it.depth > 0 }
-            .groupBy { it.rootId }
-            .mapValues { (_, replies) -> replies.firstOrNull()?.comment?.id }
-        limitedRoots.filter { node ->
-            showAllComments ||
-                node.depth == 0 ||
-                node.rootId in expandedCommentThreads ||
-                firstReplyByRoot[node.rootId] == node.comment.id
+    var expandedCommentThreads by rememberSaveable(postId) { mutableStateOf(arrayListOf<String>()) }
+    val visibleCommentThread = remember(commentThread, expandedCommentThreads) {
+        commentThread.filter { it.depth == 0 || it.rootId in expandedCommentThreads }
+    }
+    LaunchedEffect(focusComposer, canComment, current?.id) {
+        if (focusComposer && canComment && current != null) {
+            kotlinx.coroutines.delay(200)
+            runCatching { commentFocusRequester.requestFocus() }
         }
     }
     var replyingToComment by remember { mutableStateOf<PostComment?>(null) }
@@ -378,17 +383,19 @@ fun PostDetailScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                if (!commentsOnly) {
                 item { PostHeader(current, onOpenProfile, onBack, onMenu = { showMenu = true }) }
                 if (current.text.isNotBlank()) {
                     item {
                         Text(
                             text = current.text,
-                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = NexaSpacing.xs)
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
                                 .clickable {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("Nexa Post Text", current.text))
@@ -402,7 +409,8 @@ fun PostDetailScreen(
                         Text(
                             text = current.tags.joinToString(" ") { "#$it" },
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 12.dp)
                         )
                     }
                 }
@@ -413,15 +421,15 @@ fun PostDetailScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(260.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .heightIn(min = 180.dp, max = 440.dp)
+                            .aspectRatio(4f / 3f)
                             .clickable { fullscreenImageUrl = uri }
                     )
                 }
                 item {
                     PostActions(
                         post = current,
-                        commentCount = comments.size,
+                        commentCount = maxOf(current.commentCount, comments.size),
                         onLike = { viewModel.toggleLike() },
                         onReaction = { emoji -> viewModel.toggleLike(emoji) },
                         onComment = { runCatching { commentFocusRequester.requestFocus() } },
@@ -439,24 +447,35 @@ fun PostDetailScreen(
                         }
                     )
                 }
+                } // full post content
                 if (!remoteMode) {
                     item { LocalDataBanner(text = stringResource(R.string.post_comments_local_notice)) }
                 }
                 item {
-                    NexaEngagementHeader(
-                        title = stringResource(R.string.post_comments_title),
-                        detail = "مساحة تفاعل راقية · ردود متداخلة وإعجابات حقيقية",
-                        count = comments.size
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    NexaEngagementSortChips(
-                        labels = listOf(
-                            stringResource(R.string.comment_sort_newest),
-                            stringResource(R.string.comment_sort_popular)
-                        ),
-                        selectedIndex = if (popularComments) 1 else 0,
-                        onSelect = { popularComments = it == 1 }
-                    )
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("👍 " + current.likeCount, modifier = Modifier.clickable {
+                            showReactions = true; viewModel.loadReactions(force = true)
+                        }.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.onSurface)
+                        Text(stringResource(R.string.post_comments_count, maxOf(current.commentCount, comments.size)),
+                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        Spacer(Modifier.weight(1f))
+                        if (commentsOnly) IconButton(onClick = onBack) { Icon(Icons.Filled.Close, stringResource(R.string.action_close)) }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Box(Modifier.padding(horizontal = 12.dp)) {
+                        TextButton(onClick = { sortMenu = true }) {
+                            Text(stringResource(if (popularComments) R.string.comment_sort_popular else R.string.comment_sort_newest),
+                                color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.Filled.KeyboardArrowDown, null)
+                        }
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.comment_sort_newest)) },
+                                onClick = { popularComments = false; sortMenu = false })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.comment_sort_popular)) },
+                                onClick = { popularComments = true; sortMenu = false })
+                        }
+                    }
                 }
                 if (comments.isEmpty()) {
                     item {
@@ -472,10 +491,9 @@ fun PostDetailScreen(
                             comment = node.comment,
                             depth = node.depth,
                             replyToName = node.replyToName,
-                            hiddenRepliesCount = if (!showAllComments && node.depth == 0 && node.rootId == node.comment.id && node.rootId !in expandedCommentThreads) {
-                                (commentThread.count { it.rootId == node.rootId && it.depth > 0 } - 1).coerceAtLeast(0)
-                            } else 0,
-                            onShowReplies = { expandedCommentThreads = expandedCommentThreads + node.rootId },
+                            hiddenRepliesCount = if (node.depth == 0) commentThread.count { it.rootId == node.rootId && it.depth > 0 } else 0,
+                            repliesExpanded = node.rootId in expandedCommentThreads,
+                            onShowReplies = { expandedCommentThreads = ArrayList(if (node.rootId in expandedCommentThreads) expandedCommentThreads - node.rootId else expandedCommentThreads + node.rootId) },
                             onOpenProfile = onOpenProfile,
                             onToggleLike = { emoji -> viewModel.toggleCommentLike(node.comment.id, emoji) },
                             onOpenReactions = {
@@ -484,25 +502,10 @@ fun PostDetailScreen(
                                 showCommentReactions = true
                                 viewModel.loadCommentReactions(node.comment.id)
                             },
-                            onReply = { replyingToComment = node.comment },
+                            onReply = { replyingToComment = node.comment; runCatching { commentFocusRequester.requestFocus() } },
                             onEdit = { editingComment = node.comment },
                             onDelete = { deletingComment = node.comment },
                             onOpenImage = { fullscreenImageUrl = it }
-                        )
-                    }
-                }
-                if (!showAllComments && visibleCommentThread.size < commentThread.size) {
-                    item {
-                        NexaTextButton(
-                            text = stringResource(R.string.comment_show_all, commentThread.size),
-                            onClick = { showAllComments = true }
-                        )
-                    }
-                } else if (showAllComments && commentThread.count { it.depth == 0 } > 2) {
-                    item {
-                        NexaTextButton(
-                            text = stringResource(R.string.comment_show_less),
-                            onClick = { showAllComments = false }
                         )
                     }
                 }
@@ -517,14 +520,6 @@ fun PostDetailScreen(
                 item { Spacer(Modifier.height(NexaSpacing.sm)) }
             }
             if (canComment) {
-                NexaEngagementQuickReplies(
-                    onSelect = { emoji ->
-                        if (commentText.length + emoji.length <= CommentRepository.MAX_COMMENT_LENGTH) {
-                            commentText += emoji
-                        }
-                    },
-                    modifier = Modifier.padding(horizontal = NexaSpacing.sm)
-                )
                 CommentComposer(
                     text = commentText,
                     onTextChange = { value ->
@@ -1138,8 +1133,8 @@ private fun PostHeader(
     val authorName = post.author.preferredName()
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
+        shape = RoundedCornerShape(0.dp),
+        color = MaterialTheme.colorScheme.surface
     ) {
         Row(
             modifier = Modifier.padding(NexaSpacing.md),
@@ -1148,7 +1143,7 @@ private fun PostHeader(
             NexaAvatar(
                 displayName = authorName,
                 avatarUri = post.author.avatarUri,
-                size = 52.dp,
+                size = 42.dp,
                 modifier = Modifier.clickable { onOpenProfile(post.author.id) }
             )
             Spacer(Modifier.width(NexaSpacing.md))
@@ -1181,10 +1176,11 @@ private fun PostHeader(
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
                     )
                     Text(
-                        text = audienceLabel(post.audience),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+                        text = "",
+                        style = MaterialTheme.typography.labelSmall
                     )
+                    Icon(when (post.audience) { Audience.PUBLIC_LOCAL -> Icons.Filled.Public; Audience.FOLLOWERS -> Icons.Filled.People; Audience.ONLY_ME -> Icons.Filled.Lock },
+                        contentDescription = audienceLabel(post.audience), modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (post.isEdited) {
                         Text(
                             text = "· ${stringResource(R.string.post_edited)}",
@@ -1250,7 +1246,7 @@ private fun PostActions(
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Box {
                     LikeActionItem(
-                        icon = Icons.Filled.FavoriteBorder,
+                        icon = Icons.Filled.ThumbUpOffAlt,
                         count = post.likeCount,
                         reaction = reaction,
                         contentDescription = stringResource(R.string.post_like),
@@ -1282,7 +1278,7 @@ private fun PostActions(
             }
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 ActionItem(
-                    icon = Icons.AutoMirrored.Filled.Send,
+                    icon = Icons.Filled.Share,
                     label = post.shareCount.toString(),
                     contentDescription = stringResource(R.string.post_share),
                     active = false,
@@ -1437,6 +1433,7 @@ private fun CommentRow(
     depth: Int,
     replyToName: String?,
     hiddenRepliesCount: Int,
+    repliesExpanded: Boolean,
     onShowReplies: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onToggleLike: (String) -> Unit,
@@ -1453,59 +1450,26 @@ private fun CommentRow(
     var showCommentReactionPicker by remember { mutableStateOf(false) }
     val indent = (depth.coerceAtMost(3) * 14).dp
     val isReply = depth > 0
-    val bubbleColor = if (isReply) NexaEngagementColors.Reply else NexaEngagementColors.Deep
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = indent, top = NexaSpacing.xs, bottom = NexaSpacing.xs),
+            .padding(start = 12.dp + indent, end = 12.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
     ) {
-        if (isReply) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(76.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
-            )
-        }
         NexaAvatar(
             displayName = authorName,
             avatarUri = comment.author.avatarUri,
-            size = if (!isReply) 42.dp else 34.dp,
+            size = if (!isReply) 38.dp else 30.dp,
             modifier = Modifier.clickable { onOpenProfile(comment.author.id) }
         )
         Column(modifier = Modifier.weight(1f)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(
-                        RoundedCornerShape(
-                            topStart = if (isReply) 12.dp else 7.dp,
-                            topEnd = 20.dp,
-                            bottomEnd = 20.dp,
-                            bottomStart = 20.dp
-                        )
-                    )
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(bubbleColor, NexaEngagementColors.Violet.copy(alpha = if (isReply) 0.14f else 0.24f))
-                        )
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = NexaEngagementColors.Aurora.copy(alpha = if (isReply) 0.22f else 0.46f),
-                        shape = RoundedCornerShape(
-                            topStart = if (isReply) 12.dp else 7.dp,
-                            topEnd = 20.dp,
-                            bottomEnd = 20.dp,
-                            bottomStart = 20.dp
-                        )
-                    )
                     .combinedClickable(onClick = {}, onLongClick = { showActions = true })
-                    .padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.md)
+                    .padding(vertical = 2.dp)
             ) {
                 if (replyToName != null) {
                     Text(
@@ -1517,7 +1481,7 @@ private fun CommentRow(
                     )
                     Spacer(Modifier.height(NexaSpacing.xs))
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = authorName,
                         style = MaterialTheme.typography.labelLarge,
@@ -1529,6 +1493,7 @@ private fun CommentRow(
                             .weight(1f, fill = false)
                             .clickable { onOpenProfile(comment.author.id) }
                     )
+                    Text(relativeTimeLabel(comment.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 if (comment.text.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
@@ -1559,11 +1524,6 @@ private fun CommentRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
             ) {
-                Text(
-                    text = relativeTimeLabel(comment.createdAt),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 if (comment.isEdited) {
                     Text(
                         text = "· $editedLabel",
@@ -1583,8 +1543,7 @@ private fun CommentRow(
                 )
                 Box {
                     Text(
-                        text = if (comment.myReaction != null) "${comment.myReaction} " + stringResource(R.string.comment_unlike)
-                        else "♡ " + stringResource(R.string.post_like),
+                        text = if (comment.myReaction != null) "${comment.myReaction}" else "👍",
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .combinedClickable(
@@ -1594,7 +1553,7 @@ private fun CommentRow(
                             .padding(horizontal = 5.dp, vertical = 3.dp),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (comment.likedByMe) NexaEngagementColors.Aurora else MaterialTheme.colorScheme.onSurface
+                        color = if (comment.likedByMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
                     ReactionPicker(
                         expanded = showCommentReactionPicker,
@@ -1714,7 +1673,7 @@ private fun CommentRow(
                     modifier = Modifier.padding(start = NexaSpacing.xs)
                 ) {
                     Text(
-                        text = "عرض الردود السابقة ($hiddenRepliesCount)",
+                        text = if (repliesExpanded) "إخفاء الردود" else "عرض $hiddenRepliesCount من الردود",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -1746,11 +1705,12 @@ private fun CommentComposer(
     onSend: () -> Unit,
     focusRequester: FocusRequester
 ) {
+    var attachmentsExpanded by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 3.dp,
-        shadowElevation = 8.dp
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
@@ -1905,45 +1865,18 @@ private fun CommentComposer(
                     }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom
-            ) {
-                IconButton(
-                    onClick = onPickImage,
-                    enabled = !sending,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        Icons.Filled.Image,
-                        contentDescription = stringResource(R.string.comment_add_image),
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (attachmentsExpanded) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IconButton(onClick = onPickImage, enabled = !sending) { Icon(Icons.Filled.Image, stringResource(R.string.comment_add_image)) }
+                    IconButton(onClick = onToggleEmoji, enabled = !sending) { Icon(Icons.Filled.EmojiEmotions, stringResource(R.string.comment_emoji)) }
+                    IconButton(onClick = { onTextChange(text + "@") }, enabled = !sending) { Icon(Icons.Filled.AlternateEmail, stringResource(R.string.mention_friend)) }
                 }
-                IconButton(
-                    onClick = onToggleEmoji,
-                    enabled = !sending,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        Icons.Filled.EmojiEmotions,
-                        contentDescription = stringResource(R.string.comment_emoji),
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-                IconButton(
-                    onClick = { onTextChange(text + "@") },
-                    enabled = !sending,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        Icons.Filled.AlternateEmail,
-                        contentDescription = stringResource(R.string.mention_friend),
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { attachmentsExpanded = !attachmentsExpanded }, enabled = !sending) {
+                    Icon(if (attachmentsExpanded) Icons.Filled.Close else Icons.Filled.AddCircleOutline,
+                        contentDescription = if (attachmentsExpanded) stringResource(R.string.action_close) else stringResource(R.string.comment_add_image))
                 }
                 OutlinedTextField(
                     value = text,
@@ -1960,6 +1893,12 @@ private fun CommentComposer(
                     minLines = 1,
                     maxLines = 4,
                     shape = RoundedCornerShape(24.dp),
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                        unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant
+                    ),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         imeAction = ImeAction.Default
                     )
