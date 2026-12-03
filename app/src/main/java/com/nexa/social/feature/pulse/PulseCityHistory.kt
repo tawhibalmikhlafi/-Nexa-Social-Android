@@ -29,6 +29,7 @@ internal fun PulseCityHistory(section:String,repository:SupabaseDailyPulseReposi
     var error by remember{mutableStateOf(false)}
     var rows by remember{mutableStateOf<List<JsonObject>>(emptyList())}
     var second by remember{mutableStateOf<List<JsonObject>>(emptyList())}
+    var claims by remember{mutableStateOf<List<JsonObject>>(emptyList())}
     var progress by remember{mutableStateOf<JsonObject?>(null)}
     var catalog by remember{mutableStateOf<List<JsonObject>>(emptyList())}
     var equipped by remember{mutableStateOf<JsonObject?>(null)}
@@ -50,13 +51,23 @@ internal fun PulseCityHistory(section:String,repository:SupabaseDailyPulseReposi
             return result.orEmpty()
         }
         when(section){
-            "calendar"->rows=read("radar")
+            "calendar"->{rows=read("radar");second=read("calendar_saves")}
             "passport"->{rows=read("passport");second=read("daily_history")}
             "museum"->{rows=read("museum");second=repo.leagueRows("rewards")?:emptyList();progress=repo.leagueProgress();if(progress==null)error=true}
-            "missions"->{rows=read("mission_today");second=read("mission_week")}
+            "missions"->{rows=read("mission_today");second=read("mission_week");claims=read("mission_claims")}
             "inventory"->{catalog=read("catalog");rows=read("orders");equipped=read("equipped").firstOrNull()}
         }
         loading=false
+    }
+    fun perform(action:String,value:String){
+        val repo=repository?:return
+        if(busy)return
+        busy=true
+        scope.launch{
+            val ok=repo.cityAction(action,value)
+            busy=false;message=if(ok)"تم تنفيذ العملية" else "تعذر التنفيذ أو سبق الاستلام"
+            if(ok)revision++
+        }
     }
     Column(Modifier.fillMaxSize().background(PulseCityDesign.background)){
         NexaTopBar(title=title,onBack=onBack,actions={TextButton(onClick={revision++},enabled=!busy){Text("تحديث")}})
@@ -68,8 +79,10 @@ internal fun PulseCityHistory(section:String,repository:SupabaseDailyPulseReposi
                 "calendar"->{
                     item{PulseGlassCard(accent=PulseCityDesign.gold){Text("المنافسات الحالية والقادمة",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text("توقيت البداية والنهاية حسب المنطقة الزمنية للجهاز. افتح قسم المسابقة للانضمام.")}}
                     items(rows.sortedBy{it.s("starts_at")},key={it.s("id")}){row->
-                        PulseGlassCard(onClick={onOpen(eventRoute(row.s("kind")))},accent=PulseCityDesign.cyan){
-                            Text(row.s("title"),fontWeight=FontWeight.Bold);Text("البداية: "+date(row.s("starts_at")));Text("النهاية: "+date(row.s("ends_at")));Text("فتح قسم المنافسة",color=PulseCityDesign.cyan)
+                        PulseGlassCard(accent=PulseCityDesign.cyan){
+                            Text(row.s("title"),fontWeight=FontWeight.Bold);Text("البداية: "+date(row.s("starts_at")));Text("النهاية: "+date(row.s("ends_at")));TextButton(onClick={onOpen(eventRoute(row.s("kind")))}){Text("فتح قسم المنافسة")}
+                            val saved=second.any{it.s("event_id")==row.s("id")}
+                            TextButton(onClick={perform(if(saved)"calendar_remove" else "calendar_save",row.s("id"))},enabled=!busy&&!error){Text(if(saved)"✓ محفوظ • إزالة" else "حفظ في تقويمي")}
                         }
                     }
                     if(!loading&&!error&&rows.isEmpty())item{Text("لا توجد فعاليات متاحة الآن.")}
@@ -94,13 +107,19 @@ internal fun PulseCityHistory(section:String,repository:SupabaseDailyPulseReposi
                 "missions"->{
                     item{PulseGlassCard(accent=PulseCityDesign.gold){
                         Text("المهام الاختيارية",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                        Text("حسب التوقيت العالمي UTC؛ لا عقوبة على الغياب. لا تُمنح نقاط إضافية لهذه المهام حاليًا.")
+                        Text("حسب التوقيت العالمي UTC؛ لا عقوبة على الغياب. استلم العملات بعد تحقق الخادم من الإنجاز.")
+                        val today=java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+                        val week=today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+                        val dailyClaimed=claims.any{it.s("mission")=="daily"&&it.s("period_start")==today.toString()}
+                        val weeklyClaimed=claims.any{it.s("mission")=="weekly"&&it.s("period_start")==week.toString()}
                         Text("يومية: شارك في نبض اليوم • "+rows.size+"/1",fontWeight=FontWeight.Bold)
                         LinearProgressIndicator(progress={rows.size.coerceAtMost(1).toFloat()},modifier=Modifier.fillMaxWidth())
                         PulseActionButton(onClick={onOpen("daily")},modifier=Modifier.fillMaxWidth()){Text("فتح تحدي اليوم")}
+                        TextButton(onClick={perform("mission_claim","daily")},enabled=rows.isNotEmpty()&&!dailyClaimed&&!busy&&!error){Text(if(dailyClaimed)"✓ تم استلام 5 عملات" else "استلام 5 عملات")}
                         Text("أسبوعية: شارك في ثلاث منافسات • "+second.size+"/3",fontWeight=FontWeight.Bold)
                         LinearProgressIndicator(progress={second.size.coerceAtMost(3)/3f},modifier=Modifier.fillMaxWidth())
                         PulseActionButton(onClick={onOpen("custom")},modifier=Modifier.fillMaxWidth()){Text("استكشاف المنافسات")}
+                        TextButton(onClick={perform("mission_claim","weekly")},enabled=second.size>=3&&!weeklyClaimed&&!busy&&!error){Text(if(weeklyClaimed)"✓ تم استلام 15 عملة" else "استلام 15 عملة")}
                         TextButton(onClick={onOpen("rewards")}){Text("المكافآت المتاحة")}
                     }}
                 }
