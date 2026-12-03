@@ -22,3 +22,5 @@ internal fun socialAnnotated(text: String, blue: Color): AnnotatedString = build
 internal fun socialTransformation(blue: Color): VisualTransformation = VisualTransformation { text ->
     TransformedText(socialAnnotated(text.text, blue), OffsetMapping.Identity)
 }
+
+internal fun typedHashtags(text: String): List<String> = socialToken.findAll(text).map { it.value }.filter { it.startsWith("#") }.map { it.drop(1) }.distinctBy { it.lowercase() }.toList()
