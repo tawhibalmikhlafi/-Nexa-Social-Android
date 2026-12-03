@@ -49,6 +49,9 @@ internal fun PulseAdvancedScreen(section:String,repo:SupabaseDailyPulseRepositor
     var actionValue by rememberSaveable{mutableStateOf("")}
     var confirmAction by rememberSaveable{mutableStateOf("")}
     var eventKind by rememberSaveable{mutableStateOf("custom")}
+    var eventDelay by rememberSaveable{mutableIntStateOf(0)}
+    var eventDuration by rememberSaveable{mutableIntStateOf(1440)}
+    var upcoming by remember{mutableStateOf<List<JsonObject>>(emptyList())}
     val scope=rememberCoroutineScope()
     val back:()->Unit={if(selected.isNotBlank()||editing){selected="";editing=false;body="";title="";choice=-1}else onBack()}
     BackHandler(onBack=back)
@@ -72,7 +75,7 @@ internal fun PulseAdvancedScreen(section:String,repo:SupabaseDailyPulseRepositor
                     "justice"->{rows=read("appeals");val history=r.cityRows("passport");if(history==null)error=true;other=history.orEmpty()}
                     "pulse_notices"->{rows=read("notices");other=read("preferences")}
                     "projects"->{rows=read("projects");other=if(selected.isBlank())emptyList() else read("parts",selected)}
-                    "pulse_admin"->{owner=runCatching{r.pulseModuleRpc("pulse_owner_data")?.asJsonObject}.getOrNull();if(owner==null)error=true;else{rows=read("live_events");other=read("live_streams")}}
+                    "pulse_admin"->{owner=runCatching{r.pulseModuleRpc("pulse_owner_data")?.asJsonObject}.getOrNull();if(owner==null)error=true;else{rows=read("live_events");other=read("live_streams");upcoming=runCatching{r.pulseModuleRpc("pulse_owner_upcoming_events")?.asJsonArray?.map{it.asJsonObject}}.getOrNull().orEmpty()}}
                 }
                 loading=false
             }
@@ -252,13 +255,34 @@ internal fun PulseAdvancedScreen(section:String,repo:SupabaseDailyPulseRepositor
                             "appeals"->items(data.list("appeals")){a->PulseGlassCard{Text(a.value("reason"));Text(a.value("status"));if(a.value("status")=="pending"){TextButton(onClick={confirmAction="resolve_appeal";actionId=a.value("id");actionValue="accepted";body=""}){Text("قبول")};TextButton(onClick={confirmAction="resolve_appeal";actionId=a.value("id");actionValue="rejected";body=""}){Text("رفض")}}}}
                             "catalog"->items(data.list("catalog")){c->PulseGlassCard{Text(c.value("title"),fontWeight=FontWeight.Bold);Text(c.value("price")+" عملة");Switch(checked=c.value("active")=="true",onCheckedChange={admin("catalog_toggle",c.value("id"),it.toString())},enabled=!busy);TextButton(onClick={confirmAction="catalog_price";actionId=c.value("id");body=c.value("price")}){Text("تعديل السعر")}}}
                             "flags"->items(data.list("flags")){f->PulseGlassCard{Text(f.value("key"));Switch(checked=f.value("enabled")=="true",onCheckedChange={admin("feature",f.value("key"),it.toString())},enabled=!busy)}}
-                            "events"->item{PulseGlassCard{
-                                Text("نشر فعالية لمدة 24 ساعة",fontWeight=FontWeight.Bold)
-                                LazyRow{items(listOf("custom" to "عام","world" to "عوالم","team" to "فرق","creative" to "إبداع","live" to "تفاعلي")){(key,label)->FilterChip(selected=eventKind==key,onClick={eventKind=key},label={Text(label)})}}
-                                OutlinedTextField(title,{title=it.take(120)},label={Text("العنوان")},modifier=Modifier.fillMaxWidth())
-                                OutlinedTextField(body,{body=it.take(1000)},label={Text("الوصف")},modifier=Modifier.fillMaxWidth())
-                                PulseActionButton(onClick={admin("event",eventKind,title,body){title="";body=""}},enabled=!busy&&title.trim().length>=3&&body.trim().length>=3,modifier=Modifier.fillMaxWidth()){Text("نشر الفعالية")}
-                            }}
+                            "events"->{
+                                item{PulseGlassCard{
+                                    Text("جدولة منافسة رسمية",fontWeight=FontWeight.Bold)
+                                    LazyRow{items(listOf("custom" to "عام","world" to "عوالم","team" to "فرق","creative" to "إبداع","live" to "تفاعلي","lightning" to "برق","talent" to "مواهب","opinion" to "رأي","country" to "دول","collab" to "تعاون","charity" to "مبادرة")){(key,label)->FilterChip(selected=eventKind==key,onClick={eventKind=key;eventDuration=if(key=="lightning")15 else 1440},label={Text(label)})}}
+                                    OutlinedTextField(title,{title=it.take(100)},label={Text("العنوان")},modifier=Modifier.fillMaxWidth())
+                                    OutlinedTextField(body,{body=it.take(500)},label={Text("الوصف")},modifier=Modifier.fillMaxWidth())
+                                    Text("وقت بدء المنافسة")
+                                    LazyRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){items(listOf(0 to "الآن",15 to "بعد 15 دقيقة",60 to "بعد ساعة",1440 to "غداً",10080 to "بعد أسبوع")){(value,label)->FilterChip(selected=eventDelay==value,onClick={eventDelay=value},label={Text(label)})}}
+                                    Text("مدة المنافسة")
+                                    LazyRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){items(if(eventKind=="lightning")listOf(5 to "5 دقائق",15 to "15 دقيقة",30 to "30 دقيقة") else listOf(60 to "ساعة",1440 to "يوم",10080 to "أسبوع",43200 to "30 يوماً")){(value,label)->FilterChip(selected=eventDuration==value,onClick={eventDuration=value},label={Text(label)})}}
+                                    PulseActionButton(onClick={
+                                        val r=repo
+                                        if(r!=null)run({runCatching{r.pulseModuleRpc("pulse_owner_schedule_event",params("p_kind" to eventKind,"p_title" to title.trim(),"p_description" to body.trim()).apply{addProperty("p_delay_minutes",eventDelay);addProperty("p_duration_minutes",eventDuration)})?.asBoolean==true}.getOrDefault(false)}){title="";body=""}
+                                    },enabled=!busy&&title.trim().length>=3&&body.trim().length>=3,modifier=Modifier.fillMaxWidth()){Text(if(eventDelay==0)"نشر الفعالية" else "جدولة الفعالية")}
+                                }}
+                                item{Text("الفعاليات الحالية والقادمة",fontWeight=FontWeight.Bold)}
+                                if(upcoming.isEmpty())item{Text("لا توجد فعاليات مجدولة متاحة")}
+                                items(upcoming,key={it.value("id")}){e->PulseGlassCard{
+                                    Text(e.value("title"),fontWeight=FontWeight.Bold)
+                                    Text("النوع: "+e.value("kind"))
+                                    val start=runCatching{Instant.parse(e.value("starts_at"))}.getOrNull()
+                                    val end=runCatching{Instant.parse(e.value("ends_at"))}.getOrNull()
+                                    val format=java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(java.time.ZoneId.systemDefault())
+                                    Text(if(start?.isAfter(Instant.now())==true)"مجدولة" else "نشطة",color=PulseCityDesign.cyan)
+                                    Text("البدء: "+(start?.let{format.format(it)}?:e.value("starts_at")))
+                                    Text("الانتهاء: "+(end?.let{format.format(it)}?:e.value("ends_at")))
+                                }}
+                            }
                             "streams"->{
                                 item{PulseGlassCard{Text("مصدر بث خارجي HLS",fontWeight=FontWeight.Bold);Text("أدخل رابط مشاهدة HTTPS ينتهي بامتداد m3u8 من مزود بث موثوق. لا تدخل مفاتيح النشر أو كلمات المرور.")}}
                                 items(rows,key={it.value("id")}){e->
