@@ -719,7 +719,7 @@
     <string name="wellbeing_quiet_end">Ends</string>
     <string name="wellbeing_quiet_same">Choose different start and end hours.</string>
     <string name="wellbeing_quiet_active">Quiet hours are active</string>
-    <string name="wellbeing_quiet_behavior">Hide the notification badge on Home during these hours.</string>
+    <string name="wellbeing_quiet_behavior">Save your preferred quiet-hours schedule in Wellbeing.</string>
     <string name="wellbeing_recent_posts">%1$d posts in the last seven days</string>
     <string name="wellbeing_daily_target">Daily goal: %1$d min</string>
 
@@ -932,11 +932,11 @@
     <string name="wellbeing_save">Save intention</string>
     <string name="wellbeing_saved">Intention saved</string>
     <string name="wellbeing_focus">Focus mode</string>
-    <string name="wellbeing_focus_desc">Hide stories, gathering suggestions and notification badges on the home feed.</string>
+    <string name="wellbeing_focus_desc">Keep focus preferences in Wellbeing; stories and notifications remain visible on Home.</string>
     <string name="wellbeing_quiet">Quiet hours</string>
     <string name="wellbeing_quiet_desc">%1$s – %2$s</string>
     <string name="wellbeing_reminders">Mindful reminders</string>
-    <string name="wellbeing_reminders_desc">Show your intention and daily goal above your home feed.</string>
+    <string name="wellbeing_reminders_desc">Show your saved intention in Wellbeing, not above your home feed.</string>
     <string name="wellbeing_reflection">Weekly reflection</string>
     <string name="wellbeing_reflection_desc">Show a seven-day recap of your publishing activity.</string>
     <string name="wellbeing_goal">Daily goal</string>
@@ -1377,4 +1377,6 @@
     <string name="feed_selected_reaction">Current reaction: %1$s</string>
     <string name="feed_choose_reaction">Choose a reaction</string>
     <string name="feed_likes_count">%1$d reactions</string>
+    <string name="home_photo_shortcut">Add photo to post</string>
+    <string name="action_refresh_home">Refresh home</string>
 </resources>
