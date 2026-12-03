@@ -212,6 +212,8 @@ interface PostRepository {
 }
 
 interface CommentRepository {
+    suspend fun addVoiceComment(postId: String, text: String, parentId: String?, imageUri: String?, voiceUri: String, durationMs: Int, waveform: List<Int>): Resource<PostComment> = Resource.Failure(FailureReason.NOT_CONFIGURED)
+    suspend fun resolveVoice(path: String): String? = null
     suspend fun prefetchOfflineComments(postId: String) {}
     fun observeComments(postId: String): Flow<List<PostComment>>
     suspend fun getCommentPreview(postId: String): List<PostComment>
