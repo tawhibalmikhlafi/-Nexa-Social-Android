@@ -130,6 +130,7 @@ fun MessagesScreen(
     val noteSaving by viewModel.noteSaving.collectAsStateWithLifecycle()
     val noteError by viewModel.noteError.collectAsStateWithLifecycle()
     var showNotesEditor by rememberSaveable { mutableStateOf(false) }
+    var showChatRooms by rememberSaveable { mutableStateOf(false) }
     var selectionMode by rememberSaveable { mutableStateOf(false) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
@@ -155,6 +156,7 @@ fun MessagesScreen(
     val displayedConversations = conversations.filter { it.archivedLocally == showArchived && (!unreadOnly || it.unreadCount > 0) && (!pinnedOnly || it.pinnedLocally) }.distinctBy { it.id }.sortedWith(compareByDescending<Conversation> { it.pinnedLocally }.thenByDescending { it.lastTimestamp })
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        if(showChatRooms)ChatRoomsPanel(viewModel::chatExtended,conversations,onDismiss={showChatRooms=false})
         if (showConversationActions && actionConversationId != null) {
             val target = conversations.firstOrNull { it.id == actionConversationId }
             if (target != null) {
@@ -339,8 +341,8 @@ fun MessagesScreen(
                         item {
                             FilterChip(
                                 selected = false,
-                                onClick = onOpenGroups,
-                                label = { Text("المجموعات") }
+                                onClick = { showChatRooms=true },
+                                label = { Text("دردشات جماعية") }
                             )
                         }
                         item {

@@ -236,6 +236,7 @@ fun ConversationScreen(
     var replyId by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
     var showInfo by remember { mutableStateOf(false) }
     var showSchedule by remember{mutableStateOf(false)}
+    var showExtras by remember{mutableStateOf(false)}
     var selectedIds by remember{mutableStateOf<Set<String>>(emptySet())}
     var selectBusy by remember{mutableStateOf(false)}
     var confirmSelectionDelete by remember{mutableStateOf(false)}
@@ -435,6 +436,7 @@ fun ConversationScreen(
             NexaTopBar(title = stringResource(R.string.chat_screen_title), onBack = onBack)
         }
 
+        if(isRemote)TextButton(onClick={showExtras=true},modifier=Modifier.fillMaxWidth()){Text("الاستطلاعات والرسائل المؤقتة")}
         if(selectedIds.isNotEmpty()){Surface(color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){Text("المحدد: "+selectedIds.size,modifier=Modifier.weight(1f));TextButton(enabled=!selectBusy,onClick={clipboard.setText(AnnotatedString(messages.filter{it.id in selectedIds}.joinToString("\n"){it.text}));selectedIds=emptySet()}){Text("نسخ")};TextButton(enabled=!selectBusy,onClick={confirmSelectionDelete=true}){Text("حذف")};IconButton(enabled=!selectBusy,onClick={selectedIds=emptySet()}){Icon(Icons.Filled.Close,contentDescription="إلغاء التحديد")}}}}
         if(online&&(peerActivity=="typing"||peerActivity=="recording")){Text(if(peerActivity=="typing")conversation?.participant?.displayName.orEmpty()+" يكتب الآن…" else conversation?.participant?.displayName.orEmpty()+" يسجل رسالة صوتية…",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium,modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=4.dp))}
         pinnedMessage?.let{p -> Surface(color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()) { Row(Modifier.padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f).clickable{val index=messages.indexOfFirst{it.id==p.id};if(index>=0)scope.launch{listState.animateScrollToItem(index+messageOffset)}}){Text("📌 رسالة مثبتة على هذا الجهاز",color=androidx.compose.ui.graphics.Color(0xFF80ACFF),style=MaterialTheme.typography.labelSmall);Text(p.text.ifBlank{p.attachmentName?:"مرفق"},maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick={pinnedId=null}){Icon(Icons.Filled.Close,contentDescription="إلغاء التثبيت")}} } }
@@ -671,6 +673,7 @@ fun ConversationScreen(
                                 Icon(Icons.Filled.AttachFile, contentDescription = stringResource(R.string.message_attachment_add))
                             }
                             DropdownMenu(expanded = showAttachmentMenu, onDismissRequest = { showAttachmentMenu = false }) {
+                                if(isRemote)DropdownMenuItem(text={Text("استطلاعات ورسائل مؤقتة")},onClick={showAttachmentMenu=false;showExtras=true})
                                 DropdownMenuItem(text={Text("مستند PDF")},leadingIcon={Icon(Icons.Filled.AttachFile,contentDescription=null)},onClick={showAttachmentMenu=false;pickFile.launch("application/pdf")})
                                 DropdownMenuItem(text={Text("ملف صوتي")},leadingIcon={Icon(Icons.Filled.Mic,contentDescription=null)},onClick={showAttachmentMenu=false;pickAudio.launch("audio/*")})
                                 DropdownMenuItem(
@@ -779,6 +782,7 @@ fun ConversationScreen(
         }
     }
 
+    if(showExtras){ChatExtrasPanel(conversationId,viewModel::chatExtended,onDismiss={showExtras=false})}
     if(showSchedule){ChatSchedulePanel(viewModel,input,onDismiss={showSchedule=false},onScheduled={if(input==it)input=""})}
     if(confirmSelectionDelete){AlertDialog(onDismissRequest={if(!selectBusy)confirmSelectionDelete=false},title={Text("حذف الرسائل المحددة؟")},text={Text("حذف لدي فقط يزيلها من عرضك. حذف لدى الجميع متاح فقط لرسائلك.")},confirmButton={TextButton(enabled=!selectBusy&&messages.filter{it.id in selectedIds}.all{it.isMine},onClick={selectBusy=true;viewModel.deleteSelected(selectedIds,true){ok,total->selectBusy=false;confirmSelectionDelete=false;selectedIds=emptySet();Toast.makeText(context,"تم حذف "+ok+" من "+total,Toast.LENGTH_SHORT).show()}}){Text("لدى الجميع")}},dismissButton={Row{TextButton(enabled=!selectBusy,onClick={selectBusy=true;viewModel.deleteSelected(selectedIds,false){ok,total->selectBusy=false;confirmSelectionDelete=false;selectedIds=emptySet();Toast.makeText(context,"تم حذف "+ok+" من "+total,Toast.LENGTH_SHORT).show()}}){Text("لدي فقط")};TextButton(enabled=!selectBusy,onClick={confirmSelectionDelete=false}){Text("إلغاء")}}})}
     if(showInfo && conversation!=null){ConversationInfoPanel(conversation!!,messages,attachmentUrls,shareActivity=shareActivity,onToggleActivity={shareActivity=!shareActivity;accountId?.let{localPrefs.setShareActivity(it,conversationId,shareActivity)}},theme=chatTheme,onTheme={style->chatTheme=style;accountId?.let{localPrefs.setTheme(it,conversationId,style)}},onSchedule=if(isRemote) ({showInfo=false;showSchedule=true}) else null,onDismiss={showInfo=false},onSearch={showInfo=false;searchOpen=true},onPin={viewModel.setPinned(!conversation!!.pinnedLocally)},onMute={viewModel.setMuted(!conversation!!.mutedLocally)},onOpenMessage={id->showInfo=false;val idx=messages.indexOfFirst{it.id==id};if(idx>=0)scope.launch{listState.animateScrollToItem(idx+messageOffset)}})}

@@ -189,6 +189,7 @@ class ConversationViewModel(
         _failure.value = null
     }
 
+    suspend fun chatExtended(op:String,args:com.google.gson.JsonObject)=messageRepository.chatExtended(op,args)
     suspend fun scheduleOp(op:String,text:String?=null,at:String?=null,id:String?=null)=messageRepository.scheduledMessage(conversationId,op,text,at,id)
     fun deleteSelected(ids:Set<String>,forEveryone:Boolean,onComplete:(Int,Int)->Unit){
         val targets=conversation.value?.messages.orEmpty().filter{it.id in ids}

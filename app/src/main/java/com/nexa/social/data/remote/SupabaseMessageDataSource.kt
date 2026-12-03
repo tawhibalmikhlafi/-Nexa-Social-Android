@@ -261,6 +261,13 @@ class SupabaseMessageDataSource(
         if(!response.successful)return null
         return runCatching{JsonParser.parseString(response.body)}.getOrNull()
     }
+    suspend fun chatExtended(op:String,args:JsonObject):com.google.gson.JsonElement? {
+        val token=accessToken()?:return null
+        val body=JsonObject().apply{addProperty("p_op",op);add("p_args",args)}
+        val response=execute(http.authenticatedRequest("$restUrl/rpc/nexa_chat_extended",token).post(http.jsonBody(body)).build())?:return null
+        if(!response.successful)return null
+        return runCatching{JsonParser.parseString(response.body)}.getOrNull()
+    }
     suspend fun exchangeActivity(conversationId:String,state:String?):String? {
         val token=accessToken()?:return null
         val body=JsonObject().apply{addProperty("p_conversation",conversationId);state?.let{addProperty("p_state",it)}}

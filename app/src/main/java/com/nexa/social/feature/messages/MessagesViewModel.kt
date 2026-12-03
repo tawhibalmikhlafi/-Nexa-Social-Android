@@ -94,6 +94,7 @@ class MessagesViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     private val _refreshing = MutableStateFlow(false)
     val refreshing = _refreshing.asStateFlow()
+    suspend fun chatExtended(op:String,args:com.google.gson.JsonObject)=messageRepository.chatExtended(op,args)
     fun refreshInbox() {
         if (_refreshing.value) return
         _refreshing.value = true

@@ -353,6 +353,10 @@ class MessageRepositoryImpl(
         if(prefs.session.first() !is SessionState.RemoteAccount)return null
         return remote?.scheduledMessage(conversationId,op,text,at,id)
     }
+    override suspend fun chatExtended(op:String,args:com.google.gson.JsonObject):com.google.gson.JsonElement? {
+        if(prefs.session.first() !is SessionState.RemoteAccount)return null
+        return remote?.chatExtended(op,args)
+    }
     override suspend fun exchangeActivity(conversationId:String,state:String?):String? {
         val session=prefs.session.first()
         if(session !is SessionState.RemoteAccount)return null
