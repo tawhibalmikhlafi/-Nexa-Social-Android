@@ -54,6 +54,8 @@ interface MediaStorage {
         onProgress: (Float) -> Unit = {}
     ): Resource<String> = uploadVideo(localUri, path)
 
+    suspend fun cachedCommentVoice(userId: String, path: String): String? = null
+
     suspend fun uploadCommentVoice(localUri: String, path: String): Resource<String> = Resource.Failure(com.nexa.social.core.common.FailureReason.NOT_CONFIGURED)
 
     suspend fun uploadPulseAudio(localUri:String,path:String,onProgress:(Float)->Unit = {}):Resource<String> =
