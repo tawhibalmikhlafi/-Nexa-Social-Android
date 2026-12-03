@@ -113,6 +113,10 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
     var userOffset by remember { mutableIntStateOf(0) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var refreshJob by remember { mutableStateOf<Job?>(null) }
+    var refreshGeneration by remember { mutableIntStateOf(0) }
+    var accountDeleteText by remember { mutableStateOf("") }
+    var announcementConfirm by remember { mutableStateOf(false) }
+    var officialPostConfirm by remember { mutableStateOf(false) }
     var supportSending by remember { mutableStateOf<String?>(null) }
     var userStatusFilter by remember { mutableStateOf("ALL") }
     var auditSearch by remember { mutableStateOf("") }
@@ -148,6 +152,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
     var verificationBusy by remember { mutableStateOf(false) }
 
     fun refresh(section: Int = tab) {
+        val generation = ++refreshGeneration
         refreshJob?.cancel()
         loading = true
         loadError = null
@@ -183,7 +188,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
             } catch (_: Exception) {
                 loadError = "تعذر تحميل القسم؛ حاول مرة أخرى"
             } finally {
-                loading = false
+                if (generation == refreshGeneration) loading = false
             }
         }
     }
@@ -438,7 +443,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                                     }
                                 }
                             }
-                            if (reports.isEmpty()) item {
+                            if (reports.isEmpty() && !loading && loadError == null) item {
                                 Text("لا توجد بلاغات في هذا التصنيف.", modifier = Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -449,26 +454,14 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                     2 -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(announcementTitle, { announcementTitle = it }, Modifier.fillMaxWidth(), label = { Text("عنوان الإعلان") })
                         OutlinedTextField(announcementBody, { announcementBody = it }, Modifier.fillMaxWidth(), minLines = 4, label = { Text("نص الإعلان") })
-                        Button(onClick = {
-                            scope.launch {
-                                val ok = admin?.createAnnouncement(announcementTitle, announcementBody) == true
-                                message = if (ok) "تم نشر الإعلان وإضافته إلى إشعارات المستخدمين" else "فشل نشر الإعلان: ${admin?.lastError ?: "تحقق من اتصال Supabase وصلاحيات المالك"}"
-                                if (ok) { announcementTitle = ""; announcementBody = "" }
-                            }
-                        }, enabled = announcementTitle.isNotBlank() && announcementBody.isNotBlank()) {
+                        Button(onClick = { announcementConfirm = true }, enabled = announcementTitle.isNotBlank() && announcementBody.isNotBlank() && !loading) {
                             Icon(Icons.Default.Campaign, contentDescription = null); Text("نشر إعلان لجميع المستخدمين")
                         }
                     }
                     3 -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("النشر الرسمي من حساب المالك الحالي. إنشاء حساب Nexa مستقل يتطلب هوية دخول مستقلة.")
                         OutlinedTextField(officialPost, { officialPost = it }, Modifier.fillMaxWidth(), minLines = 5, label = { Text("نص المنشور الرسمي") })
-                        Button(onClick = {
-                            scope.launch {
-                                val ok = admin?.createOfficialPost(officialPost) == true
-                                message = if (ok) "تم نشر المنشور الرسمي بنجاح" else "فشل النشر: ${admin?.lastError ?: "تحقق من صلاحيات حساب المالك"}"
-                                if (ok) officialPost = ""
-                            }
-                        }, enabled = officialPost.isNotBlank()) { Text("نشر باسم حساب المالك") }
+                        Button(onClick = { officialPostConfirm = true }, enabled = officialPost.isNotBlank() && !loading) { Text("نشر باسم حساب المالك") }
                         OutlinedButton(onClick = {
                             scope.launch {
                                 message = if (admin?.enableFounderBadge() == true) "تم تفعيل شارة مؤسس Nexa" else "تعذر تفعيل الشارة"
@@ -476,6 +469,10 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                         }) { Icon(Icons.Default.AdminPanelSettings, contentDescription = null); Text("تفعيل شارة مؤسس Nexa") }
                     }
                     4 -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (settings == null) {
+                            Text("تعذر قراءة الإعدادات الفعلية؛ لن تُعرض مفاتيح افتراضية.", color = Color.White)
+                            OutlinedButton(onClick = { refresh(4) }, enabled = !loading) { Text("إعادة المحاولة") }
+                        } else {
                         Text("إعدادات التشغيل العامة", style = MaterialTheme.typography.titleLarge)
                         Text("تُحفظ المفاتيح فور تغييرها في Supabase، أما إعدادات الإعلان فتُحفظ بزر مستقل بعد مراجعتها.")
                         OwnerSettingRow("وضع الصيانة", settings?.get("maintenance_mode")?.asBoolean ?: false) { enabled ->
@@ -562,6 +559,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                                 }
                             }
                         }
+                        }
                     }
                     5 -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (support.isEmpty() && !loading && loadError == null) item { Text("لا توجد طلبات دعم", color = Color.White) }
@@ -575,12 +573,17 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                                     val reply = supportReplies[ticket.id].orEmpty()
                                     OutlinedTextField(reply, { supportReplies[ticket.id] = it }, Modifier.fillMaxWidth(), label = { Text("اكتب رد الدعم") }, minLines = 2)
                                     Button(onClick = {
-                                        scope.launch {
-                                            val ok = admin?.replySupport(ticket.id, reply) == true
-                                            message = if (ok) "تم إرسال الرد" else "تعذر إرسال الرد"
-                                            if (ok) { supportReplies.remove(ticket.id); refresh(5) }
+                                        if (supportSending == null) {
+                                            supportSending = ticket.id
+                                            scope.launch {
+                                                try {
+                                                    val ok = admin?.replySupport(ticket.id, reply) == true
+                                                    message = if (ok) "تم إرسال الرد" else "تعذر إرسال الرد"
+                                                    if (ok) { supportReplies.remove(ticket.id); if (tab == 5) refresh(5) }
+                                                } finally { supportSending = null }
+                                            }
                                         }
-                                    }, enabled = reply.isNotBlank() && !loading) { Text("إرسال الرد وإغلاق الطلب") }
+                                    }, enabled = reply.isNotBlank() && !loading && supportSending == null) { Text(if (supportSending == ticket.id) "جارٍ الإرسال..." else "إرسال الرد وإغلاق الطلب") }
                                 }
                             }
                         }
@@ -756,6 +759,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                                         Text("المعرّف: " + (entry.get("entity_id")?.takeUnless { it.isJsonNull }?.asString ?: "—"))
                                         Text("المنفذ: " + (entry.get("actor_id")?.takeUnless { it.isJsonNull }?.asString ?: "—"))
                                         Text("التاريخ: " + (entry.get("created_at")?.takeUnless { it.isJsonNull }?.asString ?: "—"))
+                                        entry.get("details")?.takeUnless { it.isJsonNull }?.let { Text("التفاصيل: " + it.toString(), style = MaterialTheme.typography.bodySmall) }
                                     }
                                 }
                             }
@@ -776,7 +780,33 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
         }
     }
 
-    selectedUser?.let { user ->
+    if (announcementConfirm && allowed == true) {
+        AlertDialog(onDismissRequest = { announcementConfirm = false }, title = { Text("مراجعة الإعلان قبل الإرسال") },
+            text = { Column { Text(announcementTitle, style = MaterialTheme.typography.titleMedium); Text(announcementBody.take(1000)); Text("سيصل الإعلان إلى جميع المستخدمين.") } },
+            confirmButton = { TextButton(onClick = {
+                announcementConfirm = false
+                val title = announcementTitle; val body = announcementBody
+                scope.launch {
+                    val ok = admin?.createAnnouncement(title, body) == true
+                    message = if (ok) "تم نشر الإعلان" else "فشل نشر الإعلان: " + admin?.lastError.orEmpty()
+                    if (ok) { announcementTitle = ""; announcementBody = "" }
+                }
+            }) { Text("إرسال للجميع") } }, dismissButton = { TextButton(onClick = { announcementConfirm = false }) { Text("إلغاء") } })
+    }
+    if (officialPostConfirm && allowed == true) {
+        AlertDialog(onDismissRequest = { officialPostConfirm = false }, title = { Text("مراجعة المنشور الرسمي") },
+            text = { Text(officialPost.take(1000)) }, confirmButton = { TextButton(onClick = {
+                officialPostConfirm = false
+                val body = officialPost
+                scope.launch {
+                    val ok = admin?.createOfficialPost(body) == true
+                    message = if (ok) "تم نشر المنشور الرسمي" else "فشل النشر: " + admin?.lastError.orEmpty()
+                    if (ok) officialPost = ""
+                }
+            }) { Text("نشر") } }, dismissButton = { TextButton(onClick = { officialPostConfirm = false }) { Text("إلغاء") } })
+    }
+
+    selectedUser?.takeIf { allowed == true }?.let { user ->
         val profile = selectedUserDetails?.getAsJsonObject("profile")
         val displayName = profile?.get("display_name")?.takeUnless { it.isJsonNull }?.asString
             ?: user.displayName.ifBlank { user.username.ifBlank { user.email.substringBefore("@") } }
@@ -1130,15 +1160,20 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
         )
     }
 
-    confirmDelete?.let { user ->
+    confirmDelete?.takeIf { allowed == true }?.let { user ->
+        LaunchedEffect(user.id) { accountDeleteText = "" }
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text("حذف الحساب نهائياً؟") },
             text = {
-                Text("سيتم حذف حساب ${user.displayName.ifBlank { user.username.ifBlank { user.email } }} نهائياً، مع سجلاته المرتبطة وملفاته في مخازن post-media وstory-media وclips-media وclip-covers وprofile-media وmessage-media وnexa-pulse. لا يمكن التراجع عن الحذف.")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("سيتم حذف حساب ${user.displayName.ifBlank { user.username.ifBlank { user.email } }} نهائياً مع بياناته المرتبطة. لا يمكن التراجع عن الحذف.")
+                    Text("اكتب كلمة حذف لتأكيد العملية.")
+                    OutlinedTextField(accountDeleteText, { accountDeleteText = it }, singleLine = true, label = { Text("تأكيد الحذف") })
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = accountDeleteText.trim() == "حذف" && ownerUserId != null && user.id != ownerUserId, onClick = {
                     confirmDelete = null
                     scope.launch {
                         val deleted = admin?.deleteUser(user.id) == true
