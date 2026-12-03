@@ -50,7 +50,8 @@ class SupabaseUserDataSource(
     private val http: SupabaseHttp,
     private val accessToken: () -> String?,
     private val currentUid: () -> String?,
-    private val emailProvider: () -> String? = { null }
+    private val emailProvider: () -> String? = { null },
+    private val offlineCache: com.nexa.social.core.storage.OfflineReadCache? = null
 ) : UserRemoteDataSource {
 
     private val restUrl: String get() = "${config.normalizedUrl}/rest/v1"
@@ -515,12 +516,14 @@ class SupabaseUserDataSource(
         selectColumn: String
     ): Flow<Set<String>> = flow {
         val listType = if (selectColumn == "follower_id") "followers" else "following"
-        var emitted = false
-        while (currentCoroutineContext().isActive) {
+        val owner = currentUid()
+        val key = "follows:$uid:$listType"
+        emit(owner?.let { offlineCache?.read(it,key,String::class.java) }?.toSet().orEmpty())
+        while (currentCoroutineContext().isActive && owner != null && currentUid() == owner) {
             val ids = fetchFollowIds(uid, listType)
-            if (ids != null || !emitted) {
-                emit(ids.orEmpty().toSet())
-                emitted = true
+            if (ids != null && currentUid() == owner) {
+                offlineCache?.put(owner,key,ids)
+                emit(ids.toSet())
             }
             awaitNextPoll()
         }
