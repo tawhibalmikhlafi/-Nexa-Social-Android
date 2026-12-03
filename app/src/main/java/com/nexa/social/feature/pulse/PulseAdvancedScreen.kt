@@ -149,7 +149,7 @@ internal fun PulseAdvancedScreen(section:String,repo:SupabaseDailyPulseRepositor
                             if(!member)PulseActionButton(onClick={kingdom("join",selected)},enabled=!paused&&!busy&&!error,modifier=Modifier.fillMaxWidth()){Text("الانضمام / قبول الدعوة")}
                             if(!member&&k.value("private")=="true")TextButton(onClick={kingdom("decline",selected){selected=""}},enabled=!busy){Text("رفض الدعوة")}
                             if(member&&!leader)TextButton(onClick={confirmAction="leave";actionId=selected},enabled=!busy){Text("مغادرة المملكة")}
-                            if(leader)TextButton(onClick={editing=!editing;title=k.value("name");body=k.value("description");emblem=k.value("emblem");privateKingdom=k.value("private")}){Text("تعديل المملكة")}
+                            if(leader)TextButton(onClick={editing=!editing;title=k.value("name");body=k.value("description");emblem=k.value("emblem");privateKingdom=k.value("private")=="true"}){Text("تعديل المملكة")}
                             if(member)TextButton(onClick={onOpen("team")}){Text("تحديات الفرق العامة")}
                         }}
                         if(leader&&editing)item{PulseGlassCard{
