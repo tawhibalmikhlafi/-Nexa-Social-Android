@@ -63,6 +63,61 @@ class SupabaseAuthDataSource(
 
     suspend fun currentAccessToken(): String? = tokens.currentSession()?.accessToken
 
+    data class MfaFactor(val id: String, val label: String, val verified: Boolean)
+    data class MfaEnrollment(val id: String, val secret: String)
+
+    fun assuranceLevel(): String = tokens.currentSession()?.accessToken?.let {
+        com.nexa.social.core.supabase.SupabaseJwt.assuranceLevel(it)
+    } ?: "aal1"
+
+    suspend fun mfaFactors(): List<MfaFactor>? {
+        val session = tokens.currentSession() ?: return null
+        val response = http.execute(http.authenticatedRequest("${config.authUrl}/user", session.accessToken).get().build()).getOrNull() ?: return null
+        if (!response.successful) return null
+        val json = response.jsonOrNull() ?: return null
+        return runCatching {
+            json.getAsJsonArray("factors")?.mapNotNull { entry ->
+                val f = entry.asJsonObject
+                if (f.string("factor_type") != "totp") return@mapNotNull null
+                MfaFactor(f.string("id") ?: return@mapNotNull null, f.string("friendly_name") ?: "Authenticator", f.string("status") == "verified")
+            }.orEmpty()
+        }.getOrNull()
+    }
+
+    suspend fun enrollMfa(): MfaEnrollment? {
+        val session = tokens.currentSession() ?: return null
+        val body = JsonObject().apply { addProperty("factor_type", "totp"); addProperty("friendly_name", "Nexa " + java.util.UUID.randomUUID().toString().take(8)); addProperty("issuer", "Nexa") }
+        val response = http.execute(http.authenticatedRequest("${config.authUrl}/factors", session.accessToken).post(http.jsonBody(body)).build()).getOrNull() ?: return null
+        if (!response.successful) return null
+        val json = response.jsonOrNull() ?: return null
+        val id = json.string("id") ?: return null
+        val secret = json.objectOrNull("totp")?.string("secret") ?: return null
+        return MfaEnrollment(id, secret)
+    }
+
+    suspend fun verifyMfa(factorId: String, code: String): Boolean = restoreMutex.withLock {
+        if (!factorId.matches(Regex("^[0-9a-fA-F-]{36}$")) || !code.matches(Regex("[0-9]{6}"))) return@withLock false
+        val stored = tokens.currentSession() ?: return@withLock false
+        val fresh = (ensureFreshSession(stored) as? Resource.Success)?.data ?: return@withLock false
+        val challenge = http.execute(http.authenticatedRequest("${config.authUrl}/factors/$factorId/challenge", fresh.accessToken).post(http.emptyJsonBody).build()).getOrNull() ?: return@withLock false
+        val challengeId = challenge.takeIf { it.successful }?.jsonOrNull()?.string("id") ?: return@withLock false
+        val body = JsonObject().apply { addProperty("challenge_id", challengeId); addProperty("code", code) }
+        val verified = http.execute(http.authenticatedRequest("${config.authUrl}/factors/$factorId/verify", fresh.accessToken).post(http.jsonBody(body)).build()).getOrNull() ?: return@withLock false
+        if (!verified.successful) return@withLock false
+        val json = verified.jsonOrNull() ?: return@withLock false
+        val next = parseSession(json) ?: return@withLock false
+        if (next.userId != fresh.userId || com.nexa.social.core.supabase.SupabaseJwt.assuranceLevel(next.accessToken) != "aal2") return@withLock false
+        if (tokens.currentSession()?.userId != fresh.userId) return@withLock false
+        tokens.save(next)
+    }
+
+    suspend fun removePendingMfa(factorId: String): Boolean {
+        val session = tokens.currentSession() ?: return false
+        val factor = mfaFactors()?.firstOrNull { it.id == factorId && !it.verified } ?: return false
+        if (!factor.id.matches(Regex("^[0-9a-fA-F-]{36}$"))) return false
+        return http.execute(http.authenticatedRequest("${config.authUrl}/factors/${factor.id}", session.accessToken).delete().build()).getOrNull()?.successful == true
+    }
+
     suspend fun restoreSession(): Resource<User?> = restoreMutex.withLock {
         val stored = tokens.read() ?: run {
             _uid.value = null

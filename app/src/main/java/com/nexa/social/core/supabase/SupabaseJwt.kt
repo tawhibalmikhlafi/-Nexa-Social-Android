@@ -11,6 +11,15 @@ object SupabaseJwt {
      * Returns the `session_id` claim of a Supabase access token, or null when the token is
      * malformed or the project does not issue that claim.
      */
+    fun assuranceLevel(accessToken: String): String {
+        val payload = accessToken.split('.').getOrNull(1) ?: return "aal1"
+        return runCatching {
+            val padded = payload + "=".repeat((4 - payload.length % 4) % 4)
+            val json = String(Base64.getUrlDecoder().decode(padded), StandardCharsets.UTF_8)
+            if (JsonParser.parseString(json).asJsonObject.get("aal")?.asString == "aal2") "aal2" else "aal1"
+        }.getOrDefault("aal1")
+    }
+
     fun sessionId(accessToken: String): String? {
         val payload = accessToken.split('.').getOrNull(1)?.takeIf { it.isNotBlank() } ?: return null
         return runCatching {

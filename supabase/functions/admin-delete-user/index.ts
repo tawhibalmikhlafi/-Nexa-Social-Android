@@ -42,6 +42,11 @@ Deno.serve(async (req) => {
   if (!adminCheck.ok) return reply(500, { error: "authorization_check_failed" });
   const roles = await adminCheck.json();
   if (!Array.isArray(roles) || roles.length !== 1) return reply(403, { error: "owner_required" });
+  const sensitive = await fetch(`${url}/rest/v1/rpc/nexa_owner_sensitive_access`, {
+    method:"POST", headers:{apikey:anon,Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:"{}"
+  });
+  if (!sensitive.ok || await sensitive.json() !== true) return reply(403,{error:"mfa_required"});
+
 
   let payload: { user_id?: unknown; confirmation?: unknown };
   try { payload = await req.json(); } catch { return reply(400, { error: "invalid_json" }); }
@@ -85,6 +90,7 @@ Deno.serve(async (req) => {
   const buckets = [
     "post-media", "story-media", "profile-media", "message-media",
     "clips-media", "clip-covers", "nexa-pulse", "nexa-pulse-video",
+    "nexa-pulse-audio", "comment-voice", "group-media", "world-media",
   ];
   let removedObjects = 0;
 

@@ -75,7 +75,7 @@ class SupabaseOwnerAdminDataSource(
     private fun enc(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8.name())
 
     private suspend fun rpc(name: String, body: JsonObject = JsonObject()): String? {
-        val token = accessToken() ?: return null
+        val token = accessToken() ?: run { lastError = "انتهت جلسة الدخول؛ أعد تسجيل الدخول"; return null }
         val response = http.execute(
             http.authenticatedRequest("$base/rpc/$name", token)
                 .post(http.jsonBody(body)).build()
@@ -85,28 +85,92 @@ class SupabaseOwnerAdminDataSource(
             return null
         }
         if (!response.successful) {
-            lastError = "Supabase HTTP ${response.code}: ${response.body.take(500)}"
+            lastError = "تعذر تنفيذ الطلب (HTTP ${response.code})"
             return null
         }
         lastError = null
         return response.body
     }
 
+    suspend fun ownerOperation(operation: String, args: JsonObject = JsonObject()): com.google.gson.JsonElement? =
+        consoleRpc("nexa_owner_ops", operation, args)
+
+    suspend fun helpdeskOperation(operation: String, args: JsonObject = JsonObject()): com.google.gson.JsonElement? =
+        consoleRpc("nexa_helpdesk", operation, args)
+
+    private suspend fun consoleRpc(name: String, operation: String, args: JsonObject): com.google.gson.JsonElement? {
+        val raw = rpc(name, JsonObject().apply { addProperty("op", operation); add("args", args) }) ?: return null
+        return runCatching { JsonParser.parseString(raw) }.getOrElse { lastError = "تعذر قراءة استجابة الخادم"; null }
+    }
+
+    suspend fun contentPage(kind: String, query: String, offset: Int): List<JsonObject>? {
+        val payload = JsonObject().apply { addProperty("p_kind", kind); addProperty("p_query", query.trim()); addProperty("p_offset", offset.coerceAtLeast(0)) }
+        return rpc("nexa_owner_content_page", payload)?.let { raw -> runCatching { JsonParser.parseString(raw).asJsonArray.map { it.asJsonObject } }.getOrNull() }
+    }
+
+    suspend fun setContentHidden(kind: String, id: String, hidden: Boolean, reason: String): Boolean {
+        val payload = JsonObject().apply { addProperty("p_kind",kind); addProperty("p_id",id); addProperty("p_hidden",hidden); addProperty("p_reason",reason) }
+        return rpc("nexa_owner_content_visibility", payload)?.let { raw -> runCatching { JsonParser.parseString(raw).asBoolean }.getOrDefault(false) } == true
+    }
+
+    suspend fun worldReports(offset: Int): List<JsonObject>? = rpc("nexa_owner_world_reports", JsonObject().apply { addProperty("p_offset",offset) })?.let { raw -> runCatching { JsonParser.parseString(raw).asJsonArray.map { it.asJsonObject } }.getOrNull() }
+
+    suspend fun worldReportDecision(id: String, status: String, note: String): Boolean = rpc("nexa_owner_world_report_decision", JsonObject().apply { addProperty("p_id",id); addProperty("p_status",status); addProperty("p_note",note) })?.let { raw -> runCatching { JsonParser.parseString(raw).asBoolean }.getOrDefault(false) } == true
+
+    suspend fun ticketFiles(op: String, ticket: String, file: String? = null, name: String? = null, mime: String? = null, data: String? = null): com.google.gson.JsonElement? {
+        val body = JsonObject().apply {
+            addProperty("p_op", op); addProperty("p_ticket", ticket)
+            file?.let { addProperty("p_file", it) }; name?.let { addProperty("p_name", it) }
+            mime?.let { addProperty("p_mime", it) }; data?.let { addProperty("p_data", it) }
+        }
+        return rpc("nexa_ticket_files", body)?.let { runCatching { JsonParser.parseString(it) }.getOrNull() }
+    }
+
+    suspend fun sendCrashSummary(event: String, version: String, sdk: Int, category: String): Boolean =
+        rpc("nexa_device_diagnostics", JsonObject().apply {
+            addProperty("p_op", "submit"); addProperty("p_event", event); addProperty("p_version", version)
+            addProperty("p_sdk", sdk); addProperty("p_category", category)
+        })?.let { runCatching { JsonParser.parseString(it).asBoolean }.getOrDefault(false) } == true
+
+    suspend fun crashSummary(): List<JsonObject>? =
+        rpc("nexa_device_diagnostics", JsonObject().apply { addProperty("p_op", "summary") })?.let {
+            runCatching { JsonParser.parseString(it).asJsonArray.map { row -> row.asJsonObject } }.getOrNull()
+        }
+
     suspend fun currentUserId(): String? = currentUid()
 
-    suspend fun isOwner(): Boolean = rpc("nexa_is_owner")?.let {
-        runCatching { JsonParser.parseString(it).asBoolean }.getOrDefault(false)
-    } ?: false
+    suspend fun ownerAccess(): Boolean? {
+        val raw = rpc("nexa_is_owner") ?: return null
+        return runCatching { JsonParser.parseString(raw).asBoolean }.getOrElse {
+            lastError = "تعذر التحقق من صلاحية المالك"
+            null
+        }
+    }
+
+    suspend fun isOwner(): Boolean = ownerAccess() == true
+
+    suspend fun communityDirectory(kind: String, search: String, offset: Int): List<JsonObject>? {
+        val body = JsonObject().apply {
+            addProperty("p_kind", kind)
+            addProperty("p_search", search.trim())
+            addProperty("p_offset", offset.coerceAtLeast(0))
+        }
+        val raw = rpc("nexa_owner_community_directory", body) ?: return null
+        return runCatching { JsonParser.parseString(raw).asJsonArray.map { it.asJsonObject } }.getOrElse {
+            lastError = "تعذر قراءة دليل المجتمعات"
+            null
+        }
+    }
 
     suspend fun dashboardStats(): JsonObject? = rpc("nexa_owner_dashboard_stats")?.let {
         runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull()
     }
 
-    suspend fun listUsers(search: String = ""): List<OwnerUserRow> {
+    suspend fun listUsers(search: String = "", offset: Int = 0): List<OwnerUserRow> {
         val body = JsonObject().apply {
             addProperty("p_search", search.trim().ifBlank { null })
             addProperty("p_limit", 100)
-            addProperty("p_offset", 0)
+            addProperty("p_offset", offset.coerceAtLeast(0))
         }
         val raw = rpc("nexa_owner_list_users_full", body) ?: return emptyList()
         return runCatching {
@@ -122,7 +186,7 @@ class SupabaseOwnerAdminDataSource(
                     o.get("following_count")?.asLong ?: 0L, o.string("restriction_expires_at").orEmpty()
                 )
             }
-        }.getOrDefault(emptyList())
+        }.onFailure { lastError = "تعذر قراءة قائمة المستخدمين" }.getOrDefault(emptyList())
     }
 
     suspend fun getUserDetails(userId: String): JsonObject? {
@@ -249,33 +313,7 @@ class SupabaseOwnerAdminDataSource(
             return false
         }
 
-        val token = accessToken() ?: run {
-            lastError = "حُذفت السجلات من قاعدة البيانات، لكن تعذر تنظيف الوسائط لعدم توفر جلسة الدخول"
-            return true
-        }
-        val media = result.getAsJsonArray("media_paths") ?: com.google.gson.JsonArray()
-        val paths = media.mapNotNull { entry ->
-            runCatching {
-                val item = entry.asJsonObject
-                val bucket = item.get("bucket")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
-                val storagePath = item.get("path")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
-                if (bucket.isBlank() || storagePath.isBlank() || storagePath == "null") null else bucket to storagePath
-            }.getOrNull()
-        }.distinct()
-        val failed = mutableListOf<String>()
-        paths.forEach { (bucket, storagePath) ->
-            val payloadDelete = JsonObject().apply {
-                add("prefixes", com.google.gson.JsonArray().apply { add(storagePath) })
-            }
-            val response = http.execute(
-                http.authenticatedRequest("${config.url.trimEnd('/')}/storage/v1/object/${enc(bucket)}", token)
-                    .method("DELETE", http.jsonBody(payloadDelete)).build()
-            ).getOrNull()
-            if (response == null || !response.successful) failed += "$bucket/$storagePath"
-        }
-        lastError = if (failed.isNotEmpty()) {
-            "حُذفت $deleted سجلات من قاعدة البيانات، لكن تعذر حذف ${failed.size} ملفاً من Storage"
-        } else null
+        lastError = null
         return true
     }
 
@@ -289,25 +327,12 @@ class SupabaseOwnerAdminDataSource(
         val result = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() ?: return false
         if (result.get("success")?.asBoolean != true) return false
 
-        val token = accessToken() ?: return true
-        val media = result.getAsJsonArray("media_paths") ?: return true
-        val failed = mutableListOf<String>()
-        media.forEach { entry ->
-            val item = entry.asJsonObject
-            val bucket = item.string("bucket").orEmpty()
-            val storagePath = item.string("path").orEmpty()
-            if (bucket.isBlank() || storagePath.isBlank() || storagePath == "null") return@forEach
-            val payload = JsonObject().apply {
-                add("prefixes", com.google.gson.JsonArray().apply { add(storagePath) })
-            }
-            val response = http.execute(
-                http.authenticatedRequest("${config.url.trimEnd('/')}/storage/v1/object/${enc(bucket)}", token)
-                    .method("DELETE", http.jsonBody(payload)).build()
-            ).getOrNull()
-            if (response == null || !response.successful) failed += "$bucket/$storagePath"
-        }
-        if (failed.isNotEmpty()) lastError = "حُذف المحتوى، لكن تعذر تنظيف بعض الوسائط: ${failed.size}"
+        lastError = null
         return true
+    }
+
+    suspend fun cleanupStats(): JsonObject? = rpc("nexa_owner_cleanup_stats")?.let {
+        runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull()
     }
 
     suspend fun listReports(type: String = "ALL"): List<OwnerReportRow> {
@@ -426,18 +451,8 @@ class SupabaseOwnerAdminDataSource(
         val settingResult = rpc("nexa_owner_set_setting", body) ?: return false
         val saved = runCatching { JsonParser.parseString(settingResult).asBoolean }.getOrDefault(false)
         if (saved && key == "official_badge_enabled") {
-            val token = accessToken() ?: return false
             val uid = currentUid() ?: return false
-            val profileBody = JsonObject().apply {
-                addProperty("is_verified", enabled)
-                addProperty("verified_label", if (enabled) "مؤسس Nexa" else null as String?)
-            }
-            val response = http.execute(
-                http.authenticatedRequest("$base/profiles?id=eq.${enc(uid)}", token)
-                    .header("Prefer", "return=minimal")
-                    .patch(http.jsonBody(profileBody)).build()
-            ).getOrNull() ?: return false
-            return response.successful
+            return setUserVerified(uid, enabled, "مؤسس Nexa")
         }
         return saved
     }
@@ -499,11 +514,7 @@ class SupabaseOwnerAdminDataSource(
     }
 
     suspend fun enableFounderBadge(): Boolean {
-        val token=accessToken() ?: return false
-        val uid=currentUid() ?: return false
-        val body=JsonObject().apply { addProperty("is_verified",true); addProperty("verified_label","مؤسس Nexa") }
-        val response=http.execute(http.authenticatedRequest("$base/profiles?id=eq.${enc(uid)}",token)
-            .header("Prefer","return=minimal").patch(http.jsonBody(body)).build()).getOrNull() ?: return false
-        return response.successful
+        val uid = currentUid() ?: return false
+        return setUserVerified(uid, true, "مؤسس Nexa")
     }
 }

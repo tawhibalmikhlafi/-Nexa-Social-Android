@@ -68,6 +68,8 @@ class MainActivity : ComponentActivity() {
             val fontScale by container.preferenceStorage.fontScale
                 .collectAsStateWithLifecycle(initialValue = 1.0f)
             var crashReport by remember { mutableStateOf<String?>(null) }
+            var crashSending by remember { mutableStateOf(false) }
+            var crashStatus by remember { mutableStateOf("") }
 
             LaunchedEffect(Unit) {
                 crashReport = withContext(Dispatchers.IO) {
@@ -115,6 +117,24 @@ class MainActivity : ComponentActivity() {
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                                 Spacer(Modifier.height(12.dp))
+                                Text("يمكن إرسال ملخص اختياري عن نوع العطل وإصدار التطبيق وAndroid فقط، دون النص الكامل أو محتوى الحساب.")
+                                TextButton(enabled = !crashSending && crashStatus != "تم إرسال الملخص", onClick = {
+                                    crashSending = true
+                                    lifecycleScope.launch {
+                                        try {
+                                            val category = when {
+                                                report.contains("OutOfMemoryError") -> "OUT_OF_MEMORY"
+                                                report.contains("SecurityException") -> "SECURITY_EXCEPTION"
+                                                report.contains("IOException") -> "NETWORK_EXCEPTION"
+                                                else -> "UNCAUGHT_EXCEPTION"
+                                            }
+                                            val event = java.util.UUID.nameUUIDFromBytes(report.toByteArray(Charsets.UTF_8)).toString()
+                                            val ok = container.ownerAdminDataSource?.sendCrashSummary(event, BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT, category) == true
+                                            crashStatus = if(ok) "تم إرسال الملخص" else "تعذر الإرسال؛ تحقق من تسجيل الدخول والاتصال"
+                                        } finally { crashSending = false }
+                                    }
+                                }) { Text(if(crashSending) "جارٍ الإرسال…" else "إرسال ملخص العطل اختياريًا") }
+                                if(crashStatus.isNotBlank()) Text(crashStatus)
                                 Text(
                                     text = report,
                                     style = MaterialTheme.typography.bodySmall,

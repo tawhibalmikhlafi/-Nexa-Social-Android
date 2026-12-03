@@ -87,43 +87,53 @@ import com.google.gson.JsonObject
 import com.nexa.social.core.ui.rememberAppContainer
 import com.nexa.social.data.remote.OwnerReportRow
 import com.nexa.social.data.remote.OwnerUserRow
-import com.nexa.social.data.remote.OwnerSupportRow
 import com.nexa.social.data.remote.OwnerContentRow
 import com.nexa.social.data.remote.OwnerAdRow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import androidx.activity.compose.BackHandler
+import com.nexa.social.feature.pulse.PulseAdvancedScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OwnerDashboardScreen(onBack: () -> Unit) {
-    val admin = rememberAppContainer().ownerAdminDataSource
+    val dashboardVm: OwnerDashboardViewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "owner_dashboard")
+    androidx.compose.runtime.DisposableEffect(dashboardVm) { onDispose { dashboardVm.clear() } }
+    val container = rememberAppContainer()
+    val admin = container.ownerAdminDataSource
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val metricsCache = remember(context.applicationContext) { OwnerMetricsCache(context.applicationContext) }
+    var offlineSnapshot by dashboardVm.offlineSnapshot
+    var mfaOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    var allowed by remember { mutableStateOf<Boolean?>(null) }
-    var ownerUserId by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(false) }
+    var allowed by dashboardVm.allowed
+    var ownerUserId by dashboardVm.ownerUserId
+    var loading by dashboardVm.loading
     var message by remember { mutableStateOf<String?>(null) }
     var adsSaving by remember { mutableStateOf(false) }
     var adsSaveMessage by remember { mutableStateOf<String?>(null) }
-    var tab by remember { mutableIntStateOf(0) }
-    var stats by remember { mutableStateOf<JsonObject?>(null) }
-    var users by remember { mutableStateOf<List<OwnerUserRow>>(emptyList()) }
-    var reports by remember { mutableStateOf<List<OwnerReportRow>>(emptyList()) }
+    var tab by remember { mutableIntStateOf(-1) }
+    var userOffset by remember { mutableIntStateOf(0) }
+    var loadError by dashboardVm.loadError
+    var accountDeleteText by remember { mutableStateOf("") }
+    var announcementConfirm by remember { mutableStateOf(false) }
+    var officialPostConfirm by remember { mutableStateOf(false) }
+    var userStatusFilter by remember { mutableStateOf("ALL") }
+    var auditSearch by remember { mutableStateOf("") }
+    var stats by dashboardVm.stats
+    var users by dashboardVm.users
+    var reports by dashboardVm.reports
     var reportFilter by remember { mutableStateOf("ALL") }
-    var support by remember { mutableStateOf<List<OwnerSupportRow>>(emptyList()) }
-    var contentRows by remember { mutableStateOf<List<OwnerContentRow>>(emptyList()) }
-    var ads by remember { mutableStateOf<List<OwnerAdRow>>(emptyList()) }
-    var auditRows by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var ads by dashboardVm.ads
+    var auditRows by dashboardVm.auditRows
     var contentDeleteTarget by remember { mutableStateOf<OwnerContentRow?>(null) }
     var contentDeleteReason by remember { mutableStateOf("") }
-    var selectedContentKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var selectedContentTab by remember { mutableIntStateOf(0) }
-    var contentBulkDeleteConfirm by remember { mutableStateOf(false) }
-    var contentBulkDeleteReason by remember { mutableStateOf("") }
-    var supportReply by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
     var announcementTitle by remember { mutableStateOf("") }
     var announcementBody by remember { mutableStateOf("") }
     var officialPost by remember { mutableStateOf("") }
-    var settings by remember { mutableStateOf<JsonObject?>(null) }
+    var settings by dashboardVm.settings
     var confirmDelete by remember { mutableStateOf<OwnerUserRow?>(null) }
     var moderationTarget by remember { mutableStateOf<OwnerUserRow?>(null) }
     var moderationAction by remember { mutableStateOf("RESTRICT") }
@@ -135,34 +145,23 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
     var userDetailsLoading by remember { mutableStateOf(false) }
     var verificationBusy by remember { mutableStateOf(false) }
 
-    fun refresh() {
-        scope.launch {
-            loading = true
-            message = null
-            val source = admin
-            if (source == null) {
-                allowed = false
-                message = "اتصال Supabase غير مضبوط"
-                loading = false
-                return@launch
-            }
-            allowed = source.isOwner()
-            if (allowed == true) {
-                ownerUserId = source.currentUserId()
-                stats = source.dashboardStats()
-                users = source.listUsers(search)
-                reports = source.listReports()
-                settings = source.getSettings()
-                support = source.listSupport()
-                contentRows = source.listContent()
-                ads = source.listAds()
-                auditRows = source.listAudit()
-            }
-            loading = false
+    fun refresh(section: Int = tab) {
+        dashboardVm.refresh(admin, metricsCache, section, search, userOffset, reportFilter) {
+            selectedUser = null; selectedUserDetails = null; moderationHistory = emptyList()
+            confirmDelete = null; moderationTarget = null; contentDeleteTarget = null
+            announcementConfirm = false; officialPostConfirm = false
         }
     }
-
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(tab) { refresh(tab) }
+    BackHandler(enabled = tab != -1 && tab != 12 && !mfaOpen) { tab = -1 }
+    if (mfaOpen) {
+        NexaMfaScreen(container.authSession as? com.nexa.social.data.remote.SupabaseAuthDataSource, onBack = { mfaOpen = false; refresh(tab) }, onVerified = {})
+        return
+    }
+    if (tab == 12 && allowed == true) {
+        PulseAdvancedScreen("pulse_admin", container.dailyPulseRepository, { tab = -1 }, {})
+        return
+    }
 
     Scaffold(
         containerColor = Color(0xFF090B16),
@@ -177,11 +176,11 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                 title = {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("NEXA CONTROL", style = MaterialTheme.typography.labelSmall, color = Color(0xFFB7A3FF))
-                        Text("لوحة المالك", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                        Text(ownerSectionTitle(tab), style = MaterialTheme.typography.titleLarge, color = Color.White)
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = { if (tab == -1) onBack() else tab = -1 }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
                     }
                 },
@@ -197,51 +196,51 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                 CircularProgressIndicator()
             } else if (allowed != true) {
                 Icon(Icons.Default.Security, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                Text("غير مصرح بالدخول", style = MaterialTheme.typography.titleLarge)
-                Text(message ?: "هذه المساحة مخصصة لمالك Nexa فقط. تحقق من تسجيل الدخول بحساب المالك.")
+                Text(if (allowed == false) "غير مصرح بالدخول" else "تعذر التحقق من الاتصال", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                Text(loadError ?: "هذه المساحة مخصصة لمالك Nexa فقط.", color = Color(0xFFDFE7F4))
+                OutlinedButton(onClick = { refresh() }) { Text("إعادة المحاولة") }
+                if (allowed == null) offlineSnapshot?.let { snapshot ->
+                    Text("نسخة إحصائية محلية للقراءة فقط • آخر تحديث: " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(snapshot.capturedAt)), color = Color(0xFFFFD18A))
+                    Text("لا يمكن تنفيذ عمليات إدارية حتى يعاد التحقق من الصلاحية.", color = Color.White)
+                    OwnerMetricsPanel(snapshot.stats, Modifier.weight(1f))
+                }
             } else {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF171B30))
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("مركز إدارة Nexa", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                                Text("نظرة عامة على المنصة", color = Color(0xFF9BA3BF), style = MaterialTheme.typography.labelSmall)
-                            }
-                            Icon(Icons.Default.AdminPanelSettings, contentDescription = null, tint = Color(0xFF9B72FF), modifier = Modifier.size(28.dp))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatCard("المستخدمون", stats?.get("users_total")?.asString ?: "—", Modifier.weight(1f))
-                            StatCard("تسجيلات اليوم", stats?.get("users_today")?.asString ?: "—", Modifier.weight(1f))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatCard("المنشورات", stats?.get("posts_total")?.asString ?: "—", Modifier.weight(1f))
-                            StatCard("البلاغات المفتوحة", stats?.get("reports_open")?.asString ?: "—", Modifier.weight(1f))
+                if (loading) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                loadError?.let { error ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(error, color = MaterialTheme.colorScheme.error)
+                            TextButton(onClick = { refresh() }) { Text("إعادة المحاولة") }
                         }
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    listOf("المستخدمون", "البلاغات", "الإعلانات الرسمية", "المنشورات الرسمية", "إعدادات المنصة", "الدعم الفني", "إدارة المحتوى", "الحملات الإعلانية", "الصلاحيات والأمان", "سجل العمليات").forEachIndexed { i, label ->
-                        FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(label, maxLines = 1) }, shape = RoundedCornerShape(14.dp))
-                    }
+                if (tab == -1) {
+                    OwnerControlHome(stats, { tab = it }, Modifier.weight(1f))
+                } else {
+                    OutlinedButton(onClick = { tab = -1 }, modifier = Modifier.fillMaxWidth()) { Text("مراكز الإدارة") }
                 }
                 when (tab) {
                     0 -> {
                         OutlinedTextField(
-                            value = search, onValueChange = { search = it },
+                            value = search, onValueChange = { search = it; userOffset = 0 },
                             modifier = Modifier.fillMaxWidth(), label = { Text("بحث بالبريد أو الاسم أو اسم المستخدم") },
                             singleLine = true
                         )
-                        Button(onClick = { refresh() }, modifier = Modifier.fillMaxWidth()) { Text("بحث وتحديث المستخدمين") }
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(users, key = { it.id }) { user ->
+                        Button(onClick = { userOffset = 0; refresh() }, enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text("بحث في المستخدمين") }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("ALL" to "الكل", "ACTIVE" to "نشط", "SUSPENDED" to "مقيد", "BANNED" to "محظور", "VERIFIED" to "موثق").forEach { (value, label) ->
+                                FilterChip(selected = userStatusFilter == value, onClick = { userStatusFilter = value }, label = { Text(label) })
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { userOffset = (userOffset - 100).coerceAtLeast(0); refresh() }, enabled = !loading && userOffset > 0) { Text("السابق") }
+                            Text("صفحة ${userOffset / 100 + 1}", color = Color.White)
+                            OutlinedButton(onClick = { userOffset += 100; refresh() }, enabled = !loading && users.size == 100) { Text("التالي") }
+                        }
+                        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val filtered = users.filter { userStatusFilter == "ALL" || (userStatusFilter == "VERIFIED" && it.verified) || it.status == userStatusFilter }
+                            if (filtered.isEmpty() && !loading && loadError == null) item { Text("لا توجد نتائج في هذه الصفحة", color = Color.White) }
+                            items(filtered, key = { it.id }) { user ->
                                 UserAdminCard(
                                     user = user,
                                     isOwnerAccount = ownerUserId.isNullOrBlank() || user.id == ownerUserId,
@@ -279,6 +278,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                     }
                     1 -> Column(Modifier.fillMaxSize()) {
                         Text("مركز مراجعة البلاغات", style = MaterialTheme.typography.titleLarge)
+                        OutlinedButton(onClick = { tab = 18 }) { Text("بلاغات العوالم") }
                         Text("يظهر صاحب البلاغ والحساب أو المحتوى المبلّغ عليه، مع حفظ كل قرار إداري في سجل التدقيق.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("ALL" to "الكل", "POST" to "منشورات", "GROUP_POST" to "منشورات المجموعات", "COMMENT" to "تعليقات", "CLIP" to "ريلز", "USER" to "حسابات").forEach { (value, label) ->
@@ -286,7 +286,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                                     selected = reportFilter == value,
                                     onClick = {
                                         reportFilter = value
-                                        scope.launch { reports = admin?.listReports(value).orEmpty() }
+                                        refresh(1)
                                     },
                                     label = { Text(label) }
                                 )
@@ -413,37 +413,25 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                                     }
                                 }
                             }
-                            if (reports.isEmpty()) item {
+                            if (reports.isEmpty() && !loading && loadError == null) item {
                                 Text("لا توجد بلاغات في هذا التصنيف.", modifier = Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        OutlinedButton(onClick = { scope.launch { reports = admin?.listReports(reportFilter).orEmpty() } }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { refresh(1) }, modifier = Modifier.fillMaxWidth()) {
                             Text("تحديث البلاغات")
                         }
                     }
                     2 -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(announcementTitle, { announcementTitle = it }, Modifier.fillMaxWidth(), label = { Text("عنوان الإعلان") })
                         OutlinedTextField(announcementBody, { announcementBody = it }, Modifier.fillMaxWidth(), minLines = 4, label = { Text("نص الإعلان") })
-                        Button(onClick = {
-                            scope.launch {
-                                val ok = admin?.createAnnouncement(announcementTitle, announcementBody) == true
-                                message = if (ok) "تم نشر الإعلان وإضافته إلى إشعارات المستخدمين" else "فشل نشر الإعلان: ${admin?.lastError ?: "تحقق من اتصال Supabase وصلاحيات المالك"}"
-                                if (ok) { announcementTitle = ""; announcementBody = "" }
-                            }
-                        }, enabled = announcementTitle.isNotBlank() && announcementBody.isNotBlank()) {
+                        Button(onClick = { announcementConfirm = true }, enabled = announcementTitle.isNotBlank() && announcementBody.isNotBlank() && !loading) {
                             Icon(Icons.Default.Campaign, contentDescription = null); Text("نشر إعلان لجميع المستخدمين")
                         }
                     }
                     3 -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("النشر الرسمي من حساب المالك الحالي. إنشاء حساب Nexa مستقل يتطلب هوية دخول مستقلة.")
                         OutlinedTextField(officialPost, { officialPost = it }, Modifier.fillMaxWidth(), minLines = 5, label = { Text("نص المنشور الرسمي") })
-                        Button(onClick = {
-                            scope.launch {
-                                val ok = admin?.createOfficialPost(officialPost) == true
-                                message = if (ok) "تم نشر المنشور الرسمي بنجاح" else "فشل النشر: ${admin?.lastError ?: "تحقق من صلاحيات حساب المالك"}"
-                                if (ok) officialPost = ""
-                            }
-                        }, enabled = officialPost.isNotBlank()) { Text("نشر باسم حساب المالك") }
+                        Button(onClick = { officialPostConfirm = true }, enabled = officialPost.isNotBlank() && !loading) { Text("نشر باسم حساب المالك") }
                         OutlinedButton(onClick = {
                             scope.launch {
                                 message = if (admin?.enableFounderBadge() == true) "تم تفعيل شارة مؤسس Nexa" else "تعذر تفعيل الشارة"
@@ -451,6 +439,10 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                         }) { Icon(Icons.Default.AdminPanelSettings, contentDescription = null); Text("تفعيل شارة مؤسس Nexa") }
                     }
                     4 -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (settings == null) {
+                            Text("تعذر قراءة الإعدادات الفعلية؛ لن تُعرض مفاتيح افتراضية.", color = Color.White)
+                            OutlinedButton(onClick = { refresh(4) }, enabled = !loading) { Text("إعادة المحاولة") }
+                        } else {
                         Text("إعدادات التشغيل العامة", style = MaterialTheme.typography.titleLarge)
                         Text("تُحفظ المفاتيح فور تغييرها في Supabase، أما إعدادات الإعلان فتُحفظ بزر مستقل بعد مراجعتها.")
                         OwnerSettingRow("وضع الصيانة", settings?.get("maintenance_mode")?.asBoolean ?: false) { enabled ->
@@ -537,156 +529,10 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                                 }
                             }
                         }
-                    }
-                    5 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(support, key = { it.id }) { ticket ->
-                            Card(Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(ticket.subject, style = MaterialTheme.typography.titleMedium)
-                                    Text(ticket.message)
-                                    Text("الحالة: ${ticket.status} • ${ticket.createdAt}")
-                                    if (ticket.reply.isNotBlank()) Text("الرد السابق: ${ticket.reply}")
-                                    OutlinedTextField(supportReply, { supportReply = it }, Modifier.fillMaxWidth(), label = { Text("اكتب رد الدعم") }, minLines = 2)
-                                    Button(onClick = {
-                                        scope.launch {
-                                            val ok = admin?.replySupport(ticket.id, supportReply) == true
-                                            message = if (ok) "تم إرسال الرد" else "تعذر إرسال الرد"
-                                            if (ok) supportReply = ""
-                                            refresh()
-                                        }
-                                    }, enabled = supportReply.isNotBlank()) { Text("إرسال الرد وإغلاق الطلب") }
-                                }
-                            }
                         }
                     }
-                    6 -> Column(Modifier.fillMaxSize()) {
-                        Text("إدارة وحذف المحتوى", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "افصلنا محتوى الملف الشخصي عن منشورات المجموعات، ويظهر اسم المجموعة مع كل منشور. تحديد الكل يحدد عناصر التبويب الحالي فقط.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf("الملف الشخصي", "المجموعات", "التعليقات").forEachIndexed { index, label ->
-                                FilterChip(
-                                    selected = selectedContentTab == index,
-                                    onClick = {
-                                        selectedContentTab = index
-                                        selectedContentKeys = emptySet()
-                                    },
-                                    label = { Text(label) }
-                                )
-                            }
-                        }
-                        val visibleContentRows = when (selectedContentTab) {
-                            0 -> contentRows.filter { it.type == "POST" || it.type == "CLIP" }
-                            1 -> contentRows.filter { it.type == "GROUP_POST" }
-                            else -> contentRows.filter { it.type == "COMMENT" || it.type == "CLIP_COMMENT" }
-                        }
-                        val visibleContentKeys = visibleContentRows.map { "${it.type}:${it.id}" }.toSet()
-                        val visibleSelectedKeys = selectedContentKeys.intersect(visibleContentKeys)
-                        val allContentSelected = visibleContentKeys.isNotEmpty() && visibleSelectedKeys.containsAll(visibleContentKeys)
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = allContentSelected,
-                                    onCheckedChange = { checked ->
-                                        selectedContentKeys = if (checked) visibleContentKeys else emptySet()
-                                    }
-                                )
-                                Text(if (allContentSelected) "إلغاء تحديد الكل" else "تحديد الكل")
-                            }
-                            Text(
-                                "${visibleSelectedKeys.size} / ${visibleContentRows.size} محدد",
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { contentBulkDeleteReason = ""; contentBulkDeleteConfirm = true },
-                                enabled = visibleSelectedKeys.isNotEmpty(),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.Delete, contentDescription = null)
-                                Text("حذف المحدد")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        contentRows = admin?.listContent().orEmpty()
-                                        selectedContentKeys = emptySet()
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("تحديث المحتوى") }
-                        }
-                        if (visibleContentRows.isEmpty()) {
-                            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                                Text(
-                                    when (selectedContentTab) {
-                                        0 -> "لا توجد منشورات أو مقاطع في الملف الشخصي"
-                                        1 -> "لا توجد منشورات مجموعات"
-                                        else -> "لا توجد تعليقات"
-                                    },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else {
-                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(visibleContentRows, key = { it.type + it.id }) { item ->
-                                    val contentKey = "${item.type}:${item.id}"
-                                    Card(Modifier.fillMaxWidth()) {
-                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                                Checkbox(
-                                                    checked = contentKey in selectedContentKeys,
-                                                    onCheckedChange = { checked ->
-                                                        selectedContentKeys = if (checked) selectedContentKeys + contentKey else selectedContentKeys - contentKey
-                                                    }
-                                                )
-                                                Text(
-                                                    when (item.type) {
-                                                        "GROUP_POST" -> "منشور مجموعة"
-                                                        "POST" -> "منشور شخصي"
-                                                        "CLIP" -> "ريل"
-                                                        "COMMENT" -> "تعليق"
-                                                        "CLIP_COMMENT" -> "تعليق على ريل"
-                                                        else -> item.type
-                                                    },
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                            if (item.type == "GROUP_POST") {
-                                                Text(
-                                                    "المجموعة: ${item.groupName.ifBlank { "مجموعة غير معروفة" }}",
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    color = Color(0xFFB9A3FF)
-                                                )
-                                            }
-                                            Text(item.body.ifBlank { "بدون نص" }, style = MaterialTheme.typography.bodyMedium)
-                                            Text(
-                                                "بواسطة ${item.authorName} • ${item.createdAt}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            OutlinedButton(onClick = { contentDeleteTarget = item; contentDeleteReason = "" }) {
-                                                Icon(Icons.Default.Delete, contentDescription = null)
-                                                Text("حذف هذا المحتوى")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    5 -> OwnerHelpdeskPanel(admin, true, Modifier.weight(1f))
+                    6 -> OwnerContentPanel(admin, Modifier.weight(1f))
                 }
                 if (tab == 7) {
                     OwnerAdsManagementPanel(
@@ -702,25 +548,39 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                         }
                     }
                 }
+                if (tab == 10 || tab == 11) {
+                    OwnerCommunityPanel(admin, if (tab == 10) "groups" else "worlds", Modifier.weight(1f))
+                }
+                if (tab == 13) {
+                    OwnerHistoryPanel(admin, stats, Modifier.weight(1f))
+                }
+                if (tab in 14..17) OwnerOperationsPanel(admin, tab, Modifier.weight(1f))
+                if (tab == 18) OwnerWorldReportsPanel(admin, Modifier.weight(1f))
                 if (tab == 8) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("الصلاحيات والأمان", style = MaterialTheme.typography.titleLarge)
                         Text("الدخول محصور بمالك Nexa عبر nexa_is_owner(). عمليات الحظر والتقييد والحذف تمر عبر دوال محمية في Supabase.")
                         Text("حذف الحسابات يتم على الخادم عبر Edge Function ولا يُكشف مفتاح الخدمة داخل تطبيق Android.")
                         Text("يمكن التحكم في التسجيل والمنشورات والتعليقات والقصص والريلز من إعدادات المنصة.")
+                        OutlinedButton(onClick = { mfaOpen = true }) { Text("إدارة التحقق بخطوتين") }
+                        OutlinedButton(onClick = { tab = 17 }) { Text("المشرفون والصلاحيات المحدودة") }
+                        OutlinedButton(onClick = { tab = 4 }) { Text("إعدادات التشغيل") }
+                        OutlinedButton(onClick = { tab = 9 }) { Text("سجل التدقيق") }
                     }
                 }
                 if (tab == 9) {
-                    Column(Modifier.fillMaxSize()) {
+                    Column(Modifier.weight(1f)) {
                         Text("سجل العمليات", style = MaterialTheme.typography.titleLarge)
+                        OutlinedTextField(auditSearch, { auditSearch = it }, Modifier.fillMaxWidth(), label = { Text("بحث في السجل المحمّل") }, singleLine = true)
                         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(auditRows) { entry ->
+                            items(auditRows.filter { auditSearch.isBlank() || it.toString().contains(auditSearch, ignoreCase = true) }) { entry ->
                                 Card(Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(12.dp)) {
                                         Text((entry.get("action")?.takeUnless { it.isJsonNull }?.asString ?: "إجراء") + " • " + (entry.get("entity_type")?.takeUnless { it.isJsonNull }?.asString ?: ""))
                                         Text("المعرّف: " + (entry.get("entity_id")?.takeUnless { it.isJsonNull }?.asString ?: "—"))
                                         Text("المنفذ: " + (entry.get("actor_id")?.takeUnless { it.isJsonNull }?.asString ?: "—"))
                                         Text("التاريخ: " + (entry.get("created_at")?.takeUnless { it.isJsonNull }?.asString ?: "—"))
+                                        entry.get("details")?.takeUnless { it.isJsonNull }?.let { Text("التفاصيل: " + it.toString(), style = MaterialTheme.typography.bodySmall) }
                                     }
                                 }
                             }
@@ -741,7 +601,33 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
         }
     }
 
-    selectedUser?.let { user ->
+    if (announcementConfirm && allowed == true) {
+        AlertDialog(onDismissRequest = { announcementConfirm = false }, title = { Text("مراجعة الإعلان قبل الإرسال") },
+            text = { Column { Text(announcementTitle, style = MaterialTheme.typography.titleMedium); Text(announcementBody.take(1000)); Text("سيصل الإعلان إلى جميع المستخدمين.") } },
+            confirmButton = { TextButton(onClick = {
+                announcementConfirm = false
+                val title = announcementTitle; val body = announcementBody
+                scope.launch {
+                    val ok = admin?.createAnnouncement(title, body) == true
+                    message = if (ok) "تم نشر الإعلان" else "فشل نشر الإعلان: " + admin?.lastError.orEmpty()
+                    if (ok) { announcementTitle = ""; announcementBody = "" }
+                }
+            }) { Text("إرسال للجميع") } }, dismissButton = { TextButton(onClick = { announcementConfirm = false }) { Text("إلغاء") } })
+    }
+    if (officialPostConfirm && allowed == true) {
+        AlertDialog(onDismissRequest = { officialPostConfirm = false }, title = { Text("مراجعة المنشور الرسمي") },
+            text = { Text(officialPost.take(1000)) }, confirmButton = { TextButton(onClick = {
+                officialPostConfirm = false
+                val body = officialPost
+                scope.launch {
+                    val ok = admin?.createOfficialPost(body) == true
+                    message = if (ok) "تم نشر المنشور الرسمي" else "فشل النشر: " + admin?.lastError.orEmpty()
+                    if (ok) officialPost = ""
+                }
+            }) { Text("نشر") } }, dismissButton = { TextButton(onClick = { officialPostConfirm = false }) { Text("إلغاء") } })
+    }
+
+    selectedUser?.takeIf { allowed == true }?.let { user ->
         val profile = selectedUserDetails?.getAsJsonObject("profile")
         val displayName = profile?.get("display_name")?.takeUnless { it.isJsonNull }?.asString
             ?: user.displayName.ifBlank { user.username.ifBlank { user.email.substringBefore("@") } }
@@ -881,7 +767,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                                                 val nextVerified = !user.verified
                                                 val saved = admin?.setUserVerified(user.id, nextVerified) == true
                                                 if (saved) {
-                                                    users = admin?.listUsers(search).orEmpty()
+                                                    users = admin?.listUsers(search, userOffset).orEmpty()
                                                     selectedUser = users.firstOrNull { it.id == user.id } ?: user.copy(verified = nextVerified)
                                                     selectedUserDetails = admin?.getUserDetails(user.id)
                                                     message = if (nextVerified) "تم توثيق الحساب بنجاح" else "تمت إزالة شارة التوثيق"
@@ -971,7 +857,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
         }
     }
 
-    contentDeleteTarget?.let { item ->
+    contentDeleteTarget?.takeIf { allowed == true }?.let { item ->
         AlertDialog(
             onDismissRequest = { contentDeleteTarget = null },
             title = { Text("تأكيد حذف المحتوى نهائياً") },
@@ -995,7 +881,6 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                     scope.launch {
                         val ok = admin?.deleteContent(target.type, target.id, reason) == true
                         message = if (ok) admin?.lastError ?: "تم حذف المحتوى وحفظ سجل التدقيق" else "تعذر حذف المحتوى: " + admin?.lastError.orEmpty()
-                        contentRows = admin?.listContent().orEmpty()
                         stats = admin?.dashboardStats()
                     }
                 }) { Text("حذف نهائي") }
@@ -1004,49 +889,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
         )
     }
 
-    if (contentBulkDeleteConfirm) {
-        val selectedItems = contentRows.filter { "${it.type}:${it.id}" in selectedContentKeys }
-        AlertDialog(
-            onDismissRequest = { contentBulkDeleteConfirm = false },
-            title = { Text("تأكيد الحذف الجماعي") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("سيتم حذف ${selectedItems.size} عنصراً نهائياً من جداول Supabase، مع حفظ سجل لكل عنصر. لا يمكن التراجع عن الحذف.")
-                    OutlinedTextField(
-                        value = contentBulkDeleteReason,
-                        onValueChange = { contentBulkDeleteReason = it.take(1000) },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("سبب الحذف (مطلوب)") },
-                        minLines = 2
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = selectedItems.isNotEmpty() && contentBulkDeleteReason.isNotBlank(),
-                    onClick = {
-                        val targets = selectedItems.toList()
-                        val reason = contentBulkDeleteReason
-                        contentBulkDeleteConfirm = false
-                        scope.launch {
-                            message = "جارٍ حذف ${targets.size} عنصراً من قاعدة البيانات..."
-                            val ok = admin?.deleteContentBatch(targets, reason) == true
-                            message = if (ok) {
-                                val warning = admin?.lastError
-                                if (warning.isNullOrBlank()) "تم حذف ${targets.size} عنصراً نهائياً من قاعدة البيانات وتنظيف وسائطها" else warning
-                            } else "فشل الحذف الجماعي: ${admin?.lastError.orEmpty()}"
-                            contentRows = admin?.listContent().orEmpty()
-                            selectedContentKeys = emptySet()
-                            stats = admin?.dashboardStats()
-                        }
-                    }
-                ) { Text("حذف نهائي للجميع") }
-            },
-            dismissButton = { TextButton(onClick = { contentBulkDeleteConfirm = false }) { Text("إلغاء") } }
-        )
-    }
-
-    moderationTarget?.let { user ->
+    moderationTarget?.takeIf { allowed == true }?.let { user ->
         AlertDialog(
             onDismissRequest = { moderationTarget = null },
             title = { Text(when(moderationAction) { "BAN" -> "حظر المستخدم"; "RESTRICT" -> "تقييد المستخدم"; else -> "إعادة تفعيل المستخدم" }) },
@@ -1078,7 +921,7 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
             },
             confirmButton = {
                 TextButton(
-                    enabled = moderationAction != "RESTRICT" || moderationDurationHours.isBlank() || (moderationDurationHours.toIntOrNull() ?: 0) in 1..8760,
+                    enabled = moderationReason.isNotBlank() && (moderationAction != "RESTRICT" || moderationDurationHours.isBlank() || (moderationDurationHours.toIntOrNull() ?: 0) in 1..8760),
                     onClick = {
                     val action = moderationAction
                     val reason = moderationReason
@@ -1095,15 +938,20 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
         )
     }
 
-    confirmDelete?.let { user ->
+    confirmDelete?.takeIf { allowed == true }?.let { user ->
+        LaunchedEffect(user.id) { accountDeleteText = "" }
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text("حذف الحساب نهائياً؟") },
             text = {
-                Text("سيتم حذف حساب ${user.displayName.ifBlank { user.username.ifBlank { user.email } }} نهائياً، مع سجلاته المرتبطة وملفاته في مخازن post-media وstory-media وclips-media وclip-covers وprofile-media وmessage-media وnexa-pulse. لا يمكن التراجع عن الحذف.")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("سيتم حذف حساب ${user.displayName.ifBlank { user.username.ifBlank { user.email } }} نهائياً مع بياناته المرتبطة. لا يمكن التراجع عن الحذف.")
+                    Text("اكتب كلمة حذف لتأكيد العملية.")
+                    OutlinedTextField(accountDeleteText, { accountDeleteText = it }, singleLine = true, label = { Text("تأكيد الحذف") })
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = accountDeleteText.trim() == "حذف" && ownerUserId != null && user.id != ownerUserId, onClick = {
                     confirmDelete = null
                     scope.launch {
                         val deleted = admin?.deleteUser(user.id) == true
