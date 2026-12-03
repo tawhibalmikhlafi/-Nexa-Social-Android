@@ -4,6 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.ExperimentalMaterialApi
+import androidx.compose.material.pullrefresh.PullRefreshIndicator
+import androidx.compose.material.pullrefresh.pullRefresh
+import androidx.compose.material.pullrefresh.rememberPullRefreshState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -100,6 +107,7 @@ data class QuickAction(
     val onClick: () -> Unit = {}
 )
 
+@OptIn(ExperimentalMaterialApi::class)
 @Composable
 fun MessagesScreen(
     onOpenConversation: (String) -> Unit,
@@ -122,9 +130,19 @@ fun MessagesScreen(
     val noteSaving by viewModel.noteSaving.collectAsStateWithLifecycle()
     val noteError by viewModel.noteError.collectAsStateWithLifecycle()
     var showNotesEditor by rememberSaveable { mutableStateOf(false) }
+    var showChatRooms by rememberSaveable { mutableStateOf(false) }
     var selectionMode by rememberSaveable { mutableStateOf(false) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
+    var pinnedOnly by rememberSaveable { mutableStateOf(false) }
+    val requestCount by viewModel.requestCount.collectAsStateWithLifecycle()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val pullRefreshState=rememberPullRefreshState(refreshing,viewModel::refreshInbox)
+    val online by viewModel.online.collectAsStateWithLifecycle(initialValue=true)
+    val accountId by viewModel.accountId.collectAsStateWithLifecycle()
+    val context=androidx.compose.ui.platform.LocalContext.current
+    val draftStore=remember(context.applicationContext){ChatLocalPreferences(context.applicationContext)}
+    val drafts by androidx.compose.runtime.produceState<Map<String,String>>(emptyMap(),accountId,conversations){value=emptyMap();val uid=accountId;if(uid!=null)value=conversations.take(150).mapNotNull{c->draftStore.read(uid,c.id).takeIf{it.isNotBlank()}?.let{c.id to it}}.toMap()}
     var selectedConversationIds by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })) { mutableStateOf(emptySet<String>()) }
     var bulkActionMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var showDeleteChoice by rememberSaveable { mutableStateOf(false) }
@@ -135,39 +153,23 @@ fun MessagesScreen(
     var noteDuration by rememberSaveable { mutableStateOf(24) }
     var selectedNote by remember { mutableStateOf<UserNote?>(null) }
     var noteReply by rememberSaveable { mutableStateOf("") }
-    val displayedConversations = conversations.filter { it.archivedLocally == showArchived && (!unreadOnly || it.unreadCount > 0) }.distinctBy { it.id }
+    val displayedConversations = conversations.filter { it.archivedLocally == showArchived && (!unreadOnly || it.unreadCount > 0) && (!pinnedOnly || it.pinnedLocally) }.distinctBy { it.id }.sortedWith(compareByDescending<Conversation> { it.pinnedLocally }.thenByDescending { it.lastTimestamp })
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        if(showChatRooms)ChatRoomsPanel(viewModel::chatExtended,conversations,onDismiss={showChatRooms=false})
         if (showConversationActions && actionConversationId != null) {
-            AlertDialog(
-                onDismissRequest = { showConversationActions = false; actionConversationId = null },
-                title = { Text("إدارة المحادثة") },
-                text = { Text("اختر الإجراء الذي تريد تنفيذه على هذه المحادثة.") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        val id = actionConversationId!!
-                        showConversationActions = false
-                        viewModel.archiveConversations(setOf(id), archived = !showArchived) { ok ->
-                            bulkActionMessage = if (ok) {
-                                if (showArchived) "تم إلغاء أرشفة المحادثة" else "تمت أرشفة المحادثة"
-                            } else "تعذرت أرشفة المحادثة"
-                        }
-                        actionConversationId = null
-                    }) { Text(if (showArchived) "إلغاء الأرشفة" else "أرشفة") }
-                },
-                dismissButton = {
-                    Row {
-                        TextButton(onClick = {
-                            selectedConversationIds = setOf(actionConversationId!!)
-                            selectionMode = true
-                            showConversationActions = false
-                            actionConversationId = null
-                            showDeleteChoice = true
-                        }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
-                        TextButton(onClick = { showConversationActions = false; actionConversationId = null }) { Text("إلغاء") }
-                    }
-                }
-            )
+            val target = conversations.firstOrNull { it.id == actionConversationId }
+            if (target != null) {
+                fun closeActions() { showConversationActions = false; actionConversationId = null }
+                AlertDialog(onDismissRequest = ::closeActions, title = { Text(target.participant.displayName) },
+                    text = { Column(Modifier.fillMaxWidth()) {
+                        TextButton(onClick = { viewModel.setPinned(target.id,!target.pinnedLocally); closeActions() }) { Text(if(target.pinnedLocally) "إلغاء التثبيت" else "تثبيت المحادثة") }
+                        TextButton(onClick = { viewModel.setMuted(target.id,!target.mutedLocally); closeActions() }) { Text(if(target.mutedLocally) "إلغاء الكتم" else "كتم المحادثة") }
+                        TextButton(onClick = { viewModel.markRead(target.id); closeActions() }) { Text("تحديد كمقروءة") }
+                        TextButton(onClick = { viewModel.archiveConversations(setOf(target.id), !target.archivedLocally) { ok -> bulkActionMessage = if(ok) "تم تحديث الأرشفة" else "تعذرت الأرشفة" }; closeActions() }) { Text(if(target.archivedLocally) "استعادة من الأرشيف" else "أرشفة") }
+                        TextButton(onClick = { selectedConversationIds=setOf(target.id);selectionMode=true;closeActions();showDeleteChoice=true }) { Text("حذف المحادثة",color=MaterialTheme.colorScheme.error) }
+                    } }, confirmButton = { TextButton(onClick=::closeActions){Text("إغلاق")} })
+            }
         }
         if (showDeleteChoice) {
             AlertDialog(
@@ -293,10 +295,10 @@ fun MessagesScreen(
                 }
             }
         ) { paddingValues ->
+            Box(Modifier.fillMaxSize().padding(paddingValues).pullRefresh(pullRefreshState)) {
             LazyColumn(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
+                    .fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 80.dp)
             ) {
                 item {
@@ -307,6 +309,7 @@ fun MessagesScreen(
                         onSettings = onNotificationSettings
                     )
                 }
+                if(!online)item{Text("دون اتصال • عرض المحادثات المحمّلة",color=MaterialTheme.colorScheme.onSurface,modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp),fontSize=12.sp)}
                 item {
                     SearchBarSection(
                         search = search,
@@ -322,29 +325,30 @@ fun MessagesScreen(
                     ) {
                         item {
                             FilterChip(
-                                selected = !showArchived && !unreadOnly,
-                                onClick = { showArchived = false; unreadOnly = false },
+                                selected = !showArchived && !unreadOnly && !pinnedOnly,
+                                onClick = { showArchived = false; unreadOnly = false; pinnedOnly = false },
                                 label = { Text("الكل") }
                             )
                         }
                         item {
                             FilterChip(
                                 selected = unreadOnly,
-                                onClick = { showArchived = false; unreadOnly = true },
+                                onClick = { showArchived = false; unreadOnly = true; pinnedOnly = false },
                                 label = { Text("غير المقروءة") }
                             )
                         }
+                        item { FilterChip(selected=pinnedOnly,onClick={showArchived=false;unreadOnly=false;pinnedOnly=true},label={Text("المثبتة")}) }
                         item {
                             FilterChip(
                                 selected = false,
-                                onClick = onOpenGroups,
-                                label = { Text("المجموعات") }
+                                onClick = { showChatRooms=true },
+                                label = { Text("دردشات جماعية") }
                             )
                         }
                         item {
                             FilterChip(
                                 selected = showArchived,
-                                onClick = { showArchived = true; unreadOnly = false },
+                                onClick = { showArchived = true; unreadOnly = false; pinnedOnly = false },
                                 label = { Text("المؤرشفة") }
                             )
                         }
@@ -377,7 +381,7 @@ fun MessagesScreen(
                         Text(bulkActionMessage.orEmpty(), modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
                 }
-                if (!showArchived && !unreadOnly && search.isBlank()) item {
+                if (!showArchived && !unreadOnly && !pinnedOnly && search.isBlank()) item {
                     NotesSection(
                         notes = notes,
                         currentUserId = viewModel.currentUserId,
@@ -390,7 +394,14 @@ fun MessagesScreen(
                         onNoteClick = { selectedNote = it }
                     )
                 }
-                item { Spacer(modifier = Modifier.height(16.dp)) }
+                item {
+                    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
+                        TextButton(onClick=onOpenFriends){Text(if(requestCount>0)"الطلبات ($requestCount)" else "الطلبات")}
+                        TextButton(onClick=onOpenSaved){Text("المميزة")}
+                        TextButton(onClick=viewModel::refreshInbox,enabled=!refreshing){Text(if(refreshing)"جارٍ التحديث…" else "تحديث")}
+                    }
+                    if(refreshing) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
 
                 if (displayedConversations.isEmpty()) {
                     item {
@@ -405,6 +416,7 @@ fun MessagesScreen(
                                     search.isNotBlank() -> "لا توجد نتائج مطابقة"
                                     showArchived -> "لا توجد دردشات مؤرشفة"
                                     unreadOnly -> "لا توجد رسائل غير مقروءة"
+                                    pinnedOnly -> "لا توجد محادثات مثبتة"
                                     else -> "لا توجد رسائل حالياً"
                                 },
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -415,7 +427,9 @@ fun MessagesScreen(
                 } else {
                     items(displayedConversations, key = { it.id }) { conversation ->
                         ChatListItem(
-                            conversation = conversation,
+                            conversation = if(accountId?.let{draftStore.isLocked(it,conversation.id)}==true)conversation.copy(lastMessagePreview="🔒 محادثة مقفلة") else conversation,
+                            draft = if(accountId?.let{draftStore.isLocked(it,conversation.id)}==true)null else drafts[conversation.id],
+                            onSwipe = { actionConversationId=conversation.id;showConversationActions=true },
                             presenceViewModel = presenceViewModel,
                             selectionMode = selectionMode,
                             selected = conversation.id in selectedConversationIds,
@@ -436,6 +450,8 @@ fun MessagesScreen(
                     }
                 }
             }
+            PullRefreshIndicator(refreshing,pullRefreshState,Modifier.align(Alignment.TopCenter))
+            }
         }
     }
 }
@@ -450,22 +466,18 @@ fun TopBarSection(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 18.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = "الرسائل",
+                text = "المراسلات",
                 color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 27.sp,
+                fontSize = 23.sp,
                 fontWeight = FontWeight.Bold
             )
-            Text(
-                text = "محادثاتك وأصدقاؤك في مكان واحد",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
-            )
+
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onSettings) {
@@ -517,7 +529,9 @@ fun SearchBarSection(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         placeholder = { Text("ابحث عن محادثة أو محتوى رسالة...", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "بحث", tint = MaterialTheme.colorScheme.onSurface) },
+        trailingIcon = { if(search.isNotEmpty()) IconButton(onClick={onSearchChange("")}){Icon(Icons.Default.Close,contentDescription="مسح البحث")} },
+        singleLine = true,
         shape = RoundedCornerShape(12.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -574,21 +588,26 @@ fun ChatListItem(
     onClick: () -> Unit,
     selectionMode: Boolean = false,
     selected: Boolean = false,
-    onLongClick: () -> Unit = {}
+    onLongClick: () -> Unit = {},
+    draft: String? = null,
+    onSwipe: ()->Unit = onLongClick
 ) {
     val participant = conversation.participant
+    val muted = conversation.mutedLocally
+    val currentSwipe by rememberUpdatedState(onSwipe)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .pointerInput(conversation.id,selectionMode){var drag=0f;detectHorizontalDragGestures(onDragStart={drag=0f},onHorizontalDrag={change,amount->drag+=amount;if(kotlin.math.abs(drag)>24f)change.consume()},onDragEnd={if(!selectionMode&&kotlin.math.abs(drag)>72.dp.toPx())currentSwipe()},onDragCancel={drag=0f})}
+            .padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
             OnlineAvatar(
                 userId = participant.id,
                 imageUrl = participant.avatarUri,
-                size = 50.dp,
+                size = 48.dp,
                 fallbackInitials = initialsOf(participant.displayName),
                 presenceViewModel = presenceViewModel
             )
@@ -597,16 +616,21 @@ fun ChatListItem(
         Spacer(modifier = Modifier.width(12.dp))
         
         Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(5.dp)) {
             Text(
                 text = participant.displayName,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold,
-                fontSize = 16.sp
+                fontSize = 16.sp, maxLines=1, overflow=TextOverflow.Ellipsis, modifier=Modifier.weight(1f,fill=false)
             )
+            if(conversation.pinnedLocally) Text("📌",fontSize=12.sp)
+            if(muted) Text("🔕",fontSize=12.sp)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = conversation.lastMessagePreview.ifBlank { "..." },
-                    color = if (conversation.unreadCount > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = draft?.let{"مسودة: "+it} ?: conversation.lastMessagePreview.ifBlank { "..." },
+                    color = if(draft!=null)MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface.copy(alpha=if(conversation.unreadCount>0)1f else 0.82f),
+                    fontWeight = if(conversation.unreadCount>0)FontWeight.SemiBold else FontWeight.Normal,
                     fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -660,7 +684,7 @@ private fun NotesSection(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text("الملاحظات", color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Text("تختفي بعد 24 ساعة", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+            Text("ملاحظات مؤقتة", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         }
         Spacer(Modifier.height(10.dp))
         LazyRow(

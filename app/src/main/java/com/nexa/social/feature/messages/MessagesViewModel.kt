@@ -31,7 +31,8 @@ class MessagesViewModel(
     private val messageRepository: MessageRepository,
     notificationRepository: NotificationRepository,
     private val notesDataSource: SupabaseNotesDataSource?,
-    private val preferenceStorage: PreferenceStorage
+    private val preferenceStorage: PreferenceStorage,
+    val online: kotlinx.coroutines.flow.Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
 ) : ViewModel() {
 
     private val _search = MutableStateFlow("")
@@ -63,6 +64,7 @@ class MessagesViewModel(
     private val _noteError = MutableStateFlow<String?>(null)
     val noteError: StateFlow<String?> = _noteError.asStateFlow()
     val currentUserId: String? get() = notesDataSource?.currentUserId()
+    val accountId = preferenceStorage.session.map{when(it){is com.nexa.social.domain.model.SessionState.RemoteAccount->it.userId;is com.nexa.social.domain.model.SessionState.LocalAccount->it.userId;else->null}}.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5_000),null)
 
     init {
         viewModelScope.launch {
@@ -87,6 +89,20 @@ class MessagesViewModel(
     }
 
     fun setSearch(value: String) { _search.value = value }
+
+    val requestCount = messageRepository.observeMessageRequests().map { it.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing = _refreshing.asStateFlow()
+    suspend fun chatExtended(op:String,args:com.google.gson.JsonObject)=messageRepository.chatExtended(op,args)
+    fun refreshInbox() {
+        if (_refreshing.value) return
+        _refreshing.value = true
+        viewModelScope.launch { try { messageRepository.refresh() } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(_:Exception){} finally { refreshNotes(); _refreshing.value = false } }
+    }
+    fun setPinned(id: String, value: Boolean) { viewModelScope.launch { messageRepository.setPinned(id,value) } }
+    fun setMuted(id: String, value: Boolean) { viewModelScope.launch { messageRepository.setMuted(id,value) } }
+    fun markRead(id: String) { viewModelScope.launch { messageRepository.markConversationRead(id) } }
 
     fun archiveConversations(ids: Set<String>, archived: Boolean = true, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
@@ -176,7 +192,8 @@ class MessagesViewModel(
                     app.container.messageRepository,
                     app.container.notificationRepository,
                     app.container.notesDataSource,
-                    app.container.preferenceStorage
+                    app.container.preferenceStorage,
+                    app.container.isOnline
                 )
             }
         }

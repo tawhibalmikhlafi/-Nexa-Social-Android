@@ -21,6 +21,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +37,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -53,6 +56,8 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Reply
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
@@ -105,6 +110,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -147,15 +154,17 @@ private fun ConversationTopBar(
     presenceViewModel: PresenceViewModel,
     onBack: () -> Unit,
     onSearch: () -> Unit,
+    onInfo: () -> Unit,
 ) {
     NexaTopBar(
         title = peer.displayName,
         onBack = onBack,
-        titleContent = { ConversationHeader(peer, presenceViewModel) },
+        titleContent = { Box(Modifier.clickable(onClick=onInfo)){ConversationHeader(peer, presenceViewModel)} },
         actions = {
             IconButton(onClick = onSearch) {
                 Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.chat_search_title))
             }
+            IconButton(onClick=onInfo){Icon(Icons.Filled.MoreVert,contentDescription="معلومات المحادثة")}
         },
     )
 }
@@ -201,16 +210,37 @@ fun ConversationScreen(
     ),
     presenceViewModel: PresenceViewModel = viewModel(factory = PresenceViewModel.Factory)
 ) {
+    val lockAccount by viewModel.accountId.collectAsStateWithLifecycle()
+    val lockContext=LocalContext.current
+    val lockPrefs=remember(lockContext.applicationContext){ChatLocalPreferences(lockContext.applicationContext)}
+    var locked by remember(lockAccount,conversationId){mutableStateOf(lockAccount?.let{lockPrefs.isLocked(it,conversationId)}?:false)}
+    var unlocked by remember(lockAccount,conversationId){mutableStateOf(false)}
+    var lockAction by remember{mutableStateOf(false)}
+    val authenticate=rememberChatAuthentication {
+        lockAccount?.let{uid->if(lockAction){locked=!locked;lockPrefs.setLocked(uid,conversationId,locked);unlocked=!locked}else unlocked=true}
+        lockAction=false
+    }
+    val lifecycleOwner=androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner,locked){val observer=androidx.lifecycle.LifecycleEventObserver{_,event->if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP&&locked)unlocked=false};lifecycleOwner.lifecycle.addObserver(observer);onDispose{lifecycleOwner.lifecycle.removeObserver(observer)}}
+    if(lockAccount==null){Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally){NexaTopBar(title="المحادثة",onBack=onBack);CircularProgressIndicator()};return}
+    if(locked&&!unlocked){Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally){NexaTopBar(title="محادثة مقفلة",onBack=onBack);Spacer(Modifier.height(32.dp));Text("🔒",fontSize=40.sp);Text("تحقق من هويتك لعرض المحادثة");TextButton(onClick={lockAction=false;authenticate()}){Text("فتح المحادثة")}};return}
+    ConversationContent(conversationId,onBack,viewModel,presenceViewModel,locked,onToggleLock={lockAction=true;authenticate()})
+}
+
+@Composable private fun ConversationContent(conversationId:String,onBack:()->Unit,viewModel:ConversationViewModel,presenceViewModel:PresenceViewModel,locked:Boolean,onToggleLock:()->Unit){
     val conversation by viewModel.conversation.collectAsStateWithLifecycle()
     val canSend by viewModel.canSend.collectAsStateWithLifecycle()
     val isRemote by viewModel.isRemote.collectAsStateWithLifecycle()
     val currentUserId by viewModel.currentUserId.collectAsStateWithLifecycle()
+    val accountId by viewModel.accountId.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     val attachmentUrls by viewModel.attachmentUrls.collectAsStateWithLifecycle()
     val sending by viewModel.sending.collectAsStateWithLifecycle()
+    val online by viewModel.online.collectAsStateWithLifecycle(initialValue=true)
+    val peerActivity by viewModel.peerActivity.collectAsStateWithLifecycle()
     val loadingOlder by viewModel.loadingOlder.collectAsStateWithLifecycle()
     val hasOlder by viewModel.hasOlder.collectAsStateWithLifecycle()
-    var input by rememberSaveable(conversationId) { mutableStateOf("") }
+    var input by rememberSaveable(conversationId,accountId) { mutableStateOf("") }
     var attachmentUri by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
     var attachmentKind by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
     var showAttachmentMenu by remember { mutableStateOf(false) }
@@ -221,6 +251,23 @@ fun ConversationScreen(
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<Message?>(null) }
     var editingId by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
+    var replyId by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
+    var showInfo by remember { mutableStateOf(false) }
+    var showSchedule by remember{mutableStateOf(false)}
+    var showExtras by remember{mutableStateOf(false)}
+    var translateText by remember{mutableStateOf<String?>(null)}
+    var transcriptionMessage by remember{mutableStateOf<Message?>(null)}
+    var showStickerPicker by remember{mutableStateOf(false)}
+    var shareKind by remember{mutableStateOf<String?>(null)}
+    var selectedIds by remember{mutableStateOf<Set<String>>(emptySet())}
+    var selectBusy by remember{mutableStateOf(false)}
+    var confirmSelectionDelete by remember{mutableStateOf(false)}
+    BackHandler(enabled=selectedIds.isNotEmpty()){if(!selectBusy)selectedIds=emptySet()}
+    var forwardMessage by remember{mutableStateOf<Message?>(null)}
+    var forwardBusy by remember{mutableStateOf(false)}
+    var forwardError by remember{mutableStateOf("")}
+    val forwardTargets by viewModel.forwardTargets.collectAsStateWithLifecycle()
+    var pinnedId by rememberSaveable(conversationId,accountId) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
@@ -239,8 +286,27 @@ fun ConversationScreen(
     BackHandler(enabled = searchOpen) { closeSearch() }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val chatAudio = rememberChatAudio()
+    val localPrefs = remember(context.applicationContext){ChatLocalPreferences(context.applicationContext)}
+    val accountKey = accountId
+    var chatTheme by rememberSaveable(conversationId,accountId){mutableStateOf("BLUE")}
+    val darkChat=MaterialTheme.colorScheme.background.luminance()<0.5f
+    val palette=chatPalette(chatTheme,darkChat)
+    var draftLoaded by remember(conversationId,accountKey){mutableStateOf(false)}
+    LaunchedEffect(accountKey,conversationId){
+        if(accountKey!=null){if(input.isBlank())input=localPrefs.read(accountKey,conversationId);pinnedId=localPrefs.pinned(accountKey,conversationId);chatTheme=localPrefs.theme(accountKey,conversationId);draftLoaded=true}
+    }
+    LaunchedEffect(accountKey,conversationId,input,editingId,draftLoaded){if(accountKey!=null&&draftLoaded&&editingId==null){localPrefs.write(accountKey,conversationId,input)}}
+    LaunchedEffect(accountKey,conversationId,pinnedId,draftLoaded){if(accountKey!=null&&draftLoaded)localPrefs.setPinned(accountKey,conversationId,pinnedId)}
     var isRecording by remember { mutableStateOf(false) }
     var isRecordingPaused by remember { mutableStateOf(false) }
+    var shareActivity by rememberSaveable(conversationId,accountId){mutableStateOf(false)}
+    LaunchedEffect(accountId){accountId?.let{shareActivity=localPrefs.shareActivity(it,conversationId)}}
+    var lastInputAt by remember(conversationId){mutableStateOf(0L)}
+    LaunchedEffect(isRemote,online,shareActivity,conversationId){
+        if(isRemote&&online){while(true){val state=when{!shareActivity->"idle";isRecording&&!isRecordingPaused->"recording";input.isNotBlank()&&android.os.SystemClock.elapsedRealtime()-lastInputAt<5000->"typing";else->"idle"};viewModel.activity(state);delay(3500)}}
+    }
+    DisposableEffect(conversationId){onDispose{viewModel.clearActivity()}}
     var recordingSeconds by remember { mutableStateOf(0) }
     val recorderState = remember { mutableStateOf<MediaRecorder?>(null) }
     val recordingFile = remember { mutableStateOf<File?>(null) }
@@ -288,15 +354,8 @@ fun ConversationScreen(
         isRecordingPaused = false
         recordingSeconds = 0
         if (send && file != null && file.exists() && file.length() > 0L) {
-            viewModel.send("", Uri.fromFile(file).toString()) { successful ->
-                // A private backup is now owned by the repository even for offline sends.
-                if (successful) file.delete()
-                else {
-                    attachmentUri = Uri.fromFile(file).toString()
-                    attachmentKind = "audio"
-                    Toast.makeText(context, R.string.chat_voice_retry, Toast.LENGTH_LONG).show()
-                }
-            }
+            attachmentUri=Uri.fromFile(file).toString()
+            attachmentKind="audio"
         } else file?.delete()
     }
 
@@ -319,7 +378,15 @@ fun ConversationScreen(
         }
     }
 
+    val pickGif=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){attachmentUri=uri.toString();attachmentKind="image"}}
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){attachmentUri=uri.toString();attachmentKind="file"}}
+    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){attachmentUri=uri.toString();attachmentKind="audio"}}
     val messages = conversation?.messages.orEmpty()
+    val byId = remember(messages){messages.associateBy{it.id}}
+    val replyTarget = replyId?.let{byId[it]}
+    val pinnedMessage = pinnedId?.let{byId[it]}
+    var unreadBoundary by rememberSaveable(conversationId){mutableStateOf<String?>(null)}
+    LaunchedEffect(messages){if(unreadBoundary==null)unreadBoundary=messages.firstOrNull{!it.isMine&&!it.isRead}?.id}
     val showOlder = isRemote && messages.isNotEmpty() && hasOlder
     val messageOffset = if (showOlder) 1 else 0
     val computedSearch by produceState<Pair<String, List<String>>?>(null, messages, searchQuery, searchOpen) {
@@ -382,16 +449,20 @@ fun ConversationScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(palette.background)
             .imePadding()
     ) {
         val peer = conversation?.participant
         if (peer != null) {
-            ConversationTopBar(peer, presenceViewModel, onBack, onSearch = { searchOpen = true })
+            ConversationTopBar(peer, presenceViewModel, onBack, onSearch = { searchOpen = true }, onInfo = { showInfo = true })
         } else {
             NexaTopBar(title = stringResource(R.string.chat_screen_title), onBack = onBack)
         }
 
+        if(isRemote)TextButton(onClick={showExtras=true},modifier=Modifier.fillMaxWidth()){Text("الاستطلاعات والرسائل المؤقتة")}
+        if(selectedIds.isNotEmpty()){Surface(color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){Text("المحدد: "+selectedIds.size,modifier=Modifier.weight(1f));TextButton(enabled=!selectBusy,onClick={clipboard.setText(AnnotatedString(messages.filter{it.id in selectedIds}.joinToString("\n"){it.text}));selectedIds=emptySet()}){Text("نسخ")};TextButton(enabled=!selectBusy,onClick={confirmSelectionDelete=true}){Text("حذف")};IconButton(enabled=!selectBusy,onClick={selectedIds=emptySet()}){Icon(Icons.Filled.Close,contentDescription="إلغاء التحديد")}}}}
+        if(online&&(peerActivity=="typing"||peerActivity=="recording")){Text(if(peerActivity=="typing")conversation?.participant?.displayName.orEmpty()+" يكتب الآن…" else conversation?.participant?.displayName.orEmpty()+" يسجل رسالة صوتية…",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium,modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=4.dp))}
+        pinnedMessage?.let{p -> Surface(color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()) { Row(Modifier.padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f).clickable{val index=messages.indexOfFirst{it.id==p.id};if(index>=0)scope.launch{listState.animateScrollToItem(index+messageOffset)}}){Text("📌 رسالة مثبتة على هذا الجهاز",color=androidx.compose.ui.graphics.Color(0xFF80ACFF),style=MaterialTheme.typography.labelSmall);Text(p.text.ifBlank{p.attachmentName?:"مرفق"},maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick={pinnedId=null}){Icon(Icons.Filled.Close,contentDescription="إلغاء التثبيت")}} } }
         if (searchOpen) {
             ConversationSearchPanel(
                 query = searchQuery,
@@ -408,6 +479,7 @@ fun ConversationScreen(
             )
         }
 
+        if(isRemote&&!online){Surface(color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){Text("دون اتصال • الرسائل المحمّلة متاحة والإرسال في قائمة الانتظار",modifier=Modifier.weight(1f),style=MaterialTheme.typography.labelSmall);TextButton(onClick=viewModel::retrySync){Text("إعادة المحاولة")}}}}
         if (!isRemote) {
             LocalDataBanner(
                 text = stringResource(R.string.conversation_local_notice),
@@ -455,8 +527,17 @@ fun ConversationScreen(
                         next.senderId == message.senderId &&
                         sameDay(next.timestamp, message.timestamp) &&
                         next.timestamp - message.timestamp <= MESSAGE_GROUP_WINDOW_MS
+                    if(message.id==unreadBoundary) { Text("الرسائل الجديدة",modifier=Modifier.fillMaxWidth().padding(8.dp),color=MaterialTheme.colorScheme.primary,textAlign=androidx.compose.ui.text.style.TextAlign.Center,style=MaterialTheme.typography.labelMedium) }
                     MessageBubble(
                         message = message,
+                        checked = message.id in selectedIds,
+                        selecting = selectedIds.isNotEmpty(),
+                        onSelect = {selectedIds=if(message.id in selectedIds)selectedIds-message.id else selectedIds+message.id},
+                        quotedMessage = message.replyToMessageId?.let{byId[it]},
+                        audio = chatAudio,
+                        palette = palette,
+                        onReply = { if(!message.isDeleted&&!message.isLocal){editingId?.let{finishEditing()};replyId=message.id} },
+                        onJumpReply = { val index=messages.indexOfFirst{it.id==message.replyToMessageId};if(index>=0)scope.launch{listState.animateScrollToItem(index+messageOffset)}else if(showOlder)viewModel.loadOlder() },
                         attachmentUrl = attachmentUrls[message.id],
                         senderAvatarUrl = if (message.isMine) null else conversation?.participant?.avatarUri,
                         senderDisplayName = conversation?.participant?.displayName.orEmpty(),
@@ -466,7 +547,7 @@ fun ConversationScreen(
                         isSearchMatch = searchOpen && message.id in matchPositions,
                         isActiveMatch = searchOpen && activeMatchId == message.id,
                         isLastInGroup = !joinsNext,
-                        onOpenActions = { selected = message },
+                        onOpenActions = { if(selectedIds.isNotEmpty())selectedIds=selectedIds+message.id else selected = message },
                         onToggleReaction = { emoji -> viewModel.toggleReaction(message.id, emoji) },
                         onToggleStar = { viewModel.toggleStar(message.id, !message.isStarred) }
                     )
@@ -538,6 +619,8 @@ fun ConversationScreen(
                         FilledIconButton(onClick = { finishVoiceRecording(true) }) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.action_send)) }
                     }
                 }
+                if(replyId!=null && editingId==null){Surface(color=MaterialTheme.colorScheme.surfaceVariant,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(start=10.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(if(replyTarget?.isMine==true)"رد على رسالتك" else "رد على "+conversation?.participant?.displayName.orEmpty(),color=androidx.compose.ui.graphics.Color(0xFF80ACFF),style=MaterialTheme.typography.labelMedium);Text(replyTarget?.text?.ifBlank{replyTarget.attachmentName?:"مرفق"}?:"رسالة سابقة",maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick={replyId=null}){Icon(Icons.Filled.Close,contentDescription="إلغاء الرد")}}}}
+                if(attachmentKind=="audio"&&attachmentUri!=null&&!isRecording){CompactChatAudio("voice-preview",attachmentUri,chatAudio,MaterialTheme.colorScheme.onSurface)}
                 if (editingId != null || attachmentUri != null) {
                     val isEditing = editingId != null
                     val attachmentType = when (attachmentKind) {
@@ -583,6 +666,10 @@ fun ConversationScreen(
                             IconButton(
                                 onClick = {
                                     if (isEditing) finishEditing() else {
+                                        if(attachmentKind=="audio"){
+                                            if(chatAudio.selected=="voice-preview"){chatAudio.player.stop();chatAudio.player.clearMediaItems();chatAudio.selected=null}
+                                            runCatching{val f=File(Uri.parse(attachmentUri).path.orEmpty()).canonicalFile;val dir=File(context.filesDir,"message_voice").canonicalFile;if(f.parentFile==dir)f.delete()}
+                                        }
                                         attachmentUri = null
                                         attachmentKind = null
                                     }
@@ -609,6 +696,13 @@ fun ConversationScreen(
                                 Icon(Icons.Filled.AttachFile, contentDescription = stringResource(R.string.message_attachment_add))
                             }
                             DropdownMenu(expanded = showAttachmentMenu, onDismissRequest = { showAttachmentMenu = false }) {
+                                DropdownMenuItem(text={Text("صورة GIF من الجهاز")},onClick={showAttachmentMenu=false;pickGif.launch("image/gif")})
+                                DropdownMenuItem(text={Text("رموز وملصقات نصية")},onClick={showAttachmentMenu=false;showStickerPicker=true})
+                                DropdownMenuItem(text={Text("مشاركة رابط موقع")},onClick={showAttachmentMenu=false;shareKind="location"})
+                                DropdownMenuItem(text={Text("مشاركة جهة اتصال")},onClick={showAttachmentMenu=false;shareKind="contact"})
+                                if(isRemote)DropdownMenuItem(text={Text("استطلاعات ورسائل مؤقتة")},onClick={showAttachmentMenu=false;showExtras=true})
+                                DropdownMenuItem(text={Text("مستند PDF")},leadingIcon={Icon(Icons.Filled.AttachFile,contentDescription=null)},onClick={showAttachmentMenu=false;pickFile.launch("application/pdf")})
+                                DropdownMenuItem(text={Text("ملف صوتي")},leadingIcon={Icon(Icons.Filled.Mic,contentDescription=null)},onClick={showAttachmentMenu=false;pickAudio.launch("audio/*")})
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.chat_attachment_photo)) },
                                     leadingIcon = { Icon(Icons.Filled.Photo, contentDescription = null) },
@@ -633,7 +727,7 @@ fun ConversationScreen(
                     }
                     OutlinedTextField(
                         value = input,
-                        onValueChange = { input = it },
+                        onValueChange = { input = it;lastInputAt=android.os.SystemClock.elapsedRealtime() },
                         placeholder = { Text(stringResource(R.string.conversation_hint_send)) },
                         enabled = canSend && !isRecording && (editingId == null || !sending),
                         maxLines = 5,
@@ -651,8 +745,9 @@ fun ConversationScreen(
                                     if (succeeded && editingId == target) finishEditing()
                                 }
                             } else {
-                                viewModel.send(textToSubmit, attachmentToSubmit) { succeeded ->
+                                viewModel.send(textToSubmit, attachmentToSubmit, replyId) { succeeded ->
                                     if (succeeded) {
+                                        replyId = null
                                         if (input == textToSubmit) input = ""
                                         if (attachmentUri == attachmentToSubmit) {
                                             attachmentUri = null
@@ -714,10 +809,26 @@ fun ConversationScreen(
         }
     }
 
+    translateText?.let{ChatTranslationDialog(it,onDismiss={translateText=null})}
+    transcriptionMessage?.let{m->ChatTranscriptionDialog(attachmentUrls[m.id],m.attachmentMime,onDismiss={transcriptionMessage=null})}
+    if(showStickerPicker){ChatStickerDialog(onDismiss={showStickerPicker=false},onPick={input=(input+it).take(8000);showStickerPicker=false})}
+    shareKind?.let{kind->ChatShareDialog(kind,onDismiss={shareKind=null},onShare={input=(input+if(input.isBlank())it else "\n"+it).take(8000);shareKind=null})}
+    if(showExtras){ChatExtrasPanel(conversationId,viewModel::chatExtended,onDismiss={showExtras=false})}
+    if(showSchedule){ChatSchedulePanel(viewModel,input,onDismiss={showSchedule=false},onScheduled={if(input==it)input=""})}
+    if(confirmSelectionDelete){AlertDialog(onDismissRequest={if(!selectBusy)confirmSelectionDelete=false},title={Text("حذف الرسائل المحددة؟")},text={Text("حذف لدي فقط يزيلها من عرضك. حذف لدى الجميع متاح فقط لرسائلك.")},confirmButton={TextButton(enabled=!selectBusy&&messages.filter{it.id in selectedIds}.all{it.isMine},onClick={selectBusy=true;viewModel.deleteSelected(selectedIds,true){ok,total->selectBusy=false;confirmSelectionDelete=false;selectedIds=emptySet();Toast.makeText(context,"تم حذف "+ok+" من "+total,Toast.LENGTH_SHORT).show()}}){Text("لدى الجميع")}},dismissButton={Row{TextButton(enabled=!selectBusy,onClick={selectBusy=true;viewModel.deleteSelected(selectedIds,false){ok,total->selectBusy=false;confirmSelectionDelete=false;selectedIds=emptySet();Toast.makeText(context,"تم حذف "+ok+" من "+total,Toast.LENGTH_SHORT).show()}}){Text("لدي فقط")};TextButton(enabled=!selectBusy,onClick={confirmSelectionDelete=false}){Text("إلغاء")}}})}
+    if(showInfo && conversation!=null){ConversationInfoPanel(conversation!!,messages,attachmentUrls,shareActivity=shareActivity,onToggleActivity={shareActivity=!shareActivity;accountId?.let{localPrefs.setShareActivity(it,conversationId,shareActivity)}},theme=chatTheme,onTheme={style->chatTheme=style;accountId?.let{localPrefs.setTheme(it,conversationId,style)}},locked=locked,onToggleLock={showInfo=false;onToggleLock()},onSchedule=if(isRemote) ({showInfo=false;showSchedule=true}) else null,onDismiss={showInfo=false},onSearch={showInfo=false;searchOpen=true},onPin={viewModel.setPinned(!conversation!!.pinnedLocally)},onMute={viewModel.setMuted(!conversation!!.mutedLocally)},onOpenMessage={id->showInfo=false;val idx=messages.indexOfFirst{it.id==id};if(idx>=0)scope.launch{listState.animateScrollToItem(idx+messageOffset)}})}
+    forwardMessage?.let{m->AlertDialog(onDismissRequest={if(!forwardBusy)forwardMessage=null},title={Text("إعادة توجيه النص")},text={Column{Text("سيتم إرسال النص فقط إلى المحادثة التي تختارها.");if(forwardError.isNotBlank())Text(forwardError,color=MaterialTheme.colorScheme.error);LazyColumn(Modifier.heightIn(max=320.dp)){itemsIndexed(forwardTargets,key={_,c->c.id}){_,c->TextButton(enabled=!forwardBusy,onClick={forwardBusy=true;viewModel.forwardText(c.id,m.text){ok->forwardBusy=false;if(ok){forwardMessage=null;Toast.makeText(context,"تم قبول الرسالة للإرسال",Toast.LENGTH_SHORT).show()}else forwardError="تعذر إرسال الرسالة"}}){Text(c.participant.displayName)}}}}},confirmButton={TextButton(enabled=!forwardBusy,onClick={forwardMessage=null}){Text("إغلاق")}})}
     selected?.let { message ->
         MessageActionSheet(
             message = message,
             onDismiss = { selected = null },
+            onReply = { editingId?.let{finishEditing()};replyId=message.id;selected=null },
+            onPin = { pinnedId=if(pinnedId==message.id)null else message.id;selected=null },
+            onForward = { forwardMessage=message;forwardError="";selected=null },
+            onTranslate={translateText=message.text;selected=null},
+            onTranscribe={transcriptionMessage=message;selected=null},
+            onSelect = {selectedIds=setOf(message.id);selected=null},
+            onRetry = {viewModel.retryMessage(message.id);selected=null},
             onCopy = {
                 if (message.text.isNotBlank()) {
                     clipboard.setText(AnnotatedString(message.text))
@@ -815,6 +926,14 @@ private fun ConversationSearchPanel(
 @Composable
 private fun MessageBubble(
     message: Message,
+    checked: Boolean,
+    selecting: Boolean,
+    onSelect: () -> Unit,
+    quotedMessage: Message?,
+    audio: ChatAudioController,
+    palette: ChatPalette,
+    onReply: () -> Unit,
+    onJumpReply: () -> Unit,
     attachmentUrl: String?,
     senderAvatarUrl: String?,
     senderDisplayName: String,
@@ -830,21 +949,10 @@ private fun MessageBubble(
 ) {
     val contextForMessageSave = LocalContext.current
     val mine = message.isMine
-    val bubbleColor = if (mine) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
-    }
-    val contentColor = if (mine) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val mutedColor = if (mine) {
-        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f)
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val bubbleColor = if(mine)palette.outgoing else palette.incoming
+    val contentColor = if(mine)Color.White else palette.incomingText
+    val mutedColor = contentColor.copy(alpha=0.83f)
+    val currentReply by rememberUpdatedState(onReply)
     val shape = RoundedCornerShape(
         topStart = 18.dp,
         topEnd = 18.dp,
@@ -885,7 +993,7 @@ private fun MessageBubble(
                     .clip(shape)
                     .background(bubbleColor)
                     .then(
-                        if (isSearchMatch) {
+                        if(checked) Modifier.border(2.dp,MaterialTheme.colorScheme.primary,shape) else if (isSearchMatch) {
                             Modifier.border(
                                 if (isActiveMatch) 3.dp else 1.dp,
                                 if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
@@ -902,12 +1010,15 @@ private fun MessageBubble(
                         }
                     )
                     .combinedClickable(
-                        onClick = {},
+                        onClick = {if(selecting)onSelect()},
+                        onDoubleClick = {if(!selecting)onReply()},
                         onLongClick = onOpenActions,
                         onLongClickLabel = stringResource(R.string.chat_message_actions),
                     )
+                    .pointerInput(message.id,selecting){var drag=0f;detectHorizontalDragGestures(onDragStart={drag=0f},onHorizontalDrag={change,amount->drag+=amount;if(kotlin.math.abs(drag)>24f)change.consume()},onDragEnd={if(!selecting&&kotlin.math.abs(drag)>72.dp.toPx())currentReply()},onDragCancel={drag=0f})}
                     .padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.sm)
             ) {
+                if(message.replyToMessageId!=null){Column(Modifier.clip(RoundedCornerShape(8.dp)).background(contentColor.copy(alpha=0.12f)).clickable(onClick=onJumpReply).padding(horizontal=8.dp,vertical=5.dp)){Text(if(quotedMessage?.isMine==true)"أنت" else if(quotedMessage!=null)senderDisplayName else "رسالة سابقة",color=if(mine)Color(0xFFC5E0FF) else palette.reply,style=MaterialTheme.typography.labelMedium);Text(quotedMessage?.text?.ifBlank{quotedMessage.attachmentName?:"مرفق"}?:"اضغط لتحميل الرسالة إن كانت متاحة",color=contentColor,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)};Spacer(Modifier.height(5.dp))}
                 if (message.replyToStoryId != null) {
                     Row(
                         modifier = Modifier
@@ -937,7 +1048,11 @@ private fun MessageBubble(
                     }
                     Spacer(Modifier.height(NexaSpacing.xs))
                 }
-                if (!message.attachmentPath.isNullOrBlank()) {
+                if (!message.attachmentPath.isNullOrBlank() && message.attachmentMime?.startsWith("audio/")==true) {
+                    CompactChatAudio(message.id,attachmentUrl,audio,contentColor)
+                } else if (!message.attachmentPath.isNullOrBlank() && message.attachmentMime=="application/pdf"){
+                    Row(Modifier.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Filled.AttachFile,contentDescription=null,tint=contentColor);Text(message.attachmentName?:"مستند PDF",color=contentColor,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis);IconButton(enabled=attachmentUrl!=null,onClick={runCatching{val request=DownloadManager.Request(Uri.parse(attachmentUrl)).setTitle("مستند Nexa").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,"Nexa/document-${message.id.hashCode().toUInt()}.pdf");(contextForMessageSave.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)}.onFailure{Toast.makeText(contextForMessageSave,"تعذر حفظ الملف",Toast.LENGTH_SHORT).show()}}){Icon(Icons.Filled.Download,contentDescription="حفظ PDF",tint=contentColor)}}
+                } else if (!message.attachmentPath.isNullOrBlank()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -957,7 +1072,7 @@ private fun MessageBubble(
                                 modifier = Modifier.size(24.dp),
                                 color = if (mine) contentColor else MaterialTheme.colorScheme.primary
                             )
-                        } else if (message.attachmentMime?.let { it.startsWith("video/") || it.startsWith("audio/") } == true) {
+                        } else if (message.attachmentMime?.startsWith("video/") == true) {
                             AndroidView(
                                 modifier = Modifier.fillMaxSize(),
                                 factory = { context ->
@@ -970,7 +1085,7 @@ private fun MessageBubble(
                             )
                         } else {
                             AsyncImage(
-                                model = attachmentUrl,
+                                model = if(message.attachmentMime=="image/gif") coil.request.ImageRequest.Builder(contextForMessageSave).data(attachmentUrl).decoderFactory(if(android.os.Build.VERSION.SDK_INT>=28)coil.decode.ImageDecoderDecoder.Factory() else coil.decode.GifDecoder.Factory()).build() else attachmentUrl,
                                 contentDescription = stringResource(R.string.message_attachment_image),
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
@@ -1055,7 +1170,7 @@ private fun MessageBubble(
                     )
                     if (message.isLocal && mine) {
                         Spacer(Modifier.width(4.dp))
-                        Text("بانتظار الإرسال", style = MaterialTheme.typography.labelSmall, color = mutedColor)
+                        Text(if(message.deliveryFailed)"تعذر رفع المرفق" else if(message.attachmentPath!=null)"بانتظار الرفع والإرسال" else "بانتظار الإرسال", style = MaterialTheme.typography.labelSmall, color = mutedColor)
                     }
                     if (mine && !message.isLocal) {
                         Spacer(Modifier.width(3.dp))
@@ -1069,7 +1184,7 @@ private fun MessageBubble(
                                 if (message.isRead) R.string.message_status_read
                                 else R.string.message_status_sent
                             ),
-                            tint = if (message.isRead) mutedColor else mutedColor.copy(alpha = 0.5f),
+                            tint = if (message.isRead) Color(0xFFB9EFFF) else mutedColor,
                             modifier = Modifier.size(14.dp)
                         )
                     }
@@ -1194,6 +1309,13 @@ private fun sameDay(first: Long, second: Long): Boolean {
 private fun MessageActionSheet(
     message: Message,
     onDismiss: () -> Unit,
+    onReply: () -> Unit,
+    onPin: () -> Unit,
+    onForward: () -> Unit,
+    onTranslate: () -> Unit,
+    onTranscribe: () -> Unit,
+    onSelect: () -> Unit,
+    onRetry: () -> Unit,
     onCopy: () -> Unit,
     onReact: (String) -> Unit,
     onEdit: () -> Unit,
@@ -1204,7 +1326,8 @@ private fun MessageActionSheet(
 ) {
     if (message.isLocal) {
         NexaBottomSheet(onDismiss = onDismiss) {
-            SheetTitle("رسالة بانتظار الإرسال")
+            SheetTitle(if(message.deliveryFailed)"تعذر رفع المرفق" else "رسالة بانتظار الإرسال")
+            NexaOptionRow(icon=Icons.Filled.Check,label="إعادة محاولة الإرسال",onClick=onRetry)
             NexaOptionRow(
                 icon = Icons.Filled.Delete,
                 label = "إلغاء الرسالة المعلقة",
@@ -1244,8 +1367,14 @@ private fun MessageActionSheet(
             }
         }
         HorizontalDivider()
+        if(message.attachmentMime?.startsWith("audio/")==true)NexaOptionRow(icon=Icons.Filled.Mic,label="تحويل الصوت إلى نص (تجريبي)",onClick=onTranscribe)
+        NexaOptionRow(icon=Icons.Filled.Reply,label="رد على الرسالة",onClick=onReply)
+        NexaOptionRow(icon=Icons.Filled.Check,label="تحديد عدة رسائل",onClick=onSelect)
+        NexaOptionRow(icon=Icons.Filled.Star,label="تثبيت / إلغاء التثبيت على هذا الجهاز",onClick=onPin)
 
         if (message.text.isNotBlank()) {
+            NexaOptionRow(icon=Icons.Filled.Reply,label="إعادة توجيه النص",onClick=onForward)
+            NexaOptionRow(icon=Icons.Filled.ContentCopy,label="ترجمة الرسالة",onClick=onTranslate)
             NexaOptionRow(
                 icon = Icons.Filled.ContentCopy,
                 label = stringResource(R.string.message_action_copy),

@@ -76,7 +76,7 @@ class MessageRepositoryImpl(
                         isMine = true, isLocal = true,
                         attachmentPath = item.attachmentPath ?: item.localAttachmentUri,
                         attachmentMime = item.attachmentMime,
-                        attachmentName = item.attachmentName
+                        attachmentName = item.attachmentName, replyToMessageId = item.replyToMessageId, replyToStoryId = item.replyToStoryId, deliveryFailed = item.uploadFailed
                     )
                 }
             }
@@ -109,7 +109,7 @@ class MessageRepositoryImpl(
                                     isMine = true, isLocal = true,
                                     attachmentPath = item.attachmentPath ?: item.localAttachmentUri,
                                     attachmentMime = item.attachmentMime,
-                                    attachmentName = item.attachmentName
+                                    attachmentName = item.attachmentName, replyToMessageId = item.replyToMessageId, replyToStoryId = item.replyToStoryId, deliveryFailed = item.uploadFailed
                                 )
                             }
                         }
@@ -245,7 +245,12 @@ class MessageRepositoryImpl(
         conversationId: String,
         text: String,
         attachmentUri: String?
-    ): Resource<Message> {
+    ): Resource<Message> = sendInternal(conversationId,text,attachmentUri,null)
+
+    override suspend fun sendReply(conversationId:String,text:String,attachmentUri:String?,replyToMessageId:String):Resource<Message> =
+        sendInternal(conversationId,text,attachmentUri,replyToMessageId)
+
+    private suspend fun sendInternal(conversationId:String,text:String,attachmentUri:String?,replyToMessageId:String?):Resource<Message> {
         if (text.isBlank() && attachmentUri.isNullOrBlank()) {
             return Resource.Failure(FailureReason.REQUIRED)
         }
@@ -259,23 +264,20 @@ class MessageRepositoryImpl(
         val storedAttachment = if (!attachmentUri.isNullOrBlank()) {
             when (session) {
                 is SessionState.RemoteAccount -> {
-                    val storage = mediaStorage ?: return Resource.Failure(FailureReason.NOT_CONFIGURED)
+                    if(mediaStorage==null||remote==null)return Resource.Failure(FailureReason.NOT_CONFIGURED)
                     val backup = copyLocalAttachment(attachmentUri) ?: return Resource.Failure(FailureReason.UNSUPPORTED_FILE)
-                    when (val upload = storage.uploadAttachment(localUri = backup.path, path = "$senderId/$clientMessageId")) {
-                        is Resource.Success -> { deleteLocalAttachment(backup.path); upload.data }
-                        is Resource.Failure -> {
-                            if (upload.reason != FailureReason.NETWORK) {
-                                deleteLocalAttachment(backup.path)
-                                return upload
-                            }
-                            val item = PendingMessage(clientMessageId, conversationId, senderId, text.trim(), System.currentTimeMillis(), localAttachmentUri = backup.path, attachmentMime = backup.mimeType, attachmentName = backup.displayName)
-                            enqueue(item)
-                            val optimistic = Message(clientMessageId, conversationId, senderId, text.trim(), item.createdAt, true, true, true, backup.path, backup.mimeType, backup.displayName)
-                            pendingMessages.update { current -> current + (conversationId to (current[conversationId].orEmpty() + optimistic).takeLast(50)) }
-                            return Resource.Success(optimistic)
-                        }
-                        Resource.Loading -> return Resource.Failure(FailureReason.GENERIC)
+                    if(!isSupportedChatAttachment(backup.mimeType,backup.sizeBytes)){
+                        deleteLocalAttachment(backup.path)
+                        return Resource.Failure(if(backup.sizeBytes>25L*1024L*1024L)FailureReason.FILE_TOO_LARGE else FailureReason.UNSUPPORTED_FILE)
                     }
+                    val item=PendingMessage(clientMessageId,conversationId,senderId,text.trim(),System.currentTimeMillis(),localAttachmentUri=backup.path,attachmentMime=backup.mimeType,attachmentName=backup.displayName,replyToMessageId=replyToMessageId)
+                    // Persist before network work. The WorkManager worker owns the upload and the same client ID.
+                    val optimistic=Message(clientMessageId,conversationId,senderId,text.trim(),item.createdAt,true,true,true,backup.path,backup.mimeType,backup.displayName,replyToMessageId=replyToMessageId)
+                    withContext(kotlinx.coroutines.NonCancellable){
+                        enqueue(item)
+                        pendingMessages.update{current->current+(conversationId to (current[conversationId].orEmpty().filterNot{it.id==optimistic.id}+optimistic).takeLast(50))}
+                    }
+                    return Resource.Success(optimistic)
                 }
                 else -> copyLocalAttachment(attachmentUri) ?: return Resource.Failure(FailureReason.UNSUPPORTED_FILE)
             }
@@ -289,12 +291,13 @@ class MessageRepositoryImpl(
                 attachmentPath = storedAttachment?.path,
                 attachmentMime = storedAttachment?.mimeType,
                 attachmentName = storedAttachment?.displayName,
-                messageId = clientMessageId
+                messageId = clientMessageId,
+                replyToMessageId = replyToMessageId
             )
             if (sent == null) {
-                val item = PendingMessage(clientMessageId, conversationId, senderId, text.trim(), System.currentTimeMillis(), attachmentPath = storedAttachment?.path, attachmentMime = storedAttachment?.mimeType, attachmentName = storedAttachment?.displayName)
+                val item = PendingMessage(clientMessageId, conversationId, senderId, text.trim(), System.currentTimeMillis(), attachmentPath = storedAttachment?.path, attachmentMime = storedAttachment?.mimeType, attachmentName = storedAttachment?.displayName, replyToMessageId = replyToMessageId)
                 enqueue(item)
-                val optimistic = Message(clientMessageId, conversationId, senderId, text.trim(), item.createdAt, true, true, true, storedAttachment?.path, storedAttachment?.mimeType, storedAttachment?.displayName)
+                val optimistic = Message(clientMessageId, conversationId, senderId, text.trim(), item.createdAt, true, true, true, storedAttachment?.path, storedAttachment?.mimeType, storedAttachment?.displayName, replyToMessageId = replyToMessageId)
                 pendingMessages.update { current -> current + (conversationId to (current[conversationId].orEmpty() + optimistic).takeLast(50)) }
                 return Resource.Success(optimistic)
             }
@@ -316,7 +319,8 @@ class MessageRepositoryImpl(
             isLocal = true,
             attachmentPath = storedAttachment?.path,
             attachmentMime = storedAttachment?.mimeType,
-            attachmentName = storedAttachment?.displayName
+            attachmentName = storedAttachment?.displayName,
+            replyToMessageId = replyToMessageId
         )
         _conversations.value = _conversations.value.map { conversation ->
             if (conversation.id != conversationId) conversation
@@ -332,6 +336,32 @@ class MessageRepositoryImpl(
         return Resource.Success(message)
     }
 
+    override suspend fun retryMessage(conversationId:String,id:String):Boolean {
+        val session=prefs.session.first() as? SessionState.RemoteAccount?:return false
+        outboxLock.lock()
+        try{
+            val item=outbox.value.firstOrNull{it.id==id&&it.conversationId==conversationId&&it.senderId==session.userId}?:return false
+            val next=outbox.value.map{if(it.id==item.id)it.copy(uploadFailed=false)else it}
+            withContext(Dispatchers.IO){local.writeOutbox(next)}
+            outbox.value=next
+            pendingMessages.update{current->current.mapValues{(_,list)->list.map{m->if(m.id==id)m.copy(deliveryFailed=false)else m}}}
+            scheduleOfflineSync()
+            return true
+        }finally{outboxLock.unlock()}
+    }
+    override suspend fun scheduledMessage(conversationId:String,op:String,text:String?,at:String?,id:String?):com.google.gson.JsonElement? {
+        if(prefs.session.first() !is SessionState.RemoteAccount)return null
+        return remote?.scheduledMessage(conversationId,op,text,at,id)
+    }
+    override suspend fun chatExtended(op:String,args:com.google.gson.JsonObject):com.google.gson.JsonElement? {
+        if(prefs.session.first() !is SessionState.RemoteAccount)return null
+        return remote?.chatExtended(op,args)
+    }
+    override suspend fun exchangeActivity(conversationId:String,state:String?):String? {
+        val session=prefs.session.first()
+        if(session !is SessionState.RemoteAccount)return null
+        return remote?.exchangeActivity(conversationId,state)
+    }
     override suspend fun resolveAttachmentUrl(message: Message): String? {
         val path = message.attachmentPath ?: return null
         if (path.contains("://")) return path
@@ -808,8 +838,7 @@ class MessageRepositoryImpl(
         if (session is SessionState.RemoteAccount && remote != null) {
             remote.getResolvedMessageRequestIds(session.userId)?.let { acceptedRequestIds.value = it }
         }
-        drainOutbox()
-        remote?.refresh()
+        try { drainOutbox() } finally { remote?.refresh() }
     }
 
     /** Cancel an unsent message under the same lock as the retry worker. */
@@ -837,8 +866,8 @@ class MessageRepositoryImpl(
         outboxLock.lock()
         try {
             val next = outbox.value.filterNot { it.id == item.id } + item
-            outbox.value = next
             withContext(Dispatchers.IO) { local.writeOutbox(next) }
+            outbox.value = next
             scheduleOfflineSync()
         } finally {
             outboxLock.unlock()
@@ -855,7 +884,7 @@ class MessageRepositoryImpl(
         }
         drainMessageActions(store, session.userId)
         // Serialize the entire send with cancellation. A cancelled item must never be sent later.
-        for (snapshot in outbox.value.filter { it.senderId == session.userId }) {
+        for (snapshot in outbox.value.filter { it.senderId == session.userId && !it.uploadFailed }) {
             outboxLock.lock()
             try {
                 var queued = outbox.value.firstOrNull { it.id == snapshot.id && it.senderId == session.userId }
@@ -864,7 +893,15 @@ class MessageRepositoryImpl(
                 if (localAttachmentUri != null) {
                     val storage = mediaStorage ?: continue
                     val uploaded = storage.uploadAttachment(localAttachmentUri, "${session.userId}/${queued.id}")
-                    if (uploaded !is Resource.Success) continue
+                    if(uploaded !is Resource.Success){
+                        if(uploaded is Resource.Failure && uploaded.reason in setOf(FailureReason.FILE_TOO_LARGE,FailureReason.UNSUPPORTED_FILE,FailureReason.PERMISSION_DENIED,FailureReason.NOT_CONFIGURED,FailureReason.OPERATION_NOT_ALLOWED)){
+                            val failed=outbox.value.map{if(it.id==queued.id)it.copy(uploadFailed=true)else it}
+                            withContext(Dispatchers.IO){local.writeOutbox(failed)}
+                            outbox.value=failed
+                            pendingMessages.update{current->current.mapValues{(_,list)->list.map{m->if(m.id==queued.id)m.copy(deliveryFailed=true)else m}}}
+                        }
+                        continue
+                    }
                     queued = queued.copy(
                         attachmentPath = uploaded.data.path,
                         localAttachmentUri = null,
@@ -880,7 +917,7 @@ class MessageRepositoryImpl(
                     store.sendMessage(
                         conversationId = queued.conversationId, senderId = queued.senderId,
                         text = queued.text, attachmentPath = queued.attachmentPath, attachmentMime = queued.attachmentMime,
-                        attachmentName = queued.attachmentName, replyToStoryId = queued.replyToStoryId,
+                        attachmentName = queued.attachmentName, replyToStoryId = queued.replyToStoryId, replyToMessageId = queued.replyToMessageId,
                         messageId = queued.id
                     )
                 }.getOrNull() ?: continue
@@ -898,7 +935,7 @@ class MessageRepositoryImpl(
 
         if (conversationOutbox.value.any { it.userId == session.userId } ||
             actionOutbox.value.any { it.userId == session.userId } ||
-            outbox.value.any { it.senderId == session.userId }) {
+            outbox.value.any { it.senderId == session.userId && !it.uploadFailed }) {
             throw IOException("Message outbox still has pending items")
         }
     }
@@ -1015,7 +1052,10 @@ class MessageRepositoryImpl(
                 val input = context.contentResolver.openInputStream(uri)
                     ?: return@withContext null
                 input.use { source ->
-                    target.outputStream().use { sink -> source.copyTo(sink) }
+                    target.outputStream().use { sink ->
+                        val buffer=ByteArray(8192);var total=0L
+                        while(true){val count=source.read(buffer);if(count<0)break;total+=count;if(total>25L*1024L*1024L)throw IOException("attachment too large");sink.write(buffer,0,count)}
+                    }
                 }
                 if (target.length() == 0L) {
                     target.delete()

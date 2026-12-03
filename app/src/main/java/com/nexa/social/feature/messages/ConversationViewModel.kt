@@ -27,7 +27,8 @@ class ConversationViewModel(
     private val conversationId: String,
     private val messageRepository: MessageRepository,
     private val safetyRepository: SafetyRepository,
-    preferences: PreferenceStorage
+    preferences: PreferenceStorage,
+    val online: kotlinx.coroutines.flow.Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
 ) : ViewModel() {
 
     val conversation: StateFlow<Conversation?> = messageRepository.observeConversation(conversationId)
@@ -38,6 +39,7 @@ class ConversationViewModel(
         .map { it.isAccount }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    val accountId = preferences.session.map{when(it){is SessionState.RemoteAccount->it.userId;is SessionState.LocalAccount->it.userId;else->null}}.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),null)
     val currentUserId: StateFlow<String?> = preferences.session
         .map { (it as? SessionState.RemoteAccount)?.userId }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -105,13 +107,13 @@ class ConversationViewModel(
     private val _sending = MutableStateFlow(false)
     val sending: StateFlow<Boolean> = _sending.asStateFlow()
 
-    fun send(text: String, attachmentUri: String? = null, onComplete: (Boolean) -> Unit = {}) {
+    fun send(text: String, attachmentUri: String? = null, replyToMessageId: String? = null, onComplete: (Boolean) -> Unit = {}) {
         if ((text.isBlank() && attachmentUri.isNullOrBlank()) || _sending.value) return
         // Set synchronously so a second rapid tap cannot enqueue the same message twice.
         _sending.value = true
         viewModelScope.launch {
             try {
-                when (val result = messageRepository.sendMessage(conversationId, text, attachmentUri)) {
+                when (val result = if(replyToMessageId==null) messageRepository.sendMessage(conversationId, text, attachmentUri) else messageRepository.sendReply(conversationId,text,attachmentUri,replyToMessageId)) {
                     is Resource.Success -> {
                         _failure.value = null
                         onComplete(true)
@@ -187,6 +189,33 @@ class ConversationViewModel(
         _failure.value = null
     }
 
+    suspend fun chatExtended(op:String,args:com.google.gson.JsonObject)=messageRepository.chatExtended(op,args)
+    suspend fun scheduleOp(op:String,text:String?=null,at:String?=null,id:String?=null)=messageRepository.scheduledMessage(conversationId,op,text,at,id)
+    fun deleteSelected(ids:Set<String>,forEveryone:Boolean,onComplete:(Int,Int)->Unit){
+        val targets=conversation.value?.messages.orEmpty().filter{it.id in ids}
+        viewModelScope.launch{
+            var ok=0
+            targets.forEach{m->
+                val result=if(forEveryone&&m.isMine)messageRepository.deleteMessageForEveryone(conversationId,m.id) else if(!forEveryone)messageRepository.deleteMessageForMe(conversationId,m.id) else Resource.Failure(FailureReason.PERMISSION_DENIED)
+                if(result is Resource.Success<*>)ok++
+            };onComplete(ok,targets.size)
+        }
+    }
+    private val _peerActivity=MutableStateFlow("idle")
+    val peerActivity=_peerActivity.asStateFlow()
+    suspend fun activity(state:String?){
+        _peerActivity.value=messageRepository.exchangeActivity(conversationId,state)?:"idle"
+    }
+    fun clearActivity(){_peerActivity.value="idle";viewModelScope.launch{messageRepository.exchangeActivity(conversationId,"idle")}}
+    val forwardTargets=messageRepository.observeConversations().map{list->list.filter{it.id!=conversationId&&!it.archivedLocally}}.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),emptyList())
+    fun forwardText(target:String,text:String,onComplete:(Boolean)->Unit){
+        if(text.isBlank()||forwardTargets.value.none{it.id==target}){onComplete(false);return}
+        viewModelScope.launch{onComplete(messageRepository.sendMessage(target,text) is Resource.Success<*>)}
+    }
+    fun setPinned(value:Boolean){viewModelScope.launch{messageRepository.setPinned(conversationId,value)}}
+    fun setMuted(value:Boolean){viewModelScope.launch{messageRepository.setMuted(conversationId,value)}}
+    fun retrySync(){viewModelScope.launch{try{messageRepository.refresh()}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(_:Exception){_failure.value=FailureReason.NETWORK}}}
+    fun retryMessage(id:String){viewModelScope.launch{if(!messageRepository.retryMessage(conversationId,id))_failure.value=FailureReason.GENERIC}}
     fun blockUser(user: com.nexa.social.domain.model.UserSummary) {
         viewModelScope.launch {
             safetyRepository.block(user)
@@ -201,7 +230,8 @@ class ConversationViewModel(
                     conversationId = conversationId,
                     messageRepository = container.messageRepository,
                     safetyRepository = container.safetyRepository,
-                    preferences = container.preferenceStorage
+                    preferences = container.preferenceStorage,
+                    online = container.isOnline
                 )
             }
         }

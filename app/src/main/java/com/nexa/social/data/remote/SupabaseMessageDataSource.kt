@@ -207,7 +207,8 @@ class SupabaseMessageDataSource(
         attachmentMime: String?,
         attachmentName: String?,
         replyToStoryId: String? = null,
-        messageId: String = Ids.newId()
+        messageId: String = Ids.newId(),
+        replyToMessageId: String? = null
     ): Message? {
         val token = accessToken() ?: return null
         // Keep the same ID across retries so the persistent outbox is idempotent.
@@ -220,6 +221,7 @@ class SupabaseMessageDataSource(
             if (!attachmentMime.isNullOrBlank()) addProperty("attachment_mime", attachmentMime)
             if (!attachmentName.isNullOrBlank()) addProperty("attachment_name", attachmentName)
             if (!replyToStoryId.isNullOrBlank()) addProperty("reply_to_story_id", replyToStoryId)
+            if (!replyToMessageId.isNullOrBlank()) addProperty("reply_to_message_id", replyToMessageId)
         }
         val response = execute(
             http.authenticatedRequest("$restUrl/messages", token)
@@ -247,10 +249,32 @@ class SupabaseMessageDataSource(
             attachmentPath = attachmentPath,
             attachmentMime = attachmentMime,
             attachmentName = attachmentName,
-            replyToStoryId = replyToStoryId
+            replyToStoryId = replyToStoryId,
+            replyToMessageId = replyToMessageId
         )
     }
 
+    suspend fun scheduledMessage(conversationId:String,op:String,text:String?,at:String?,id:String?):com.google.gson.JsonElement? {
+        val token=accessToken()?:return null
+        val body=JsonObject().apply{addProperty("p_conversation",conversationId);addProperty("p_op",op);text?.let{addProperty("p_text",it)};at?.let{addProperty("p_at",it)};id?.let{addProperty("p_id",it)}}
+        val response=execute(http.authenticatedRequest("$restUrl/rpc/nexa_chat_schedule",token).post(http.jsonBody(body)).build())?:return null
+        if(!response.successful)return null
+        return runCatching{JsonParser.parseString(response.body)}.getOrNull()
+    }
+    suspend fun chatExtended(op:String,args:JsonObject):com.google.gson.JsonElement? {
+        val token=accessToken()?:return null
+        val body=JsonObject().apply{addProperty("p_op",op);add("p_args",args)}
+        val response=execute(http.authenticatedRequest("$restUrl/rpc/nexa_chat_extended",token).post(http.jsonBody(body)).build())?:return null
+        if(!response.successful)return null
+        return runCatching{JsonParser.parseString(response.body)}.getOrNull()
+    }
+    suspend fun exchangeActivity(conversationId:String,state:String?):String? {
+        val token=accessToken()?:return null
+        val body=JsonObject().apply{addProperty("p_conversation",conversationId);state?.let{addProperty("p_state",it)}}
+        val response=execute(http.authenticatedRequest("$restUrl/rpc/nexa_chat_activity",token).post(http.jsonBody(body)).build())?:return null
+        if(!response.successful)return null
+        return runCatching{JsonParser.parseString(response.body).asString}.getOrNull()
+    }
     suspend fun startConversation(uid: String, participantId: String, conversationId: String = Ids.newId()): String? {
         val token = accessToken() ?: return null
         val userA = if (uid < participantId) uid else participantId
@@ -455,6 +479,7 @@ class SupabaseMessageDataSource(
             attachmentName = row.string("attachment_name"),
             editedAt = editedAt,
             replyToStoryId = row.string("reply_to_story_id"),
+            replyToMessageId = row.string("reply_to_message_id"),
             reactions = parseReactions(row),
             isStarred = runCatching { row.getAsJsonArray("stars").any { it.asJsonObject.string("user_id") == uid } }.getOrDefault(false)
         )
