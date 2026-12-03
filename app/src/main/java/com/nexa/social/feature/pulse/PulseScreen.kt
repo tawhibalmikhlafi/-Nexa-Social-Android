@@ -117,10 +117,13 @@ fun PulseScreen(
     onSearch: () -> Unit = {},
     onNotifications: () -> Unit = {},
     onMyProfile: () -> Unit = {},
-    onAI: () -> Unit = {}
+    onAI: () -> Unit = {},
+    openNotices:Boolean=false,
+    onNoticesOpened:()->Unit={}
 ) {
     var cityTab by rememberSaveable { mutableStateOf(PulseCityTab.TODAY) }
     var cityStack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    LaunchedEffect(openNotices){if(openNotices){cityStack=arrayListOf("pulse_notices");onNoticesOpened()}}
     val leagueSection = cityStack.lastOrNull()
     var pulseOwner by remember { mutableStateOf(false) }
     LaunchedEffect(viewModel) { pulseOwner=runCatching{viewModel.leagueRepository?.pulseModuleRpc("nexa_is_owner")?.asBoolean==true}.getOrDefault(false) }
@@ -498,7 +501,7 @@ fun PulseScreen(
                         }
                         IconButton(
                             onClick = { viewModel.toggleReaction(entry) },
-                            enabled = entry.id !in daily.pendingEntryReactions
+                            enabled = entry.id !in daily.pendingEntryReactions && entry.id!=daily.myEntryId && (!expired || entry.likedByMe)
                         ) {
                             Icon(
                                 if (entry.likedByMe) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
@@ -579,13 +582,15 @@ fun PulseScreen(
                             Text(stringResource(R.string.pulse_labs_friend_challenges), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                             Text(stringResource(R.string.pulse_labs_friend_challenges_description), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         }
-                        TextButton(onClick = { showFriendChallengeDialog = true }) { Text(stringResource(R.string.pulse_labs_challenge_friend)) }
+                        TextButton(enabled=!expired && prompt!=null,onClick = { showFriendChallengeDialog = true }) { Text(stringResource(R.string.pulse_labs_challenge_friend)) }
                     }
                     if (friendsState.loading && friendsState.challenges.isEmpty()) {
                         Text(stringResource(R.string.pulse_labs_loading_challenges), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else if (friendsState.challenges.isEmpty()) {
                         Text(stringResource(R.string.pulse_labs_no_challenges), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    Text("مواجهة واحدة مقبولة في اليوم • أصوات المجتمع • 25 عملة للفائز المؤهل",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick={openCity("duel")}){Text("عرض المواجهات والنتائج")}
                     friendsState.challenges.forEach { challenge ->
                         Column(modifier = Modifier.fillMaxWidth().padding(top = NexaSpacing.md)) {
                             Text(
@@ -604,7 +609,7 @@ fun PulseScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            if (challenge.isIncoming && challenge.status == "pending") {
+                            if (!expired && challenge.isIncoming && challenge.status == "pending") {
                                 Row(horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)) {
                                     TextButton(
                                         enabled = challenge.id !in friendsState.respondingIds,
