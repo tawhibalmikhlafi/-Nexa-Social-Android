@@ -380,6 +380,9 @@ class SupabaseOwnerAdminDataSource(
 
 
     /** Public delivery endpoint: server filters active campaigns and hidden ads. */
+    suspend fun profileCosmetics(id: String): JsonObject? =
+        rpc("nexa_profile_cosmetics",JsonObject().apply{addProperty("p_user",id)})?.let{runCatching{JsonParser.parseString(it).asJsonObject}.getOrNull()}
+
     suspend fun profileOverview(id: String): JsonObject? =
         rpc("nexa_profile_overview", JsonObject().apply { addProperty("p_user", id) })?.let {
             runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull()
