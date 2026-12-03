@@ -142,6 +142,7 @@ interface AppContainer {
     val dailyPulseRepository: SupabaseDailyPulseRepository?
     val presenceTracker: PresenceTracker
     val syncCoordinator: SyncCoordinator
+    val isOnline: kotlinx.coroutines.flow.Flow<Boolean> get() = kotlinx.coroutines.flow.flowOf(true)
 
     /** Null when Supabase is not configured; repositories then use local storage only. */
     val authSession: AuthSession?
@@ -273,6 +274,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
         } ?: UnconfiguredGroupRepository
 
     private val networkMonitor by lazy { NetworkMonitor(appContext) }
+    override val isOnline: kotlinx.coroutines.flow.Flow<Boolean> get() = networkMonitor.isOnline
 
     override val syncCoordinator: SyncCoordinator by lazy {
         SyncCoordinator(
