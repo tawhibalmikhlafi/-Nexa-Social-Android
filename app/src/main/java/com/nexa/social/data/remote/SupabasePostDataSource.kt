@@ -83,25 +83,31 @@ class SupabasePostDataSource(
     }
 
     fun observePostsByAuthor(authorId: String): Flow<List<Post>> = flow {
+        val owner=currentUid() ?: return@flow
+        val cacheKey="profile_posts:"+authorId
+        // Own cached posts remain available offline. Other profiles must be reauthorized online.
+        if(owner==authorId)offlineCache?.read(owner,cacheKey,Post::class.java)?.let{emit(it)}
         while (currentCoroutineContext().isActive) {
-            val uid = currentUid()
-
-            val rows = fetchRows(
+            val uid=currentUid()
+            if(uid!=owner)break
+            val rows=fetchRows(
                 "posts?select=*,author:profiles!author_id(id,username,display_name,avatar_url,account_origin)" +
-                    "&author_id=eq.${encode(authorId)}&order=profile_pinned.desc,created_at.desc&limit=100"
+                "&author_id=eq.${encode(authorId)}&order=profile_pinned.desc,created_at.desc&limit=100",denyAsEmpty=true
             )
-
-            val reactions = uid?.let { fetchMyReactions(it) } ?: emptyMap()
-
-            val saved = uid?.let {
-                fetchRows("post_saves?select=post_id&user_id=eq.${encode(it)}")
-                    ?.mapNotNull { row -> row.string("post_id") }
-                    .orEmpty()
-                    .toSet()
-            } ?: emptySet()
-
-            emit(rows.orEmpty().mapNotNull { parsePost(it, reactions, saved) })
-            withTimeoutOrNull(POLL_MS) { refreshSignal.first() }
+            if(rows!=null){
+                val reactions=fetchMyReactions(owner)
+                val saved=fetchRows("post_saves?select=post_id&user_id=eq.${encode(owner)}")?.mapNotNull{it.string("post_id")}?.toSet().orEmpty()
+                val fresh=rows.mapNotNull{parsePost(it,reactions,saved)}
+                if(currentUid()!=owner)break
+                if(owner==authorId){
+                    offlineCache?.put(owner,cacheKey,fresh)
+                    offlineCache?.prefetch(owner,fresh.flatMap{it.allImages()+listOf(it.author.avatarUri)})
+                }
+                emit(fresh)
+            } else if(owner!=authorId && offlineCache?.hasNetwork()==false){
+                emit(emptyList())
+            }
+            withTimeoutOrNull(POLL_MS){refreshSignal.first()}
         }
     }
 
