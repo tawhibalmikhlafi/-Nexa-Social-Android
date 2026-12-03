@@ -205,11 +205,18 @@ fun PulseScreen(
     Box(Modifier.weight(1f).fillMaxWidth()) {
     val activeLeague = leagueSection
     if (activeLeague == null) {
-        PulseCityDashboard(cityTab,prompt?.title,prompt?.description,openCity)
+        Column(Modifier.fillMaxSize()){
+            NexaTopBar(title = if(cityTab==PulseCityTab.TODAY) "مدينة النبض" else cityTab.title, onBack=popCity, actions={
+                IconButton(onClick=onSearch){Icon(Icons.Filled.Search,contentDescription="بحث")}
+                IconButton(onClick=onNotifications){Icon(Icons.Filled.Notifications,contentDescription="الإشعارات")}
+                IconButton(onClick=onMyProfile){Icon(Icons.Filled.Person,contentDescription="ملفي الشخصي")}
+            })
+            Box(Modifier.weight(1f)){PulseCityDashboard(cityTab,prompt?.title,prompt?.description,openCity)}
+        }
     } else if(activeLeague in setOf("community","media")) {
         PulseCityCommunity(popCity,openCity,media=activeLeague=="media")
     } else if(activeLeague in setOf("calendar","missions","passport","museum","inventory")) {
-        PulseCityHistory(activeLeague,viewModel.leagueRepository,popCity,openCity)
+        androidx.compose.runtime.key(activeLeague){PulseCityHistory(activeLeague,viewModel.leagueRepository,popCity,openCity)}
     } else if (activeLeague != "daily") {
         androidx.compose.runtime.key(activeLeague) {
             PulseLeagueScreen(section = activeLeague, repository = viewModel.leagueRepository,
