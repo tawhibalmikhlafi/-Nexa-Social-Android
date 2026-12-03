@@ -46,6 +46,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.MutableCreationExtras
 import com.nexa.social.feature.post.PostDetailViewModel
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.nexa.social.feature.post.PostDetailScreen
@@ -243,7 +245,11 @@ fun HomeScreen(
             val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             val commentOwner = remember(id) { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
             DisposableEffect(commentOwner) { onDispose { commentOwner.viewModelStore.clear() } }
-            val commentModel: PostDetailViewModel = viewModel(viewModelStoreOwner = commentOwner, factory = PostDetailViewModel.factory(id))
+            val creationExtras = remember(context) { MutableCreationExtras().apply {
+                set(ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY, context.applicationContext as android.app.Application)
+            } }
+            val commentModel: PostDetailViewModel = viewModel(viewModelStoreOwner = commentOwner,
+                factory = PostDetailViewModel.factory(id), extras = creationExtras)
             ModalBottomSheet(onDismissRequest = { commentsPostId = null }, sheetState = sheet,
                 containerColor = MaterialTheme.colorScheme.surface) {
                 Box(Modifier.fillMaxWidth().fillMaxHeight(0.90f)) {
