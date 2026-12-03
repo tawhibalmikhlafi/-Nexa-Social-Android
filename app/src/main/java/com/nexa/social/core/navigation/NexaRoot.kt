@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -181,43 +182,31 @@ fun NexaRoot() {
                             tonalElevation = 0.dp
                         ) {
                             BottomNavItem.entries.forEach { item ->
+                                val selected = currentRoute == item.route
                                 NavigationBarItem(
-                                    selected = currentRoute == item.route,
+                                    selected = selected,
                                     onClick = { navController.navigateTab(item.route) },
                                     icon = {
-                                        if (item == BottomNavItem.MESSAGES && unreadMessagesCount > 0) {
-                                            BadgedBox(
-                                                badge = {
-                                                    Badge {
-                                                        Text(
-                                                            text = if (unreadMessagesCount > 99) "99+" else unreadMessagesCount.toString(),
-                                                            color = MaterialTheme.colorScheme.onError
-                                                        )
-                                                    }
+                                        Box(
+                                            modifier = Modifier.size(width = 38.dp, height = 32.dp)
+                                                .background(
+                                                    if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                                    RoundedCornerShape(12.dp)
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            val tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                            if (item == BottomNavItem.MESSAGES && unreadMessagesCount > 0) {
+                                                BadgedBox(badge = { Badge { Text(if (unreadMessagesCount > 99) "99+" else unreadMessagesCount.toString()) } }) {
+                                                    Icon(item.icon, contentDescription = stringResource(item.labelRes), modifier = Modifier.size(24.dp), tint = tint)
                                                 }
-                                            ) {
-                                                Icon(
-                                                    imageVector = item.icon,
-                                                    contentDescription = stringResource(item.labelRes),
-                                                    modifier = Modifier.size(26.dp)
-                                                )
+                                            } else {
+                                                Icon(item.icon, contentDescription = stringResource(item.labelRes), modifier = Modifier.size(24.dp), tint = tint)
                                             }
-                                        } else {
-                                            Icon(
-                                                imageVector = item.icon,
-                                                contentDescription = stringResource(item.labelRes),
-                                                modifier = Modifier.size(25.dp)
-                                            )
                                         }
                                     },
                                     alwaysShowLabel = false,
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = if (isPulse) Color.White else MaterialTheme.colorScheme.onPrimary,
-                                        selectedTextColor = if (isPulse) Color(0xFFE0C5FF) else MaterialTheme.colorScheme.primary,
-                                        indicatorColor = if (isPulse) Color(0xFF7132D9) else MaterialTheme.colorScheme.primary,
-                                        unselectedIconColor = if (isPulse) Color(0xFFD9D5ED) else MaterialTheme.colorScheme.onSurface,
-                                        unselectedTextColor = if (isPulse) Color(0xFFD9D5ED) else MaterialTheme.colorScheme.onSurface
-                                    )
+                                    colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent)
                                 )
                             }
                         }
