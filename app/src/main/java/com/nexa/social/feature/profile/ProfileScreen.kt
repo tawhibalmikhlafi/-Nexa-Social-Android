@@ -1059,6 +1059,7 @@ fun ProfileScreen(
         }
 
         if(ownerActions && !remoteMode) item(span={GridItemSpan(maxLineSpan)}){LocalDataBanner(text=stringResource(R.string.notice_local_account))}
+        if(allowedContent && remoteMode) item(span={GridItemSpan(maxLineSpan)}) { ProfileStoryHighlights(current.id,ownerActions,onCreateStory) }
         // 6. Tabs
         item(span = { GridItemSpan(maxLineSpan) }) {
             ScrollableTabRow(
