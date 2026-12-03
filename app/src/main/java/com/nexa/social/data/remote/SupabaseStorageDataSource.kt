@@ -128,6 +128,17 @@ class SupabaseStorageDataSource(
         }
     }
 
+    override suspend fun uploadCommentVoice(localUri: String, path: String): Resource<String> {
+        val info = readFileInfo(localUri) ?: return Resource.Failure(FailureReason.UNSUPPORTED_FILE)
+        if (!info.mimeType.startsWith("audio/")) return Resource.Failure(FailureReason.UNSUPPORTED_FILE)
+        if (info.size !in 1L..2097152L) return Resource.Failure(FailureReason.FILE_TOO_LARGE)
+        return when (val result = upload(localUri, MediaBucket.COMMENT_VOICE, path, info, {})) {
+            is Resource.Success -> Resource.Success(path)
+            is Resource.Failure -> result
+            Resource.Loading -> Resource.Loading
+        }
+    }
+
     override suspend fun uploadPulseAudio(localUri:String,path:String,onProgress:(Float)->Unit):Resource<String>{
         val info=readFileInfo(localUri) ?: return Resource.Failure(FailureReason.UNSUPPORTED_FILE)
         if(!info.mimeType.startsWith("audio/"))return Resource.Failure(FailureReason.UNSUPPORTED_FILE)
