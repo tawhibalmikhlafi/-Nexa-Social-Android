@@ -109,7 +109,7 @@ begin
  if me is null then raise exception 'AUTH_REQUIRED' using errcode='42501'; end if;
  if not own then
   select role into staff from nexa_owner_internal.delegates where user_id=me;
-  if coalesce(auth.jwt()->>'aal','')<>'aal2' or not ((staff='SUPPORT' and op in ('tickets','thread','reply')) or (staff='REVIEWER' and op in ('appeals','decide'))) then
+  if coalesce(auth.jwt()->>'aal','')<>'aal2' or not coalesce(((staff='SUPPORT' and op in ('tickets','thread','reply')) or (staff='REVIEWER' and op in ('appeals','decide'))),false) then
     raise exception 'OWNER_REQUIRED' using errcode='42501';
   end if;
  end if;
@@ -119,12 +119,12 @@ begin
  when 'holds' then
   select coalesce(jsonb_agg(to_jsonb(x)),'[]') into result from (select * from nexa_owner_internal.community_holds order by created_at desc limit 500)x;
  when 'hold' then
-  if kind not in ('groups','worlds') or entity is null or length(reason) not between 3 and 1000 then raise exception 'INVALID_HOLD'; end if;
+  if kind is null or kind not in ('groups','worlds') or entity is null or length(reason) not between 3 and 1000 then raise exception 'INVALID_HOLD'; end if;
   if not ((kind='groups' and exists(select 1 from public.groups where id=entity)) or (kind='worlds' and exists(select 1 from public.nexa_worlds where id=entity))) then raise exception 'NOT_FOUND'; end if;
   insert into nexa_owner_internal.community_holds(kind,entity_id,reason,actor_id) values(opsvars.kind,entity,reason,me) on conflict on constraint community_holds_pkey do update set reason=excluded.reason,actor_id=excluded.actor_id,created_at=now();
   result:='true';
  when 'release' then
-  if kind not in ('groups','worlds') or length(reason) not between 3 and 1000 then raise exception 'INVALID_RELEASE'; end if;
+  if kind is null or kind not in ('groups','worlds') or length(reason) not between 3 and 1000 then raise exception 'INVALID_RELEASE'; end if;
   delete from nexa_owner_internal.community_holds where community_holds.kind=opsvars.kind and entity_id=entity;
   result:=to_jsonb(found);
  when 'limits' then
@@ -148,7 +148,7 @@ begin
  when 'appeals' then
   select coalesce(jsonb_agg(to_jsonb(x)),'[]') into result from (select * from nexa_owner_internal.appeals order by created_at desc limit 200)x;
  when 'decide' then
-  if val not in ('ACCEPTED','REJECTED') or length(reason) not between 3 and 1000 then raise exception 'INVALID_DECISION'; end if;
+  if val is null or val not in ('ACCEPTED','REJECTED') or length(reason) not between 3 and 1000 then raise exception 'INVALID_DECISION'; end if;
   update nexa_owner_internal.appeals set status=val,decision=reason,resolved_at=now() where id=entity and status='PENDING' returning user_id into target;
   if not found then return 'false'; end if;
   insert into public.notifications(user_id,actor_id,type,preview) values(target,me,'system',left('قرار الاعتراض: '||reason,500));
@@ -158,7 +158,7 @@ begin
  when 'thread' then
   select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at,x.id),'[]') into result from (select id,sender_kind,body,created_at from nexa_owner_internal.support_messages where ticket_id=entity order by created_at desc,id desc limit 200)x;
  when 'reply' then
-  if length(reason) not between 1 and 5000 or val not in ('IN_PROGRESS','RESOLVED','CLOSED') then raise exception 'INVALID_REPLY'; end if;
+  if length(reason) not between 1 and 5000 or val is null or val not in ('IN_PROGRESS','RESOLVED','CLOSED') then raise exception 'INVALID_REPLY'; end if;
   update public.nexa_support_tickets set status=val,admin_reply=reason,replied_by=me,updated_at=now() where id=entity returning user_id into target;
   if not found then return 'false'; end if;
   insert into nexa_owner_internal.support_messages(ticket_id,sender_id,sender_kind,body) values(entity,me,'STAFF',reason);
@@ -170,7 +170,7 @@ begin
   if coalesce(auth.jwt()->>'aal','')<>'aal2' then raise exception 'MFA_REQUIRED' using errcode='42501'; end if;
   if entity is null or exists(select 1 from public.nexa_admin_roles where user_id=entity and role='OWNER') then raise exception 'INVALID_TARGET'; end if;
   if op='delegate' then
-   if val not in ('SUPPORT','REVIEWER') then raise exception 'INVALID_ROLE'; end if;
+   if val is null or val not in ('SUPPORT','REVIEWER') then raise exception 'INVALID_ROLE'; end if;
    insert into nexa_owner_internal.delegates(user_id,role) values(entity,val) on conflict(user_id) do update set role=excluded.role;
   else delete from nexa_owner_internal.delegates where user_id=entity; end if;
   result:='true';
@@ -178,7 +178,7 @@ begin
   select coalesce(jsonb_agg(to_jsonb(x)),'[]') into result from (select id,kind,title,body,publish_at,status,result_id,error_code from nexa_owner_internal.publish_queue order by created_at desc limit 200)x;
  when 'schedule' then
   at_time:=(args->>'at')::timestamptz;
-  if kind not in ('ANNOUNCEMENT','POST') or at_time is null or at_time<=now() or at_time>now()+interval '1 year' or length(reason) not between 1 and 5000 or (kind='ANNOUNCEMENT' and length(trim(coalesce(args->>'title',''))) not between 1 and 140) then raise exception 'INVALID_SCHEDULE'; end if;
+  if kind is null or kind not in ('ANNOUNCEMENT','POST') or at_time is null or at_time<=now() or at_time>now()+interval '1 year' or length(reason) not between 1 and 5000 or (kind='ANNOUNCEMENT' and length(trim(coalesce(args->>'title',''))) not between 1 and 140) then raise exception 'INVALID_SCHEDULE'; end if;
   insert into nexa_owner_internal.publish_queue(actor_id,kind,title,body,publish_at) values(me,opsvars.kind,trim(coalesce(args->>'title','')),reason,at_time) returning id into new_id;
   entity:=new_id; result:=to_jsonb(new_id);
  when 'cancel' then
@@ -190,7 +190,7 @@ begin
  else raise exception 'INVALID_OPERATION';
  end case;
  if op in ('hold','release','limit','unlimit','warn','decide','reply','delegate','undelegate','schedule','cancel') and result is distinct from 'false'::jsonb then
-  insert into public.nexa_owner_audit_events(actor_id,action,entity_type,entity_id,details) values(me,upper(op),'OWNER_V2',entity,jsonb_build_object('kind',kind,'feature',feature,'value',val,'reason',left(reason,1000)));
+  insert into public.nexa_owner_audit_events(actor_id,action,entity_type,entity_id,details) values(me,upper(op),'OWNER_V2',entity,jsonb_build_object('kind',kind,'feature',feature,'value',val,'reason',case when op='reply' then null else left(reason,1000) end));
  end if;
  return result;
 end $$;

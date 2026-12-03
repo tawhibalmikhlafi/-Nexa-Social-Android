@@ -122,6 +122,18 @@ fun SettingsScreen(
     var showSupportDialog by remember { mutableStateOf(false) }
     var showNexaHelpdesk by remember { mutableStateOf(false) }
     val ownerApi = com.nexa.social.core.ui.rememberAppContainer().ownerAdminDataSource
+    var staffRole by remember { mutableStateOf("") }
+    var staffOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(session, ownerApi) { staffRole = runCatching { ownerApi?.helpdeskOperation("staff_role")?.takeUnless { it.isJsonNull }?.asString.orEmpty() }.getOrDefault("") }
+    if (staffOpen && staffRole in setOf("SUPPORT","REVIEWER")) {
+        androidx.activity.compose.BackHandler { staffOpen = false }
+        Column(Modifier.fillMaxSize()) {
+            NexaTopBar(title = "مهام المشرف", onBack = { staffOpen = false })
+            if (staffRole == "SUPPORT") com.nexa.social.feature.admin.OwnerHelpdeskPanel(ownerApi, true, Modifier.weight(1f).padding(12.dp))
+            else com.nexa.social.feature.admin.OwnerOperationsPanel(ownerApi, 15, Modifier.weight(1f).padding(12.dp), reviewerOnly = true)
+        }
+        return
+    }
     if (showNexaHelpdesk) {
         androidx.activity.compose.BackHandler { showNexaHelpdesk = false }
         Column(Modifier.fillMaxSize()) {
@@ -242,6 +254,7 @@ fun SettingsScreen(
                     showSupportDialog = true
                 }
             )
+            if (staffRole in setOf("SUPPORT","REVIEWER")) SettingsRow(icon = Icons.Filled.Security, title = "مهام المشرف", subtitle = "الوصول المحدود بعد التحقق الثنائي", onClick = { staffOpen = true })
             SettingsRow(icon = Icons.Filled.Info, title = "الدعم والاعتراضات داخل نيكسا", subtitle = "متابعة الطلبات والردود والاعتراضات", onClick = { showNexaHelpdesk = true })
             SettingsRow(
                 icon = Icons.Filled.Policy,

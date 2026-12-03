@@ -20,7 +20,7 @@ private fun JsonObject.str(k:String) = runCatching { get(k)?.takeUnless { it.isJ
 private fun JsonElement?.confirmed() = this != null && !isJsonNull && (!isJsonPrimitive || !asJsonPrimitive.isBoolean || asBoolean)
 private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(value.trim()).toString()==value.trim().lowercase() }.getOrDefault(false)
 
-@Composable internal fun OwnerOperationsPanel(api: SupabaseOwnerAdminDataSource?, section:Int, modifier:Modifier=Modifier) {
+@Composable internal fun OwnerOperationsPanel(api: SupabaseOwnerAdminDataSource?, section:Int, modifier:Modifier=Modifier, reviewerOnly:Boolean=false) {
     var rows by remember(section) { mutableStateOf<List<JsonObject>?>(null) }
     var health by remember(section) { mutableStateOf<JsonObject?>(null) }
     var revision by remember(section) { mutableIntStateOf(0) }
@@ -35,7 +35,7 @@ private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(valu
     var hours by remember(section) { mutableStateOf("24") }
     var action by remember(section) { mutableStateOf("") }
     var args by remember(section) { mutableStateOf(JsonObject()) }
-    var appeals by remember(section) { mutableStateOf(false) }
+    var appeals by remember(section,reviewerOnly) { mutableStateOf(reviewerOnly) }
     val scope=rememberCoroutineScope()
     val op=when(section){14->"queue";15->if(appeals)"appeals" else "limits";16->"health";else->"delegates"}
     LaunchedEffect(section,revision,appeals) {
@@ -68,7 +68,7 @@ private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(valu
         }
         if(section==15) item {
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-                Row { FilterChip(selected=!appeals,onClick={appeals=false},label={Text("القيود")});FilterChip(selected=appeals,onClick={appeals=true},label={Text("الاعتراضات")}) }
+                if(!reviewerOnly) Row { FilterChip(selected=!appeals,onClick={appeals=false},label={Text("القيود")});FilterChip(selected=appeals,onClick={appeals=true},label={Text("الاعتراضات")}) }
                 if(!appeals){
                     Text("معرّف المستخدم من ملفه الإداري")
                     OutlinedTextField(id,{id=it},Modifier.fillMaxWidth(),label={Text("معرّف المستخدم")})
