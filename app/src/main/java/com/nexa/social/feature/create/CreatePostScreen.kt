@@ -36,12 +36,7 @@ import com.nexa.social.ui.theme.NexaSpacing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private fun extractHashtags(postText: String): List<String> =
-    Regex("#([\\p{L}\\p{N}_]+)")
-        .findAll(postText)
-        .map { it.groupValues[1] }
-        .distinctBy { it.lowercase() }
-        .toList()
+private fun extractHashtags(postText: String): List<String> = com.nexa.social.ui.components.typedHashtags(postText)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
