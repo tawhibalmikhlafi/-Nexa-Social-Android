@@ -195,7 +195,7 @@ class ClipRepositoryImpl(
             val next = pendingUploads.value.filterNot { it.id == item.id } + item
             withContext(Dispatchers.IO) { local.writeUploadOutbox(next) }
             pendingUploads.value = next
-            appContext?.let { NexaOfflineSyncWorker.scheduleReels(it) }
+            appContext?.let { NexaOfflineSyncWorker.scheduleReels(it, append = true) }
         } finally { uploadOutboxLock.unlock() }
     }
 
