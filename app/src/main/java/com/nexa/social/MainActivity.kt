@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     NexaRoot()
                 }
+                com.nexa.social.ui.share.PostShareHost()
 
                 // Clear, local-only alert about the previous unexpected close.
                 crashReport?.let { report ->
