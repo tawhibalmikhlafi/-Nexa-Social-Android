@@ -757,6 +757,9 @@ class SupabaseDailyPulseRepository(
         val token=accessToken()?:return@withContext null
         val uid=currentUid()?:return@withContext null
         val query=when(resource){
+            "live_events"->"pulse_league_events?kind=eq.live&ends_at=gt.${enc(Instant.now().toString())}&order=starts_at.asc&limit=40"
+            "live_streams"->"pulse_live_streams?limit=100"
+            "live_stream"->"pulse_live_streams?event_id=eq.${enc(id)}&limit=1"
             "kingdoms"->"pulse_kingdoms?order=created_at.desc&limit=100"
             "kingdom_members"->"pulse_kingdom_roster?kingdom_id=eq.${enc(id)}&order=joined_at.asc&limit=100"
             "kingdom_mine"->"pulse_kingdom_members?user_id=eq.${enc(uid)}&limit=100"
@@ -774,7 +777,7 @@ class SupabaseDailyPulseRepository(
         getRows(query,token)
     }
     suspend fun pulseModuleRpc(name:String,args:JsonObject=JsonObject()):com.google.gson.JsonElement?=withContext(Dispatchers.IO){
-        if(name !in setOf("pulse_kingdom_action","pulse_academy_answer","pulse_owner_data","pulse_owner_action","nexa_is_owner"))return@withContext null
+        if(name !in setOf("pulse_kingdom_action","pulse_academy_answer","pulse_owner_data","pulse_owner_action","nexa_is_owner","pulse_set_live_stream"))return@withContext null
         cityRpc(name,args)
     }
     suspend fun pulseModuleWrite(action:String,id:String="",value:String="",extra:String=""):Boolean=withContext(Dispatchers.IO){
