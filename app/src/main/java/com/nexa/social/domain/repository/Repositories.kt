@@ -317,7 +317,18 @@ interface SpaceRepository {
     suspend fun refreshWorldSpaces(communityId: String) {}
 }
 
+data class ReelUploadStatus(
+    val clipId: String,
+    val stage: String,
+    val progress: Int = 0,
+    val pendingCount: Int = 0
+)
+
 interface ClipRepository {
+    val backgroundUpload: Flow<ReelUploadStatus?> get() = flowOf(null)
+    suspend fun retryBackgroundUploads() {}
+    suspend fun drainBackgroundUploads() {}
+
     /** Upload progress from confirmed resumable video chunk offsets (0-100). */
     val uploadProgress: Flow<Int> get() = flowOf(0)
     suspend fun fetchClipById(id: String): Clip? = null
