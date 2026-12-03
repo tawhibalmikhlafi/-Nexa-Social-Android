@@ -433,6 +433,7 @@ fun NexaRoot() {
                         onOpenFollowers = { id -> navController.navigate(NexaDestinations.followers(id)) },
                         onOpenFollowing = { id -> navController.navigate(NexaDestinations.following(id)) },
                         onCreateStory = { navController.navigate(NexaDestinations.CREATE_STORY) },
+                        onOpenStory = { id -> navController.navigate(NexaDestinations.story(id)) },
                         onCreatePost = { navController.navigateTab(NexaDestinations.CREATE) },
                         onOpenFriends = { navController.navigate(NexaDestinations.FRIENDS) },
                         onOpenProfileDetails = { navController.navigate(NexaDestinations.PROFILE_DETAILS) },
@@ -517,8 +518,17 @@ fun NexaRoot() {
                         onOpenFollowing = { id -> navController.navigate(NexaDestinations.following(id)) },
                         onOpenConversation = { id -> navController.navigate(NexaDestinations.conversation(id)) },
                         onCreateStory = { navController.navigate(NexaDestinations.CREATE_STORY) },
+                        onOpenStory = { id -> navController.navigate(NexaDestinations.story(id)) },
                         onCreatePost = { navController.navigateTab(NexaDestinations.CREATE) },
-                        onOpenFriends = { navController.navigate(NexaDestinations.FRIENDS) }
+                        onOpenFriends = { navController.navigate(NexaDestinations.FRIENDS) },
+                        onSettings = { navController.navigate(NexaDestinations.SETTINGS) },
+                        onOpenLabs = { navController.navigate(NexaDestinations.LABS) },
+                        onOpenStudio = { navController.navigate(NexaDestinations.STUDIO) },
+                        onOpenSaved = { navController.navigate(NexaDestinations.SAVED) },
+                        onOpenNotifications = { navController.navigate(NexaDestinations.NOTIFICATIONS) },
+                        onOpenProfileDetails = { navController.navigate(NexaDestinations.PROFILE_DETAILS) },
+                        onOpenAchievements = { navController.navigate(NexaDestinations.ACHIEVEMENTS) },
+                        onOpenOwnerDashboard = { navController.navigate(NexaDestinations.OWNER_DASHBOARD) }
                     )
                 }
 
