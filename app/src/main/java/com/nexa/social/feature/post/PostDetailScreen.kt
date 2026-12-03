@@ -421,7 +421,6 @@ fun PostDetailScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 180.dp, max = 440.dp)
                             .aspectRatio(4f / 3f)
                             .clickable { fullscreenImageUrl = uri }
                     )
@@ -454,7 +453,7 @@ fun PostDetailScreen(
                 item {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("👍 " + current.likeCount, modifier = Modifier.clickable {
+                        if (commentsOnly) Text("👍 " + current.likeCount, modifier = Modifier.clickable {
                             showReactions = true; viewModel.loadReactions(force = true)
                         }.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.onSurface)
                         Text(stringResource(R.string.post_comments_count, maxOf(current.commentCount, comments.size)),
@@ -544,7 +543,7 @@ fun PostDetailScreen(
                     showEmojiPicker = showEmojiPicker,
                     onToggleEmoji = { showEmojiPicker = !showEmojiPicker },
                     onEmojiSelected = { emoji ->
-                        if (commentText.length < CommentRepository.MAX_COMMENT_LENGTH) {
+                        if (commentText.length + emoji.length <= CommentRepository.MAX_COMMENT_LENGTH) {
                             commentText += emoji
                         }
                     },
@@ -1175,10 +1174,6 @@ private fun PostHeader(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
                     )
-                    Text(
-                        text = "",
-                        style = MaterialTheme.typography.labelSmall
-                    )
                     Icon(when (post.audience) { Audience.PUBLIC_LOCAL -> Icons.Filled.Public; Audience.FOLLOWERS -> Icons.Filled.People; Audience.ONLY_ME -> Icons.Filled.Lock },
                         contentDescription = audienceLabel(post.audience), modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (post.isEdited) {
@@ -1314,7 +1309,7 @@ private fun LikeActionItem(
     val tint = if (active) {
         MaterialTheme.colorScheme.primary
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        MaterialTheme.colorScheme.onSurface
     }
     Row(
         modifier = Modifier
@@ -1348,7 +1343,7 @@ private fun LikeActionItem(
                     imageVector = icon,
                     contentDescription = contentDescription,
                     tint = tint,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }
@@ -1448,6 +1443,8 @@ private fun CommentRow(
     val imageUrl = comment.imageUri
     var showActions by remember { mutableStateOf(false) }
     var showCommentReactionPicker by remember { mutableStateOf(false) }
+    var expandedText by remember(comment.id) { mutableStateOf(false) }
+    var truncatedText by remember(comment.id) { mutableStateOf(false) }
     val indent = (depth.coerceAtMost(3) * 14).dp
     val isReply = depth > 0
 
@@ -1500,8 +1497,14 @@ private fun CommentRow(
                     Text(
                         text = comment.text,
                         style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = if (expandedText) Int.MAX_VALUE else 6,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (!expandedText) truncatedText = it.hasVisualOverflow }
                     )
+                    if (truncatedText) TextButton(onClick = { expandedText = !expandedText }) {
+                        Text(stringResource(if (expandedText) R.string.comment_show_less else R.string.post_see_more))
+                    }
                 }
                 if (!imageUrl.isNullOrBlank()) {
                     Spacer(Modifier.height(6.dp))
@@ -1543,11 +1546,11 @@ private fun CommentRow(
                 )
                 Box {
                     Text(
-                        text = if (comment.myReaction != null) "${comment.myReaction}" else "👍",
+                        text = comment.myReaction ?: "♡",
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .combinedClickable(
-                                onClick = { onToggleLike(comment.myReaction ?: "❤️") },
+                                onClick = { onToggleLike(comment.myReaction ?: "👍") },
                                 onLongClick = { showCommentReactionPicker = true }
                             )
                             .padding(horizontal = 5.dp, vertical = 3.dp),
