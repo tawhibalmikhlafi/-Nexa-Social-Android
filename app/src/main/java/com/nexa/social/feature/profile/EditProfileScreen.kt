@@ -189,18 +189,19 @@ fun EditProfileScreen(
     BackHandler(enabled=true){exit()}
     LaunchedEffect(username){available=null;if(username.isNotBlank()){delay(350);available=viewModel.usernameAvailable(username)}}
     if(confirmExit) AlertDialog(onDismissRequest={confirmExit=false},title={Text("تعديلات غير محفوظة")},text={Text("هل تريد الخروج دون حفظ التعديلات؟")},confirmButton={TextButton(onClick={confirmExit=false;onBack()}){Text("خروج دون حفظ")}},dismissButton={TextButton(onClick={confirmExit=false}){Text("متابعة التعديل")}})
+    var cropTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var cropCover by rememberSaveable { mutableStateOf(false) }
     val pickAvatar = rememberImagePicker { uri ->
-        uri?.let { avatarUri = it.toString() }
+        uri?.let { cropCover=false;cropTarget=it.toString() }
     }
 
     val pickCover = rememberImagePicker { uri ->
         uri?.let {
-            coverUri = it.toString()
-            coverSelectedForPost = true
-            shareCoverToProfile = false
-            coverCaption = ""
+            cropCover=true;cropTarget=it.toString()
         }
     }
+
+    cropTarget?.let { uri -> ProfileCropDialog(uri,cropCover,onDismiss={cropTarget=null},onSave={result->if(cropCover){coverUri=result;coverSelectedForPost=true;shareCoverToProfile=false;coverCaption=""}else avatarUri=result;cropTarget=null}) }
 
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
         NexaTopBar(
