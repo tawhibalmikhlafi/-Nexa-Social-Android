@@ -434,11 +434,7 @@ fun PostDetailScreen(
                         onReaction = { emoji -> viewModel.toggleLike(emoji) },
                         onComment = { runCatching { commentFocusRequester.requestFocus() } },
                         onShare = {
-                            if (sharePost(context, postId, current.text)) {
-                                viewModel.recordShare()
-                            } else {
-                                snackbarHost?.let { host -> scope.launch { host.showSnackbar(shareFailedMessage) } }
-                            }
+                            com.nexa.social.ui.share.requestPostShare(postId, current.text)
                         },
                         onSave = viewModel::toggleSave,
                         onOpenReactions = {
