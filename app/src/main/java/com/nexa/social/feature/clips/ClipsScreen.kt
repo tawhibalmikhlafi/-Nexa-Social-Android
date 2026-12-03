@@ -331,6 +331,7 @@ fun ClipsScreen(
                                             "uploading" -> "جارٍ الرفع " +
                                                 (((clip.uploadProgress ?: 0f) * 100).toInt()) + "٪"
                                             "publishing" -> "جارٍ حفظ الريلز..."
+                                            "failed" -> "تعذر الرفع — أعد المحاولة من مؤشر الرفع"
                                             else -> "بانتظار استكمال الرفع"
                                         },
                                         color = Color(0xFFFFE4A8),
@@ -385,7 +386,7 @@ fun ClipsScreen(
             SheetTitle(
                 when (uploadResult) {
                     "complete" -> "تم التحميل"
-                    "queued" -> "بانتظار استكمال الرفع"
+                    "queued" -> "الرفع في الخلفية"
                     "local" -> "تم حفظ المقطع"
                     else -> when (creationStep) {
                         0 -> "اختيار فيديو الريلز"
@@ -399,7 +400,7 @@ fun ClipsScreen(
                 Text(
                     when (uploadResult) {
                         "complete" -> "تم التحميل ونشر الريلز بنجاح"
-                        "queued" -> "تم حفظ الريلز في قائمة الانتظار. سيُستكمل الرفع عند عودة الاتصال."
+                        "queued" -> "تم تجهيز الريلز. يستمر رفعه في الخلفية ويمكنك تصفح التطبيق."
                         else -> "تم حفظ الفيديو على جهازك"
                     },
                     color = MaterialTheme.colorScheme.onSurface,
@@ -512,35 +513,15 @@ fun ClipsScreen(
                         Text(
                             when {
                                 preparingVideo -> "جارٍ تجهيز الفيديو للرفع..."
-                                uploadProgress >= 90 -> "جارٍ حفظ الريلز في قاعدة البيانات..."
-                                uploadProgress > 0 -> "جارٍ رفع الفيديو إلى الخادم..."
-                                else -> "جارٍ بدء رفع الفيديو..."
+                                else -> "جارٍ حفظ الفيديو في قائمة الرفع..."
                             },
                             color = MaterialTheme.colorScheme.onSurface,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(Modifier.height(6.dp))
-                        if (!preparingVideo && uploadProgress > 0) {
-                            LinearProgressIndicator(
-                                progress = { uploadProgress.coerceIn(0, 100) / 100f },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant
-                            )
-                            Text(
-                                "${uploadProgress.coerceIn(0,100)}٪",
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                        } else {
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant
-                            )
-                        }
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("يمكنك متابعة التصفح بعد اكتمال التجهيز.", style = MaterialTheme.typography.bodySmall)
                     }
                     Spacer(Modifier.height(NexaSpacing.sm))
                     TextButton(enabled = !exporting, onClick = { creationStep = 1 }) { Text("العودة إلى التحرير") }
@@ -574,7 +555,13 @@ fun ClipsScreen(
                                                 cover?.let { runCatching { java.io.File(android.net.Uri.parse(it).path.orEmpty()).delete() } }
                                             }
                                             if (reason == null) {
-                                                uploadResult = when {
+                                                if (isRemote && !isUploaded) {
+                                                    showAdd = false
+                                                    pendingVideo = null
+                                                    caption = ""
+                                                    creationStep = 0
+                                                    uploadResult = "idle"
+                                                } else uploadResult = when {
                                                     !isRemote -> "local"
                                                     isUploaded -> "complete"
                                                     else -> "queued"
@@ -593,7 +580,7 @@ fun ClipsScreen(
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text(if (exporting) "جارٍ تجهيز الفيديو ورفعه..." else "نشر الريلز",
+                        Text(if (exporting) "جارٍ تجهيز الفيديو..." else "نشر الريلز",
                             fontWeight = FontWeight.Bold)
                     }
                 }
