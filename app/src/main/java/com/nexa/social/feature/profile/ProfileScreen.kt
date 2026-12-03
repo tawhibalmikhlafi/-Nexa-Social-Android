@@ -159,6 +159,7 @@ fun ProfileScreen(
     onOpenFollowing: (String) -> Unit = {},
     onOpenConversation: (String) -> Unit = {},
     onCreateStory: () -> Unit = {},
+    onOpenStory: (String) -> Unit = {},
     onCreatePost: () -> Unit = {},
     onOpenFriends: () -> Unit = {},
     onOpenProfileDetails: () -> Unit = {},
@@ -247,6 +248,8 @@ fun ProfileScreen(
     }
     val showOwnerTools = isOwnProfile
     val container = rememberAppContainer()
+    val storyGroups by remember(container.storyRepository){container.storyRepository.observeStoryGroups()}.collectAsStateWithLifecycle(initialValue=emptyList())
+    val activeStory=storyGroups.firstOrNull{it.author.id==current?.id && it.stories.any{story->!story.isExpired()}}
     var overview by remember(current?.id) { mutableStateOf<com.google.gson.JsonObject?>(null) }
     var profileRefresh by remember(current?.id) { mutableIntStateOf(0) }
     var gridPosts by rememberSaveable(current?.id) { mutableStateOf(false) }
@@ -321,7 +324,7 @@ fun ProfileScreen(
         val active = expires.isNullOrBlank() || runCatching {
             java.time.Instant.parse(expires).isAfter(java.time.Instant.now())
         }.getOrDefault(false)
-        profileStatusLabel = status?.takeIf { active }?.let { row ->
+        profileStatusLabel = status?.takeIf { active && (isOwnProfile || it.get("is_visible")?.asBoolean != false) }?.let { row ->
             val code = row.get("status_code")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
             val custom = row.get("custom_text")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
             val label = custom.ifBlank {
@@ -396,8 +399,8 @@ fun ProfileScreen(
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
-    val avatarGradient = remember(current.id) {
-        Brush.linearGradient(listOf(primaryColor, secondaryColor))
+    val avatarGradient = remember(current.id,activeStory?.hasUnseen,activeStory?.author?.id,primaryColor,secondaryColor) {
+        Brush.linearGradient(if(activeStory?.hasUnseen==true) listOf(Color(0xFF2DA8FF),Color(0xFFB650FF),Color(0xFFF7B84B)) else if(activeStory!=null) listOf(primaryColor,secondaryColor) else listOf(primaryColor.copy(alpha=.45f),secondaryColor.copy(alpha=.45f)))
     }
     
     val darkCardBg = MaterialTheme.colorScheme.surface
@@ -793,7 +796,7 @@ fun ProfileScreen(
                                 .fillMaxSize()
                                 .background(MaterialTheme.colorScheme.surface, CircleShape)
                                 .border(width = 3.dp, brush = avatarGradient, shape = CircleShape)
-                                .clickable { current.avatarUri?.takeIf { it.isNotBlank() }?.let { fullImageUri = it; fullImageTitle = "الصورة الشخصية" } },
+                                .clickable { if(activeStory!=null)onOpenStory(current.id) else current.avatarUri?.takeIf { it.isNotBlank() }?.let { fullImageUri = it; fullImageTitle = "الصورة الشخصية" } },
                             contentAlignment = Alignment.Center
                         ) {
                             OnlineAvatar(
@@ -851,7 +854,7 @@ fun ProfileScreen(
                                 if (ownerBadgeVerified) NexaVerifiedBadge(size = 19.dp)
                             }
                             if(isPlatformOwner) Text("مالك نيكسا", color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold)
-                            profileStatusLabel?.let { statusLabel ->
+                            profileStatusLabel?.takeIf{!previewVisitor}?.let { statusLabel ->
                                 Surface(
                                     color = MaterialTheme.colorScheme.secondaryContainer,
                                     shape = RoundedCornerShape(50),
@@ -890,7 +893,7 @@ fun ProfileScreen(
                             }
                         }
 
-                        if (showOwnerTools) {
+                        if (ownerActions) {
                             Spacer(Modifier.width(NexaSpacing.sm))
                             OutlinedButton(
                                 onClick = onEditProfile,
@@ -1062,7 +1065,7 @@ fun ProfileScreen(
         }
 
         if (allowedContent) item(span = { GridItemSpan(maxLineSpan) }) {
-            ProfileOverviewCard(current, overview, ownerActions, onOpenAchievements, onOpenProfileDetails)
+            ProfileOverviewCard(current, if(previewVisitor)null else overview, ownerActions, onOpenAchievements, onOpenProfileDetails)
         }
         if(ownerActions) item(span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -1076,7 +1079,8 @@ fun ProfileScreen(
         }
 
         if(ownerActions && !remoteMode) item(span={GridItemSpan(maxLineSpan)}){LocalDataBanner(text=stringResource(R.string.notice_local_account))}
-        if(allowedContent && remoteMode) item(span={GridItemSpan(maxLineSpan)}) { ProfileStoryHighlights(current.id,ownerActions,onCreateStory) }
+        if(ownerActions && remoteMode)item(span={GridItemSpan(maxLineSpan)}){ProfileCosmeticsPanel(container.dailyPulseRepository,onChanged={profileRefresh++})}
+        if(allowedContent && remoteMode && !previewVisitor) item(span={GridItemSpan(maxLineSpan)}) { ProfileStoryHighlights(current.id,ownerActions,onCreateStory) }
         // 6. Tabs
         item(span = { GridItemSpan(maxLineSpan) }) {
             ScrollableTabRow(
@@ -1189,7 +1193,7 @@ fun ProfileScreen(
                 }
             }
             4 -> {
-                if(allowedContent && profileExperienceDataSource!=null)item(span={GridItemSpan(maxLineSpan)}){ProfileExperiencePanel(current.id,ownerActions,profileExperienceDataSource)}
+                if(allowedContent && profileExperienceDataSource!=null && !previewVisitor)item(span={GridItemSpan(maxLineSpan)}){ProfileExperiencePanel(current.id,ownerActions,profileExperienceDataSource)}
             }
             3 -> {
                 if (savedPosts.isEmpty()) {
