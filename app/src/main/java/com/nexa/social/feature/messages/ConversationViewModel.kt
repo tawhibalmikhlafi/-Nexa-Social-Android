@@ -188,6 +188,17 @@ class ConversationViewModel(
         _failure.value = null
     }
 
+    suspend fun scheduleOp(op:String,text:String?=null,at:String?=null,id:String?=null)=messageRepository.scheduledMessage(conversationId,op,text,at,id)
+    fun deleteSelected(ids:Set<String>,forEveryone:Boolean,onComplete:(Int,Int)->Unit){
+        val targets=conversation.value?.messages.orEmpty().filter{it.id in ids}
+        viewModelScope.launch{
+            var ok=0
+            targets.forEach{m->
+                val result=if(forEveryone&&m.isMine)messageRepository.deleteMessageForEveryone(conversationId,m.id) else if(!forEveryone)messageRepository.deleteMessageForMe(conversationId,m.id) else Resource.Failure(FailureReason.PERMISSION_DENIED)
+                if(result is Resource.Success<*>)ok++
+            };onComplete(ok,targets.size)
+        }
+    }
     private val _peerActivity=MutableStateFlow("idle")
     val peerActivity=_peerActivity.asStateFlow()
     suspend fun activity(state:String?){

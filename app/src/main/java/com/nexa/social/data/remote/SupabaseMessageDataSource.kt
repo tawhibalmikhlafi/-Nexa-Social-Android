@@ -254,6 +254,13 @@ class SupabaseMessageDataSource(
         )
     }
 
+    suspend fun scheduledMessage(conversationId:String,op:String,text:String?,at:String?,id:String?):com.google.gson.JsonElement? {
+        val token=accessToken()?:return null
+        val body=JsonObject().apply{addProperty("p_conversation",conversationId);addProperty("p_op",op);text?.let{addProperty("p_text",it)};at?.let{addProperty("p_at",it)};id?.let{addProperty("p_id",it)}}
+        val response=execute(http.authenticatedRequest("$restUrl/rpc/nexa_chat_schedule",token).post(http.jsonBody(body)).build())?:return null
+        if(!response.successful)return null
+        return runCatching{JsonParser.parseString(response.body)}.getOrNull()
+    }
     suspend fun exchangeActivity(conversationId:String,state:String?):String? {
         val token=accessToken()?:return null
         val body=JsonObject().apply{addProperty("p_conversation",conversationId);state?.let{addProperty("p_state",it)}}
