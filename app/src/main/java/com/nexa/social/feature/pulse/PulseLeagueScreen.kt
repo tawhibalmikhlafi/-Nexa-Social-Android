@@ -305,6 +305,7 @@ internal fun PulseLeagueScreen(
                                     }
                                     entryImage?.let{AsyncImage(model=it,contentDescription="الصورة المختارة",modifier=Modifier.fillMaxWidth().heightIn(max=250.dp).clip(RoundedCornerShape(16.dp)))}
                                     entryVideo?.let{PulseVideoPreview(it)}
+                                    PulseVoiceRecorder(enabled=!busy,onReady={uri->entryAudio=uri;entryImage=null;entryVideo=null},onError={notice=it})
                                     entryAudio?.let{PulseAudioPreview(it)}
                                     if(entryImage!=null||entryVideo!=null||entryAudio!=null)TextButton(onClick={entryImage=null;entryVideo=null;entryAudio=null},enabled=!busy){Text("إزالة الوسائط")}
                                 }
