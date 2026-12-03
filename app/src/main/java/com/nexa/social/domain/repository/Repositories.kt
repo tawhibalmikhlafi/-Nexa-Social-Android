@@ -212,6 +212,7 @@ interface PostRepository {
 }
 
 interface CommentRepository {
+    suspend fun prefetchOfflineComments(postId: String) {}
     fun observeComments(postId: String): Flow<List<PostComment>>
     suspend fun getCommentPreview(postId: String): List<PostComment>
     fun observeCommentCount(postId: String): Flow<Int>
