@@ -31,6 +31,8 @@ class PresenceViewModel(
             .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
     }
 
+    fun lastSeenFor(userId:String) = repository.observeLastSeen(userId).distinctUntilChanged()
+
     fun pingNow() = viewModelScope.launch { repository.pingNow() }
 
     companion object {
