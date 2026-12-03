@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.LinearProgressIndicator
@@ -189,9 +190,9 @@ fun NexaRoot() {
             topBar = {
                 val status = uploadStatus
                 if ((showBottomBar || isPulse) && status != null && !(status.stage == "complete" && dismissedUpload == status.clipId)) {
-                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 5.dp)) {
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).statusBarsPadding().padding(horizontal = 12.dp, vertical = 5.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f).clickable { navController.navigateTab(NexaDestinations.REELS) }) {
+                            Column(Modifier.weight(1f).clickable { navController.navigateTab(NexaDestinations.CLIPS) }) {
                                 Text(when (status.stage) {
                                     "uploading" -> "جارٍ رفع الريلز في الخلفية • ${status.progress}٪"
                                     "publishing" -> "جارٍ نشر الريلز • ${status.progress}٪"
@@ -205,7 +206,7 @@ fun NexaRoot() {
                             when (status.stage) {
                                 "failed" -> TextButton(onClick = { uploadScope.launch { uploadRepository.retryBackgroundUploads() } }) { Text("إعادة المحاولة") }
                                 "complete" -> TextButton(onClick = { dismissedUpload = status.clipId }) { Text("تم") }
-                                else -> TextButton(onClick = { navController.navigateTab(NexaDestinations.REELS) }) { Text("عرض") }
+                                else -> TextButton(onClick = { navController.navigateTab(NexaDestinations.CLIPS) }) { Text("عرض") }
                             }
                         }
                         if (status.stage != "complete" && status.stage != "failed") {
