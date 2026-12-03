@@ -279,33 +279,7 @@ class SupabaseOwnerAdminDataSource(
             return false
         }
 
-        val token = accessToken() ?: run {
-            lastError = "حُذفت السجلات من قاعدة البيانات، لكن تعذر تنظيف الوسائط لعدم توفر جلسة الدخول"
-            return true
-        }
-        val media = result.getAsJsonArray("media_paths") ?: com.google.gson.JsonArray()
-        val paths = media.mapNotNull { entry ->
-            runCatching {
-                val item = entry.asJsonObject
-                val bucket = item.get("bucket")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
-                val storagePath = item.get("path")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
-                if (bucket.isBlank() || storagePath.isBlank() || storagePath == "null") null else bucket to storagePath
-            }.getOrNull()
-        }.distinct()
-        val failed = mutableListOf<String>()
-        paths.forEach { (bucket, storagePath) ->
-            val payloadDelete = JsonObject().apply {
-                add("prefixes", com.google.gson.JsonArray().apply { add(storagePath) })
-            }
-            val response = http.execute(
-                http.authenticatedRequest("${config.url.trimEnd('/')}/storage/v1/object/${enc(bucket)}", token)
-                    .method("DELETE", http.jsonBody(payloadDelete)).build()
-            ).getOrNull()
-            if (response == null || !response.successful) failed += "$bucket/$storagePath"
-        }
-        lastError = if (failed.isNotEmpty()) {
-            "حُذفت $deleted سجلات من قاعدة البيانات، لكن تعذر حذف ${failed.size} ملفاً من Storage"
-        } else null
+        lastError = null
         return true
     }
 
@@ -319,25 +293,12 @@ class SupabaseOwnerAdminDataSource(
         val result = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() ?: return false
         if (result.get("success")?.asBoolean != true) return false
 
-        val token = accessToken() ?: run { lastError = "حُذف المحتوى، لكن تعذر تنظيف الوسائط لغياب جلسة الدخول"; return true }
-        val media = result.getAsJsonArray("media_paths") ?: return true
-        val failed = mutableListOf<String>()
-        media.forEach { entry ->
-            val item = entry.asJsonObject
-            val bucket = item.string("bucket").orEmpty()
-            val storagePath = item.string("path").orEmpty()
-            if (bucket.isBlank() || storagePath.isBlank() || storagePath == "null") return@forEach
-            val payload = JsonObject().apply {
-                add("prefixes", com.google.gson.JsonArray().apply { add(storagePath) })
-            }
-            val response = http.execute(
-                http.authenticatedRequest("${config.url.trimEnd('/')}/storage/v1/object/${enc(bucket)}", token)
-                    .method("DELETE", http.jsonBody(payload)).build()
-            ).getOrNull()
-            if (response == null || !response.successful) failed += "$bucket/$storagePath"
-        }
-        if (failed.isNotEmpty()) lastError = "حُذف المحتوى، لكن تعذر تنظيف بعض الوسائط: ${failed.size}"
+        lastError = null
         return true
+    }
+
+    suspend fun cleanupStats(): JsonObject? = rpc("nexa_owner_cleanup_stats")?.let {
+        runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull()
     }
 
     suspend fun listReports(type: String = "ALL"): List<OwnerReportRow> {

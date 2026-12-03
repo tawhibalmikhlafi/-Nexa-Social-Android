@@ -23,6 +23,7 @@ private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(valu
 @Composable internal fun OwnerOperationsPanel(api: SupabaseOwnerAdminDataSource?, section:Int, modifier:Modifier=Modifier, reviewerOnly:Boolean=false) {
     var rows by remember(section) { mutableStateOf<List<JsonObject>?>(null) }
     var health by remember(section) { mutableStateOf<JsonObject?>(null) }
+    var cleanup by remember(section) { mutableStateOf<JsonObject?>(null) }
     var revision by remember(section) { mutableIntStateOf(0) }
     var busy by remember(section) { mutableStateOf(false) }
     var loading by remember(section) { mutableStateOf(true) }
@@ -41,7 +42,7 @@ private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(valu
     LaunchedEffect(section,revision,appeals) {
         loading=true; message=""
         val result=api?.ownerOperation(op)
-        if(section==16) health=runCatching { result?.asJsonObject }.getOrNull() else rows=result.asRows()
+        if(section==16) { health=runCatching { result?.asJsonObject }.getOrNull(); cleanup=api?.cleanupStats() } else rows=result.asRows()
         if(result==null) message=api?.lastError ?: "تعذر الاتصال"
         loading=false
     }
@@ -94,6 +95,7 @@ private fun validUuid(value:String)=runCatching { java.util.UUID.fromString(valu
             Card(Modifier.fillMaxWidth()){Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
                 Text("حالة قاعدة البيانات",style=MaterialTheme.typography.titleLarge)
                 listOf("database" to "الاتصال","server_time" to "وقت الخادم","storage_bytes" to "حجم الوسائط بالبايت","pending_publications" to "عمليات النشر المنتظرة","failed_publications" to "عمليات النشر الفاشلة","pending_appeals" to "الاعتراضات المفتوحة","last_metrics" to "آخر لقطة إحصائية").forEach{(key,label)->Text(label+": "+(health?.str(key).orEmpty().ifBlank{"—"}))}
+                listOf("pending" to "تنظيف الوسائط المنتظر","done" to "عمليات التنظيف المكتملة","failed" to "عمليات التنظيف الفاشلة","skipped" to "ملفات محفوظة احتياطًا بسبب التغيير أو وجود مرجع").forEach{(key,label)->Text(label+": "+(cleanup?.str(key).orEmpty().ifBlank{"—"}))}
                 Text("لا يقيس هذا القسم أعطال أجهزة المستخدمين أو توفر جميع الخدمات الخارجية.",style=MaterialTheme.typography.bodySmall)
             }}
         }
