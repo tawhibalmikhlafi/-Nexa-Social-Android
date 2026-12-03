@@ -23,6 +23,8 @@ import com.nexa.social.domain.model.SessionState
 import com.nexa.social.domain.model.UserSummary
 import com.nexa.social.domain.repository.AchievementRepository
 import com.nexa.social.domain.repository.ClipRepository
+import com.nexa.social.domain.repository.ReelUploadStatus
+import kotlinx.coroutines.CancellationException
 import com.nexa.social.domain.repository.UserRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -58,6 +60,26 @@ class ClipRepositoryImpl(
     private val pendingUploads = MutableStateFlow(local.readUploadOutbox())
     private val _uploadProgress = MutableStateFlow(0)
     override val uploadProgress = _uploadProgress.asStateFlow()
+    private data class ActiveUpload(val userId: String, val status: ReelUploadStatus)
+    private val activeUpload = MutableStateFlow<ActiveUpload?>(null)
+    override val backgroundUpload: Flow<ReelUploadStatus?> = combine(sessionFlow, pendingUploads, activeUpload) { session, uploads, active ->
+        val uid = (session as? SessionState.RemoteAccount)?.userId
+        val own = uploads.filter { it.userId == uid }
+        val live = active?.takeIf { it.userId == uid }?.status
+        val pending = own.firstOrNull { it.failure == null } ?: own.firstOrNull()
+        when {
+            live != null && live.stage == "complete" && own.isEmpty() -> live
+            live != null && own.any { it.id == live.clipId && it.failure == null } -> live.copy(pendingCount = own.size)
+            pending != null -> ReelUploadStatus(pending.id, if (pending.failure != null) "failed" else "waiting",
+                (toPendingClip(pending).uploadProgress?.times(90))?.toInt() ?: 0, own.size)
+            else -> null
+        }
+    }
+    private fun uploadState(item: PendingClipUpload, stage: String, progress: Int) {
+        _uploadProgress.value = progress
+        activeUpload.value = ActiveUpload(item.userId, ReelUploadStatus(item.id, stage, progress))
+    }
+
 
     override suspend fun fetchClipById(id: String): Clip? {
         val session = sessionFlow.first()
@@ -99,84 +121,22 @@ class ClipRepositoryImpl(
         val user = userRepository.currentUser.first() ?: return Resource.Failure(FailureReason.GENERIC)
         val author = UserSummary.from(user)
         if (session is SessionState.RemoteAccount) {
-            _uploadProgress.value = 0
-            uploadExecutionLock.lock()
-            try {
-            val storage = mediaStorage ?: return Resource.Failure(FailureReason.NOT_CONFIGURED)
-            val remoteStore = remote ?: return Resource.Failure(FailureReason.NOT_CONFIGURED)
+            if (mediaStorage == null || remote == null || appContext == null) return Resource.Failure(FailureReason.NOT_CONFIGURED)
             val clipId = Ids.newId()
             val backup = copyPendingVideo(videoUri, clipId) ?: return Resource.Failure(FailureReason.UNSUPPORTED_FILE)
             val coverBackup = coverUri?.let { copyPendingAsset(it, "${clipId}-cover", "jpg") }
-            val path = "${session.userId}/$clipId.mp4"
-            val uploadSize = File(Uri.parse(backup).path.orEmpty()).length().coerceAtLeast(1L)
-            enqueueUpload(PendingClipUpload(clipId, session.userId, backup, caption.trim(), System.currentTimeMillis(), author, coverBackup))
-            when (val upload = storage.uploadVideoResumable(backup, path, null, 0L) { url, offset ->
-                // Upload-Offset is confirmed by the server after each TUS chunk.
-                // The remaining percentage is reserved for cover upload and DB insertion.
-                if (url != null) {
-                    _uploadProgress.value = ((offset.toDouble() / uploadSize.toDouble()) * 90.0)
-                        .toInt().coerceIn(0, 90)
-                }
-                updateUploadCheckpoint(clipId, url, offset)
-            }) {
-                is Resource.Success -> {
-                    _uploadProgress.value = 92
-                    updateUploadCheckpoint(clipId, null, 0L, uploadedVideoUrl = upload.data)
-                    val coverUrl = if (coverBackup != null) {
-                        when (val coverUpload = storage.uploadImage(coverBackup, MediaBucket.CLIP_COVERS, "${session.userId}/$clipId.jpg")) {
-                            is Resource.Success -> {
-                                updateUploadCheckpoint(clipId, null, 0L, uploadedCoverUrl = coverUpload.data)
-                                coverUpload.data
-                            }
-                            is Resource.Failure -> {
-                                if (coverUpload.reason == FailureReason.NETWORK) {
-                                    val pending = pendingUploads.value.first { it.id == clipId }.let(::toPendingClip)
-                                    _clips.value = listOf(pending) + _clips.value.filterNot { it.id == clipId }
-                                    persist()
-                                    return Resource.Success(pending)
-                                }
-                                removeUpload(clipId)
-                                File(Uri.parse(backup).path.orEmpty()).delete()
-                                File(Uri.parse(coverBackup).path.orEmpty()).delete()
-                                return coverUpload
-                            }
-                            Resource.Loading -> return Resource.Failure(FailureReason.GENERIC)
-                        }
-                    } else null
-                    _uploadProgress.value = 97
-                    val created = remoteStore.createClip(author, path, upload.data, caption, clipId, coverUrl)
-                    if (created != null) {
-                        _uploadProgress.value = 100
-                        removeUpload(clipId)
-                        File(Uri.parse(backup).path.orEmpty()).delete()
-                        coverBackup?.let { File(Uri.parse(it).path.orEmpty()).delete() }
-                        achievements.record(CounterKind.CLIPS_CREATED)
-                        remoteStore.notifyChanged()
-                        return Resource.Success(created)
-                    }
-                    // Keep the source and stable clip ID; the retry is safe if the first insert committed.
-                    val pending = pendingUploads.value.first { it.id == clipId }.let(::toPendingClip)
-                    _clips.value = listOf(pending) + _clips.value.filterNot { it.id == clipId }
-                    persist()
-                    return Resource.Success(pending)
-                }
-                is Resource.Failure -> {
-                    if (upload.reason != FailureReason.NETWORK) {
-                        removeUpload(clipId)
-                        File(Uri.parse(backup).path.orEmpty()).delete()
-                        coverBackup?.let { File(Uri.parse(it).path.orEmpty()).delete() }
-                        return upload
-                    }
-                    val pending = pendingUploads.value.first { it.id == clipId }.let(::toPendingClip)
-                    _clips.value = listOf(pending) + _clips.value.filterNot { it.id == clipId }
-                    persist()
-                    return Resource.Success(pending)
-                }
-                Resource.Loading -> return Resource.Failure(FailureReason.GENERIC)
+            if (coverUri != null && coverBackup == null) {
+                File(Uri.parse(backup).path.orEmpty()).delete()
+                return Resource.Failure(FailureReason.UPLOAD_FAILED)
             }
-            } finally {
-                uploadExecutionLock.unlock()
+            if ((sessionFlow.first() as? SessionState.RemoteAccount)?.userId != session.userId || author.id != session.userId) {
+                File(Uri.parse(backup).path.orEmpty()).delete()
+                coverBackup?.let { File(Uri.parse(it).path.orEmpty()).delete() }
+                return Resource.Failure(FailureReason.NOT_AUTHENTICATED)
             }
+            val item = PendingClipUpload(clipId, session.userId, backup, caption.trim(), System.currentTimeMillis(), author, coverBackup)
+            enqueueUpload(item)
+            return Resource.Success(toPendingClip(item))
         }
         val localClipId = Ids.newId()
         val stableVideo = copyLocalClipAsset(videoUri, localClipId, "mp4")
@@ -233,9 +193,9 @@ class ClipRepositoryImpl(
         uploadOutboxLock.lock()
         try {
             val next = pendingUploads.value.filterNot { it.id == item.id } + item
-            pendingUploads.value = next
             withContext(Dispatchers.IO) { local.writeUploadOutbox(next) }
-            appContext?.let { NexaOfflineSyncWorker.schedule(it) }
+            pendingUploads.value = next
+            appContext?.let { NexaOfflineSyncWorker.scheduleReels(it) }
         } finally { uploadOutboxLock.unlock() }
     }
 
@@ -264,43 +224,95 @@ class ClipRepositoryImpl(
         } finally { uploadOutboxLock.unlock() }
     }
 
-    private suspend fun drainUploadOutbox() {
-        uploadExecutionLock.lock()
+    private suspend fun setUploadFailure(id: String, failure: String?) {
+        uploadOutboxLock.lock()
         try {
-        val session = sessionFlow.first() as? SessionState.RemoteAccount ?: return
-        val storage = mediaStorage ?: return
-        val store = remote ?: return
-        for (item in pendingUploads.value.filter { it.userId == session.userId }.sortedBy { it.createdAt }) {
-            val path = "${session.userId}/${item.id}.mp4"
-            val videoUrl = item.uploadedVideoUrl ?: when (val uploaded = storage.uploadVideoResumable(
-                item.localVideoPath, path, item.uploadUrl, item.uploadOffset
-            ) { url, offset -> updateUploadCheckpoint(item.id, url, offset) }) {
-                is Resource.Success -> uploaded.data
-                else -> break
-            }
-            if (item.uploadedVideoUrl == null) updateUploadCheckpoint(item.id, null, 0L, uploadedVideoUrl = videoUrl)
-            val coverUrl = item.uploadedCoverUrl ?: item.localCoverPath?.let { localCover ->
-                when (val coverUpload = storage.uploadImage(localCover, MediaBucket.CLIP_COVERS, "${session.userId}/${item.id}.jpg")) {
-                    is Resource.Success -> coverUpload.data.also {
-                        updateUploadCheckpoint(item.id, null, 0L, uploadedCoverUrl = it)
-                    }
-                    else -> null
+            val next = pendingUploads.value.map { if (it.id == id) it.copy(failure = failure) else it }
+            withContext(Dispatchers.IO) { local.writeUploadOutbox(next) }
+            pendingUploads.value = next
+        } finally { uploadOutboxLock.unlock() }
+    }
+
+    override suspend fun retryBackgroundUploads() {
+        val uid = (sessionFlow.first() as? SessionState.RemoteAccount)?.userId ?: return
+        uploadOutboxLock.lock()
+        try {
+            val next = pendingUploads.value.map { if (it.userId == uid) it.copy(failure = null) else it }
+            withContext(Dispatchers.IO) { local.writeUploadOutbox(next) }
+            pendingUploads.value = next
+        } finally { uploadOutboxLock.unlock() }
+        appContext?.let { NexaOfflineSyncWorker.scheduleReels(it) }
+    }
+
+    override suspend fun drainBackgroundUploads() {
+        uploadExecutionLock.lock()
+        var current: PendingClipUpload? = null
+        try {
+            val session = sessionFlow.first() as? SessionState.RemoteAccount ?: return
+            val storage = mediaStorage ?: return
+            val store = remote ?: return
+            for (item in pendingUploads.value.filter { it.userId == session.userId && it.failure == null }.sortedBy { it.createdAt }) {
+                if ((sessionFlow.first() as? SessionState.RemoteAccount)?.userId != item.userId) break
+                if (pendingUploads.value.none { it.id == item.id }) continue
+                current = item
+                val path = "${item.userId}/${item.id}.mp4"
+                val file = File(Uri.parse(item.localVideoPath).path.orEmpty())
+                val size = file.length().coerceAtLeast(1L)
+                if (item.uploadedVideoUrl == null && !file.isFile) {
+                    setUploadFailure(item.id, "missing_file")
+                    continue
                 }
+                uploadState(item, "uploading", ((item.uploadOffset.toDouble() / size) * 90).toInt().coerceIn(0,90))
+                val videoUrl = item.uploadedVideoUrl ?: when (val uploaded = storage.uploadVideoResumable(
+                    item.localVideoPath, path, item.uploadUrl, item.uploadOffset
+                ) { url, offset ->
+                    updateUploadCheckpoint(item.id, url, offset)
+                    uploadState(item, "uploading", ((offset.toDouble() / size) * 90).toInt().coerceIn(0,90))
+                }) {
+                    is Resource.Success -> uploaded.data
+                    is Resource.Failure -> {
+                        if (uploaded.reason == FailureReason.NETWORK || uploaded.reason == FailureReason.GENERIC ||
+                            uploaded.reason == FailureReason.NOT_AUTHENTICATED) throw IOException("Reel upload will retry")
+                        setUploadFailure(item.id, uploaded.reason.name)
+                        continue
+                    }
+                    Resource.Loading -> throw IOException("Reel upload incomplete")
+                }
+                if (item.uploadedVideoUrl == null) updateUploadCheckpoint(item.id, null, 0L, uploadedVideoUrl = videoUrl)
+                uploadState(item, "publishing", 92)
+                val coverUrl = item.uploadedCoverUrl ?: item.localCoverPath?.let { localCover ->
+                    when (val uploaded = storage.uploadImage(localCover, MediaBucket.CLIP_COVERS, "${item.userId}/${item.id}.jpg")) {
+                        is Resource.Success -> uploaded.data.also { updateUploadCheckpoint(item.id, null, 0L, uploadedCoverUrl = it) }
+                        is Resource.Failure -> {
+                            if (uploaded.reason == FailureReason.NETWORK || uploaded.reason == FailureReason.GENERIC ||
+                                uploaded.reason == FailureReason.NOT_AUTHENTICATED) throw IOException("Reel cover will retry")
+                            setUploadFailure(item.id, uploaded.reason.name)
+                            null
+                        }
+                        Resource.Loading -> throw IOException("Reel cover incomplete")
+                    }
+                }
+                if (item.localCoverPath != null && coverUrl == null) continue
+                if ((sessionFlow.first() as? SessionState.RemoteAccount)?.userId != item.userId) break
+                uploadState(item, "publishing", 97)
+                val clip = store.createClip(item.author, path, videoUrl, item.caption, item.id, coverUrl)
+                    ?: throw IOException("Reel publication will retry")
+                removeUpload(item.id)
+                file.delete()
+                item.localCoverPath?.let { File(Uri.parse(it).path.orEmpty()).delete() }
+                _clips.value = listOf(clip) + _clips.value.filterNot { it.id == clip.id }
+                uploadState(item, "complete", 100)
+                store.notifyChanged()
+                persist()
+                runCatching { achievements.record(CounterKind.CLIPS_CREATED) }
+                current = null
             }
-            if (item.localCoverPath != null && coverUrl == null) break
-            val clip = store.createClip(item.author, path, videoUrl, item.caption, item.id, coverUrl)
-                ?: break
-            File(Uri.parse(item.localVideoPath).path.orEmpty()).delete()
-            item.localCoverPath?.let { File(Uri.parse(it).path.orEmpty()).delete() }
-            removeUpload(item.id)
-            _clips.value = listOf(clip) + _clips.value.filterNot { it.id == clip.id }
-            achievements.record(CounterKind.CLIPS_CREATED)
-        }
-        if (pendingUploads.value.any { it.userId == session.userId }) {
-            throw IOException("Reel upload queue still has pending items")
-        }
-        store.notifyChanged()
-        persist()
+        } catch (cancelled: CancellationException) {
+            current?.let { uploadState(it, "waiting", _uploadProgress.value) }
+            throw cancelled
+        } catch (error: Exception) {
+            current?.let { uploadState(it, "retrying", _uploadProgress.value) }
+            throw error
         } finally {
             uploadExecutionLock.unlock()
         }
@@ -433,12 +445,16 @@ class ClipRepositoryImpl(
         if (session is SessionState.RemoteAccount && remote != null) {
             val pendingUpload = pendingUploads.value.firstOrNull { it.id == clipId && it.userId == session.userId }
             if (pendingUpload != null) {
+                uploadExecutionLock.lock()
+                try {
+                if (pendingUploads.value.none { it.id == clipId }) return false
                 removeUpload(clipId)
                 File(Uri.parse(pendingUpload.localVideoPath).path.orEmpty()).delete()
                 pendingUpload.localCoverPath?.let { File(Uri.parse(it).path.orEmpty()).delete() }
                 _clips.value = _clips.value.filterNot { it.id == clipId }
                 persist()
                 return true
+                } finally { uploadExecutionLock.unlock() }
             }
             val path = remote.deleteClip(clipId)
             if (path == null) {
@@ -468,7 +484,7 @@ class ClipRepositoryImpl(
     }
 
     override suspend fun refresh() {
-        drainUploadOutbox()
+        if (pendingUploads.value.any { it.failure == null }) appContext?.let { NexaOfflineSyncWorker.scheduleReels(it) }
         drainOutbox()
         drainCommentOutbox()
         remote?.notifyChanged()
@@ -555,6 +571,7 @@ class ClipRepositoryImpl(
             else if (totalBytes > 0L) (item.uploadOffset.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
             else 0f
         val state = when {
+            item.failure != null -> "failed"
             item.uploadedVideoUrl != null -> "publishing"
             item.uploadUrl != null -> "uploading"
             else -> "waiting"
