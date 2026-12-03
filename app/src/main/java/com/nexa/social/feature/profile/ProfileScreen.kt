@@ -30,6 +30,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -256,6 +258,9 @@ fun ProfileScreen(
     var gridPosts by rememberSaveable(current?.id) { mutableStateOf(false) }
     var previewVisitor by rememberSaveable(current?.id) { mutableStateOf(false) }
     var showArchive by remember { mutableStateOf(false) }
+    var showFieldPrivacy by remember { mutableStateOf(false) }
+    var showVisitorPrivacy by remember { mutableStateOf(false) }
+    var showActivity by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
     var showReport by remember { mutableStateOf(false) }
     var reportReason by remember { mutableStateOf(com.nexa.social.domain.model.ReportReason.HARASSMENT) }
@@ -574,6 +579,9 @@ fun ProfileScreen(
         }
     }
 
+    if(showFieldPrivacy&&ownerActions)ProfilePrivacyDialog(current.id,ownerAdminDataSource,{showFieldPrivacy=false},{profileRefresh++})
+    if(showVisitorPrivacy&&ownerActions)ProfileVisitorPreview(current.id,ownerAdminDataSource,{showVisitorPrivacy=false})
+    if(showActivity&&ownerActions)ProfileActivityDialog(ownerAdminDataSource,{showActivity=false},onOpenPost)
     if(showQr)ProfileQrDialog(current.id,{showQr=false},{launchProfileShare(false)})
     if(showReport)AlertDialog(onDismissRequest={if(!reportBusy)showReport=false},title={Text("الإبلاغ عن الحساب")},text={
         Column {
@@ -592,7 +600,40 @@ fun ProfileScreen(
             }
         },confirmButton={TextButton(enabled=!actionBusy,onClick={showPostAction=null}){Text("إغلاق")}})
     }
+    val gridState=rememberLazyGridState()
+    var tabsIndex by remember(current.id){mutableIntStateOf(Int.MAX_VALUE)}
+    var tabsStuck by remember(current.id){mutableStateOf(false)}
+    LaunchedEffect(gridState,current.id){
+        snapshotFlow { val layout=gridState.layoutInfo; val tab=layout.visibleItemsInfo.firstOrNull{it.key=="profile_tabs"}; Triple(tab?.index,tab?.offset?.y,gridState.firstVisibleItemIndex) }.collect { (index,y,first) ->
+            if(index!=null)tabsIndex=index
+            tabsStuck=if(y!=null)y<=0 else first>tabsIndex
+        }
+    }
+    val profileTabs: @Composable ()->Unit = {
+            ScrollableTabRow(
+                selectedTabIndex = when(selectedTab){4->3;3->4;else->selectedTab},
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = themeColor,
+                edgePadding = NexaSpacing.lg,
+                modifier = Modifier.padding(vertical = NexaSpacing.sm)
+            ) {
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text(stringResource(R.string.profile_posts), fontWeight = FontWeight.Bold) })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(stringResource(R.string.profile_photos), fontWeight = FontWeight.Bold) })
+                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("الريلز", fontWeight = FontWeight.Bold) }) 
+                Tab(selected = selectedTab == 4,onClick={selectedTab=4},text={Text("حول")})
+                if (ownerActions) {
+                    Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text(stringResource(R.string.profile_saved_tab), fontWeight = FontWeight.Bold) })
+                    Tab(
+                        selected = false,
+                        onClick = onOpenFriends,
+                        text = { Text(stringResource(R.string.profile_friends), fontWeight = FontWeight.Bold) }
+                    )
+                }
+            }
+    }
+    Box(Modifier.fillMaxSize()){
     LazyVerticalGrid(
+        state=gridState,
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = NexaSpacing.xxxl),
@@ -1081,8 +1122,14 @@ fun ProfileScreen(
         if(ownerActions) item(span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick={showArchive=true},modifier=Modifier.weight(1f),enabled=remoteMode){Text("الأرشيف")}
-                OutlinedButton(onClick={selectedTab=0;previewVisitor=true},modifier=Modifier.weight(1f)){Text("معاينة الزائر")}
+                OutlinedButton(onClick={showVisitorPrivacy=true},modifier=Modifier.weight(1f),enabled=remoteMode){Text("معاينة الزائر")}
                 OutlinedButton(onClick={launchProfileShare(false)},modifier=Modifier.weight(1f)){Text("مشاركة")}
+            }
+        }
+        if(ownerActions&&remoteMode)item(span={GridItemSpan(maxLineSpan)}) {
+            Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                OutlinedButton(onClick={showFieldPrivacy=true},modifier=Modifier.weight(1f)){Text("خصوصية المعلومات")}
+                OutlinedButton(onClick={showActivity=true},modifier=Modifier.weight(1f)){Text("سجل النشاط")}
             }
         }
         if(previewVisitor) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -1093,27 +1140,8 @@ fun ProfileScreen(
         if(ownerActions && remoteMode)item(span={GridItemSpan(maxLineSpan)}){ProfileCosmeticsPanel(container.dailyPulseRepository,onChanged={profileRefresh++})}
         if(allowedContent && remoteMode && !previewVisitor) item(span={GridItemSpan(maxLineSpan)}) { ProfileStoryHighlights(current.id,ownerActions,onCreateStory) }
         // 6. Tabs
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            ScrollableTabRow(
-                selectedTabIndex = when(selectedTab){4->3;3->4;else->selectedTab},
-                containerColor = Color.Transparent,
-                contentColor = themeColor,
-                edgePadding = NexaSpacing.lg,
-                modifier = Modifier.padding(vertical = NexaSpacing.sm)
-            ) {
-                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text(stringResource(R.string.profile_posts), fontWeight = FontWeight.Bold) })
-                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(stringResource(R.string.profile_photos), fontWeight = FontWeight.Bold) })
-                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("الريلز", fontWeight = FontWeight.Bold) }) 
-                Tab(selected = selectedTab == 4,onClick={selectedTab=4},text={Text("حول")})
-                if (ownerActions) {
-                    Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text(stringResource(R.string.profile_saved_tab), fontWeight = FontWeight.Bold) })
-                    Tab(
-                        selected = false,
-                        onClick = onOpenFriends,
-                        text = { Text(stringResource(R.string.profile_friends), fontWeight = FontWeight.Bold) }
-                    )
-                }
-            }
+        item(key="profile_tabs",span = { GridItemSpan(maxLineSpan) }) {
+            profileTabs()
         }
 
         // 7. Tab Content (Fixed spacing & empty state so no large black space appears)
@@ -1230,7 +1258,8 @@ fun ProfileScreen(
             }
         }
 
-
+    }
+    if(tabsStuck)Surface(Modifier.align(Alignment.TopCenter).fillMaxWidth(),shadowElevation=3.dp){profileTabs()}
     }
 }
 
