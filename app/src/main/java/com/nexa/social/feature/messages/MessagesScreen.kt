@@ -138,6 +138,7 @@ fun MessagesScreen(
     onOpenFriends: () -> Unit = {},
     onOpenSaved: () -> Unit = {},
     onNewMessage: () -> Unit = {},
+    onFullscreenOverlay: (Boolean) -> Unit = {},
     viewModel: MessagesViewModel = viewModel(factory = MessagesViewModel.Factory),
     presenceViewModel: PresenceViewModel = viewModel(factory = PresenceViewModel.Factory)
 ) {
@@ -150,6 +151,8 @@ fun MessagesScreen(
     val noteError by viewModel.noteError.collectAsStateWithLifecycle()
     var showNotesEditor by rememberSaveable { mutableStateOf(false) }
     var showChatRooms by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(showChatRooms) { onFullscreenOverlay(showChatRooms) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onFullscreenOverlay(false) } }
     var showComposeMenu by rememberSaveable { mutableStateOf(false) }
     var showNewChat by rememberSaveable { mutableStateOf(false) }
     var createRoomFirst by rememberSaveable { mutableStateOf(false) }
@@ -211,7 +214,16 @@ fun MessagesScreen(
         .sortedWith(compareByDescending<Triple<Long, Conversation?, com.google.gson.JsonObject?>> { it.second?.pinnedLocally == true }.thenByDescending { it.first })
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        if(showChatRooms)ChatRoomsPanel(viewModel::chatExtended,conversations,onDismiss={showChatRooms=false;selectedRoom=null;createRoomFirst=false},initialRoom=selectedRoom,startCreating=createRoomFirst)
+        if (showChatRooms) {
+            ChatRoomsPanel(
+                call = viewModel::chatExtended,
+                contacts = conversations,
+                onDismiss = { showChatRooms = false; selectedRoom = null; createRoomFirst = false },
+                initialRoom = selectedRoom,
+                startCreating = createRoomFirst
+            )
+            return@CompositionLocalProvider
+        }
         if(showNewChat) NewDirectChatDialog(accountId,onDismiss={showNewChat=false},onOpen={id->showNewChat=false;onOpenConversation(id)})
         if(showComposeMenu)AlertDialog(onDismissRequest={showComposeMenu=false},title={Text("إنشاء جديد")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
             TextButton(onClick={showComposeMenu=false;showNewChat=true},modifier=Modifier.fillMaxWidth()){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){Icon(Icons.Outlined.Edit,null);Column{Text("محادثة فردية",fontWeight=FontWeight.Bold);Text("اختر شخصاً وابدأ المراسلة",style=MaterialTheme.typography.bodySmall)}}}

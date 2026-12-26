@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Reply
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -709,6 +710,32 @@ fun ConversationScreen(
                         }
                     }
                 }
+                val quickEmojis = remember { listOf("😊", "😂", "❤️", "🔥", "👍", "😍", "🎉", "🙏", "🤍", "🌹", "🤝", "💯", "👏", "✨") }
+                var showQuickEmoji by remember { mutableStateOf(false) }
+                androidx.compose.animation.AnimatedVisibility(visible = showQuickEmoji && !isRecording) {
+                    androidx.compose.foundation.lazy.LazyRow(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = NexaSpacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
+                    ) {
+                        items(quickEmojis.size) { i ->
+                            val emoji = quickEmojis[i]
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                                    .clickable {
+                                        input = (input + emoji).take(8000)
+                                        lastInputAt = android.os.SystemClock.elapsedRealtime()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(emoji, fontSize = 19.sp)
+                            }
+                        }
+                    }
+                }
                 Row(verticalAlignment = Alignment.Bottom) {
                     if (editingId == null) {
                         Box {
@@ -737,6 +764,16 @@ fun ConversationScreen(
                                     onClick = { showAttachmentMenu = false; pickVideo.launch("video/*") },
                                 )
                             }
+                        }
+                        IconButton(
+                            onClick = { showQuickEmoji = !showQuickEmoji },
+                            enabled = canSend && !isRecording,
+                        ) {
+                            Icon(
+                                androidx.compose.material.icons.Icons.Filled.Mood,
+                                contentDescription = "الرموز التعبيرية",
+                                tint = if (showQuickEmoji) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         IconButton(
                             onClick = {

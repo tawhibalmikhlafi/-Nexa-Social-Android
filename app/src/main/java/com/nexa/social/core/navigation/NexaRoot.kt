@@ -134,7 +134,11 @@ fun NexaRoot() {
     val snackbarHostState = remember { SnackbarHostState() }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val showBottomBar = currentRoute != NexaDestinations.PULSE && BottomNavItem.entries.any { it.route == currentRoute }
+    var hideBottomBarForOverlay by remember { mutableStateOf(false) }
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != NexaDestinations.MESSAGES) hideBottomBarForOverlay = false
+    }
+    val showBottomBar = !hideBottomBarForOverlay && currentRoute != NexaDestinations.PULSE && BottomNavItem.entries.any { it.route == currentRoute }
     val isPulse = currentRoute == NexaDestinations.PULSE
     val uploadRepository = rememberAppContainer().clipRepository
     val uploadStatus by uploadRepository.backgroundUpload.collectAsStateWithLifecycle(initialValue = null)
@@ -426,7 +430,8 @@ fun NexaRoot() {
                         onOpenGroups = { navController.navigate(NexaDestinations.GROUPS) },
                         onOpenFriends = { navController.navigate(NexaDestinations.MESSAGE_REQUESTS) },
                         onOpenSaved = { navController.navigate(NexaDestinations.STARRED_MESSAGES) },
-                        onNewMessage = { navController.navigate(NexaDestinations.SEARCH) }
+                        onNewMessage = { navController.navigate(NexaDestinations.SEARCH) },
+                        onFullscreenOverlay = { hideBottomBarForOverlay = it }
                     )
                 }
 

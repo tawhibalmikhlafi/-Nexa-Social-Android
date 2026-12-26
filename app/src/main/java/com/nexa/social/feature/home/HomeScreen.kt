@@ -299,14 +299,6 @@ fun HomeScreen(
                 Spacer(Modifier.fillMaxWidth().height(8.dp).background(MaterialTheme.colorScheme.background))
             }
 
-            item(key = "feed_section_title") {
-                FeedSectionTitle(
-                    isRefreshing = isRefreshing,
-                    onRefresh = viewModel::refreshHome,
-                    onGathering = onOpenGatherings.takeIf { showGatheringShortcut }
-                )
-            }
-
             topAds.forEach { ad ->
                 item(key = "feed_ad:" + ad.id) {
                     FeedAdvertisementCard(ad, { hideAd(ad) }, { openAd(ad) }, ad.id in hidingAds)
@@ -1008,66 +1000,6 @@ private fun CreatePostCard(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun FeedSectionTitle(
-    modifier: Modifier = Modifier,
-    isRefreshing: Boolean = false,
-    onRefresh: () -> Unit,
-    onGathering: (() -> Unit)? = null
-) {
-    val colors = MaterialTheme.colorScheme
-    val rotation = if (isRefreshing) {
-        val transition = rememberInfiniteTransition(label = "refresh_spin")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 850, easing = LinearEasing)
-            ),
-            label = "refresh_angle"
-        ).value
-    } else 0f
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = colors.surface
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = NexaSpacing.lg, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm),
-            ) {
-                Text(
-                    text = stringResource(R.string.feed_posts_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onSurface,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                if (onGathering != null) {
-                    IconButton(onClick = onGathering, modifier = Modifier.size(38.dp)) {
-                        Icon(Icons.Filled.Event, contentDescription = stringResource(R.string.home_gathering_label), tint = colors.primary, modifier = Modifier.size(20.dp))
-                    }
-                }
-                IconButton(onClick = onRefresh, enabled = !isRefreshing, modifier = Modifier.size(38.dp)) {
-                    Icon(
-                        Icons.Filled.Refresh,
-                        contentDescription = stringResource(R.string.action_refresh_home),
-                        tint = if (isRefreshing) colors.primary else colors.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp).rotate(rotation)
-                    )
-                }
-            }
-            androidx.compose.material3.HorizontalDivider(
-                thickness = 0.6.dp,
-                color = colors.outlineVariant.copy(alpha = 0.35f)
-            )
         }
     }
 }
