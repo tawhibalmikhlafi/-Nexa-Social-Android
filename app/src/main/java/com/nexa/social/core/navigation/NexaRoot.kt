@@ -223,51 +223,58 @@ fun NexaRoot() {
             },
             bottomBar = {
                 if (showBottomBar) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                if (isPulse) Color(0xFF17152F) else MaterialTheme.colorScheme.surface,
-                                RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
-                            )
-                            .border(
-                                width = 1.dp,
-                                color = if (isPulse) Color(0xFF7050C3) else MaterialTheme.colorScheme.outlineVariant,
-                                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-                            )
+                    val navSurface = if (isPulse) Color(0xFF131126) else MaterialTheme.colorScheme.surface
+                    val navBorder = if (isPulse) Color(0xFF5A429E).copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    androidx.compose.material3.Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = navSurface,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 2.dp
                     ) {
-                        NavigationBar(
-                            modifier = Modifier.fillMaxWidth(),
-                            containerColor = Color.Transparent,
-                            tonalElevation = 0.dp
-                        ) {
-                            BottomNavItem.entries.forEach { item ->
-                                val selected = currentRoute == item.route
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navController.navigateTab(item.route) },
-                                    icon = {
-                                        Box(
-                                            modifier = Modifier.size(width = 38.dp, height = 32.dp)
-                                                .background(
-                                                    if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                                                    RoundedCornerShape(12.dp)
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            val tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                                            if (item == BottomNavItem.MESSAGES && unreadMessagesCount > 0) {
-                                                BadgedBox(badge = { Badge { Text(if (unreadMessagesCount > 99) "99+" else unreadMessagesCount.toString()) } }) {
-                                                    Icon(item.icon, contentDescription = stringResource(item.labelRes), modifier = Modifier.size(24.dp), tint = tint)
+                        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth()) {
+                            androidx.compose.material3.HorizontalDivider(thickness = 0.8.dp, color = navBorder)
+                            NavigationBar(
+                                modifier = Modifier.fillMaxWidth(),
+                                containerColor = Color.Transparent,
+                                tonalElevation = 0.dp
+                            ) {
+                                BottomNavItem.entries.forEach { item ->
+                                    val selected = currentRoute == item.route
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { navController.navigateTab(item.route) },
+                                        icon = {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(width = 48.dp, height = 34.dp)
+                                                    .background(
+                                                        if (selected) {
+                                                            if (isPulse) Color(0xFF7050C3).copy(alpha = 0.28f)
+                                                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                                        } else Color.Transparent,
+                                                        RoundedCornerShape(50)
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                val tint = when {
+                                                    selected && isPulse -> Color.White
+                                                    selected -> MaterialTheme.colorScheme.primary
+                                                    isPulse -> Color(0xFFD0C6F0)
+                                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                                                 }
-                                            } else {
-                                                Icon(item.icon, contentDescription = stringResource(item.labelRes), modifier = Modifier.size(24.dp), tint = tint)
+                                                if (item == BottomNavItem.MESSAGES && unreadMessagesCount > 0) {
+                                                    BadgedBox(badge = { Badge { Text(if (unreadMessagesCount > 99) "99+" else unreadMessagesCount.toString(), maxLines = 1) } }) {
+                                                        Icon(item.icon, contentDescription = stringResource(item.labelRes), modifier = Modifier.size(25.dp), tint = tint)
+                                                    }
+                                                } else {
+                                                    Icon(item.icon, contentDescription = stringResource(item.labelRes), modifier = Modifier.size(25.dp), tint = tint)
+                                                }
                                             }
-                                        }
-                                    },
-                                    alwaysShowLabel = false,
-                                    colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent)
-                                )
+                                        },
+                                        alwaysShowLabel = false,
+                                        colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent)
+                                    )
+                                }
                             }
                         }
                     }

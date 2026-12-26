@@ -238,9 +238,9 @@ fun HomeScreen(
     ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
             contentPadding = PaddingValues(bottom = NexaSpacing.xxxl),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             item(key = "home_header") {
                 HomeHeader(
@@ -253,40 +253,54 @@ fun HomeScreen(
 
             if (remoteMode && !online) {
                 item(key = "offline_read_notice") {
-                    Text(
-                        text = stringResource(R.string.home_offline_notice),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.lg, vertical = 4.dp)
-                    )
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Text(
+                            text = stringResource(R.string.home_offline_notice),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.lg, vertical = 6.dp)
+                        )
+                    }
                 }
             }
             if (!remoteMode) {
                 item {
-                    LocalDataBanner(
-                        text = stringResource(R.string.home_local_feed_notice),
-                        modifier = Modifier.padding(horizontal = NexaSpacing.lg)
-                    )
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        LocalDataBanner(
+                            text = stringResource(R.string.home_local_feed_notice),
+                            modifier = Modifier.padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.xs)
+                        )
+                    }
                 }
             }
 
-            // Keep the social feed intact regardless of wellbeing preferences.
-            // Focus and intention remain available in Wellbeing, not as blocking home banners.
-            item(key = "home_stories") {
-                StoryTray(stories = stories, onCreateStory = onCreateStory, onOpenStory = onOpenStory)
-            }
             item(key = "home_composer") {
                 CreatePostCard(
                     currentUser = currentUser,
                     onCreatePost = onCreatePost,
                     onCreatePostPhoto = onCreatePostPhoto,
-                    modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+                    onCreateStory = onCreateStory
                 )
+            }
+            item(key = "gutter_after_composer") {
+                Spacer(Modifier.fillMaxWidth().height(8.dp).background(MaterialTheme.colorScheme.background))
+            }
+
+            // Keep the social feed intact regardless of wellbeing preferences.
+            item(key = "home_stories") {
+                StoryTray(
+                    stories = stories,
+                    currentUser = currentUser,
+                    onCreateStory = onCreateStory,
+                    onOpenStory = onOpenStory
+                )
+            }
+            item(key = "gutter_after_stories") {
+                Spacer(Modifier.fillMaxWidth().height(8.dp).background(MaterialTheme.colorScheme.background))
             }
 
             item(key = "feed_section_title") {
                 FeedSectionTitle(
-                    modifier = Modifier.padding(horizontal = NexaSpacing.lg),
                     isRefreshing = isRefreshing,
                     onRefresh = viewModel::refreshHome,
                     onGathering = onOpenGatherings.takeIf { showGatheringShortcut }
@@ -455,6 +469,13 @@ fun HomeScreen(
     }
 }
 
+private val InstagramRingColors = listOf(
+    Color(0xFFF58529),
+    Color(0xFFDD2A7B),
+    Color(0xFF8134AF),
+    Color(0xFF515BD4)
+)
+
 @Composable
 private fun HomeHeader(
     unread: Int,
@@ -462,56 +483,73 @@ private fun HomeHeader(
     onSearch: () -> Unit,
     onNotifications: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = colors.surface
     ) {
-        NexaWordmark(
-            modifier = Modifier.weight(1f),
-            markSize = 39.dp,
-            showYear = false
-        )
-        CompactIconButton(
-            onClick = onOpenLabs,
-            icon = Icons.Filled.AutoAwesome,
-            contentDescription = stringResource(R.string.labs_badge)
-        )
-        CompactIconButton(
-            onClick = onSearch,
-            icon = Icons.Filled.Search,
-            contentDescription = stringResource(R.string.action_search)
-        )
-        NotificationButton(unread = unread, onClick = onNotifications)
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = NexaSpacing.md, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                NexaWordmark(
+                    modifier = Modifier.weight(1f),
+                    markSize = 36.dp,
+                    showYear = false
+                )
+                HeaderCircleButton(
+                    onClick = onOpenLabs,
+                    icon = Icons.Filled.AutoAwesome,
+                    contentDescription = stringResource(R.string.labs_badge),
+                    tint = colors.primary
+                )
+                HeaderCircleButton(
+                    onClick = onSearch,
+                    icon = Icons.Filled.Search,
+                    contentDescription = stringResource(R.string.action_search),
+                    tint = colors.onSurface
+                )
+                NotificationButton(unread = unread, onClick = onNotifications)
+            }
+            androidx.compose.material3.HorizontalDivider(
+                thickness = 0.6.dp,
+                color = colors.outlineVariant.copy(alpha = 0.35f)
+            )
+        }
     }
 }
 
 @Composable
 private fun NotificationButton(unread: Int, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f))
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(colors.surfaceVariant.copy(alpha = 0.72f))
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
-            if (unread > 0) {
-                BadgedBox(
-                    badge = {
-                        Badge {
-                            Text(text = if (unread > 99) "99+" else unread.toString())
-                        }
+        if (unread > 0) {
+            BadgedBox(
+                badge = {
+                    Badge(containerColor = Color(0xFFE53935), contentColor = Color.White) {
+                        Text(
+                            text = if (unread > 99) "99+" else unread.toString(),
+                            maxLines = 1,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                ) {
-                    NotificationIcon()
                 }
-            } else {
+            ) {
                 NotificationIcon()
             }
+        } else {
+            NotificationIcon()
         }
     }
 }
@@ -521,168 +559,200 @@ private fun NotificationIcon() {
     Icon(
         imageVector = Icons.Filled.Notifications,
         contentDescription = stringResource(R.string.notifications_title),
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(23.dp)
+        tint = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.size(22.dp)
     )
 }
 
 @Composable
-private fun CompactIconButton(
+private fun HeaderCircleButton(
     onClick: () -> Unit,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
-    emphasized: Boolean = false
+    tint: Color
 ) {
-    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = Modifier
-            .size(48.dp)
-            .clip(shape)
-            .background(
-                if (emphasized) Brush.linearGradient(
-                    listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
-                ) else Brush.linearGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f),
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
-                    )
-                )
-            )
-            .border(
-                width = 1.dp,
-                color = if (emphasized) Color.Transparent
-                else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
-                shape = shape
-            ),
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (emphasized) MaterialTheme.colorScheme.onPrimary
-                else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(23.dp)
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(21.dp)
+        )
     }
 }
 
 @Composable
 private fun StoryTray(
     stories: List<StoryGroup>,
+    currentUser: User?,
     onCreateStory: () -> Unit,
     onOpenStory: (String) -> Unit
 ) {
     val ownStory = stories.firstOrNull { group -> group.stories.any { it.isMine } }
     val otherStories = stories.filterNot { group -> group.stories.any { it.isMine } }
-    val compact = stories.isEmpty()
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = NexaSpacing.xxs, bottom = NexaSpacing.xs),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else NexaSpacing.xs)
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = colors.surface
     ) {
-        if (!compact) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = NexaSpacing.lg),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = stringResource(R.string.stories_label),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = colors.onSurface
                 )
-                Text(
-                    text = stories.size.toString(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                if (stories.isNotEmpty()) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.primary.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = stories.size.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
             }
-        }
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = NexaSpacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
-        ) {
-            item(key = "create_story") {
-                if (ownStory == null) {
-                    CreateStoryTile(compact = compact, onClick = onCreateStory)
-                } else {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = NexaSpacing.lg),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item(key = "create_story") {
+                    if (ownStory == null) {
+                        CreateStoryTile(currentUser = currentUser, onClick = onCreateStory)
+                    } else {
+                        StoryPreviewTile(
+                            group = ownStory,
+                            onClick = { onOpenStory(ownStory.author.id) },
+                            isOwnStory = true,
+                            onAddStory = onCreateStory
+                        )
+                    }
+                }
+                items(otherStories.sortedByDescending { it.hasUnseen }, key = { it.author.id }) { group ->
                     StoryPreviewTile(
-                        group = ownStory,
-                        onClick = { onOpenStory(ownStory.author.id) },
-                        isOwnStory = true,
-                        onAddStory = onCreateStory
+                        group = group,
+                        onClick = { onOpenStory(group.author.id) }
                     )
                 }
             }
-            items(otherStories.sortedByDescending { it.hasUnseen }, key = { it.author.id }) { group ->
-                StoryPreviewTile(
-                    group = group,
-                    onClick = { onOpenStory(group.author.id) }
-                )
-            }
         }
     }
 }
 
-/** A short create tile when no stories exist; never repeat "قصتك" in a heading. */
+/** Facebook-style Create Story card with real user photo and overlapping Instagram gradient + button. */
 @Composable
-private fun CreateStoryTile(compact: Boolean, onClick: () -> Unit) {
-    val height = if (compact) 82.dp else 126.dp
-    val shape = RoundedCornerShape(16.dp)
+private fun CreateStoryTile(currentUser: User?, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    val avatarUrl = currentUser?.avatarUri?.takeIf { it.isNotBlank() }
+    val displayName = currentUser?.displayName?.ifBlank { currentUser.username } ?: "N"
     Box(
         modifier = Modifier
-            .width(if (compact) 116.dp else 102.dp)
-            .height(height)
+            .width(108.dp)
+            .height(166.dp)
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
-                        MaterialTheme.colorScheme.surfaceVariant,
-                    )
-                )
-            )
-            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), shape)
-            .clickable(onClick = onClick)
-            .padding(NexaSpacing.sm),
-        contentAlignment = Alignment.Center
+            .background(colors.surfaceVariant.copy(alpha = 0.5f))
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), shape)
+            .clickable(role = Role.Button, onClick = onClick)
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
-        ) {
+        Column(Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
-                    .size(39.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
+                    .fillMaxWidth()
+                    .weight(0.68f)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(colors.primary.copy(alpha = 0.3f), colors.surfaceVariant)
+                        )
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = stringResource(R.string.story_create_title),
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(25.dp)
+                if (avatarUrl != null) {
+                    AsyncImage(
+                        model = avatarUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.25f))
+                                )
+                            )
+                    )
+                } else {
+                    NexaAvatar(displayName = displayName, avatarUri = null, size = 54.dp)
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.32f)
+                    .background(colors.surface)
+                    .padding(top = 14.dp, bottom = 8.dp, start = 6.dp, end = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.story_create_short),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
                 )
             }
-            Text(
-                text = stringResource(R.string.story_add_short),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(top = 56.dp)
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(colors.surface)
+                .padding(3.dp)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(InstagramRingColors)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Add,
+                contentDescription = stringResource(R.string.story_create_title),
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
             )
         }
     }
 }
 
-/** Real story thumbnail instead of an empty avatar-only circle. */
+/** Full-bleed Facebook story card fused with Instagram's iconic glowing gradient avatar ring. */
 @Composable
 private fun StoryPreviewTile(
     group: StoryGroup,
@@ -690,29 +760,34 @@ private fun StoryPreviewTile(
     isOwnStory: Boolean = false,
     onAddStory: (() -> Unit)? = null
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
     val preview = if (isOwnStory) {
         group.stories.lastOrNull()?.takeIf { !it.imageUri.isNullOrBlank() }
     } else {
         group.stories.lastOrNull { !it.imageUri.isNullOrBlank() }
     }
+    val ringBrush = if (group.hasUnseen) {
+        Brush.linearGradient(InstagramRingColors)
+    } else {
+        Brush.linearGradient(listOf(colors.outlineVariant, colors.outlineVariant))
+    }
     Box(
         modifier = Modifier
-            .width(102.dp)
-            .height(126.dp)
+            .width(108.dp)
+            .height(166.dp)
             .clip(shape)
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-                        MaterialTheme.colorScheme.surfaceVariant
+                        colors.primary.copy(alpha = 0.85f),
+                        Color(0xFF1A1633)
                     )
                 )
             )
             .border(
-                width = if (group.hasUnseen) 2.dp else 1.dp,
-                color = if (group.hasUnseen) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outline,
+                width = 1.dp,
+                color = colors.outlineVariant.copy(alpha = 0.4f),
                 shape = shape
             )
             .clickable(role = Role.Button, onClick = onClick)
@@ -732,7 +807,8 @@ private fun StoryPreviewTile(
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 4,
+                    textAlign = TextAlign.Center,
+                    maxLines = 5,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -743,7 +819,7 @@ private fun StoryPreviewTile(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(62.dp)
+                .height(74.dp)
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
@@ -751,42 +827,55 @@ private fun StoryPreviewTile(
                     )
                 )
         )
-        NexaAvatar(
-            displayName = group.author.displayName,
-            avatarUri = group.author.avatarUri,
-            size = 30.dp,
+        Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(NexaSpacing.xs)
-        )
+                .padding(8.dp)
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(ringBrush)
+                .padding(2.5.dp)
+                .clip(CircleShape)
+                .background(colors.surface)
+                .padding(1.5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            NexaAvatar(
+                displayName = group.author.displayName,
+                avatarUri = group.author.avatarUri,
+                size = 34.dp
+            )
+        }
         if (isOwnStory && onAddStory != null) {
-            IconButton(
-                onClick = onAddStory,
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(NexaSpacing.xs)
-                    .size(36.dp)
+                    .padding(8.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
+                    .background(Brush.linearGradient(InstagramRingColors))
+                    .border(1.5.dp, Color.White, CircleShape)
+                    .clickable(role = Role.Button, onClick = onAddStory),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Filled.Add,
                     contentDescription = stringResource(R.string.story_create_title),
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(22.dp)
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
         Text(
             text = if (isOwnStory) stringResource(R.string.story_add_short) else group.author.displayName,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = Color.White,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(NexaSpacing.sm)
+                .padding(horizontal = 9.dp, vertical = 10.dp)
         )
     }
 }
@@ -796,68 +885,119 @@ private fun CreatePostCard(
     currentUser: User?,
     onCreatePost: () -> Unit,
     onCreatePostPhoto: () -> Unit,
+    onCreateStory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(18.dp)
-    Row(
-        modifier = modifier.fillMaxWidth()
-            .clip(shape)
-            .background(colors.surface)
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.75f), shape)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = colors.surface
     ) {
-        if (currentUser != null) {
-            NexaAvatar(
-                displayName = currentUser.displayName.ifBlank { currentUser.username },
-                avatarUri = currentUser.avatarUri,
-                size = 42.dp
-            )
-        }
-        Surface(
-            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
-                .clickable(role = Role.Button, onClick = onCreatePost),
-            shape = RoundedCornerShape(24.dp),
-            color = colors.surfaceVariant.copy(alpha = 0.75f),
-            contentColor = colors.onSurface
-        ) {
+        Column(Modifier.fillMaxWidth()) {
             Row(
-                Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = NexaSpacing.lg, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (currentUser == null) {
-                    Icon(
-                        Icons.Filled.Edit,
-                        contentDescription = null,
-                        tint = colors.primary,
-                        modifier = Modifier.size(20.dp)
+                if (currentUser != null) {
+                    NexaAvatar(
+                        displayName = currentUser.displayName.ifBlank { currentUser.username },
+                        avatarUri = currentUser.avatarUri,
+                        size = 42.dp
                     )
                 }
-                Text(
-                    stringResource(R.string.home_create_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 42.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable(role = Role.Button, onClick = onCreatePost),
+                    shape = RoundedCornerShape(50),
+                    color = colors.surfaceVariant.copy(alpha = 0.65f),
+                    contentColor = colors.onSurfaceVariant
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (currentUser == null) {
+                            Icon(Icons.Filled.Edit, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                        }
+                        Text(
+                            stringResource(R.string.home_create_hint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
-        }
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = colors.primaryContainer,
-            contentColor = colors.onPrimaryContainer
-        ) {
-            IconButton(onClick = onCreatePostPhoto, modifier = Modifier.size(46.dp)) {
-                Icon(
-                    Icons.Filled.AddPhotoAlternate,
-                    contentDescription = stringResource(R.string.home_photo_shortcut),
-                    modifier = Modifier.size(23.dp)
+            androidx.compose.material3.HorizontalDivider(
+                thickness = 0.6.dp,
+                color = colors.outlineVariant.copy(alpha = 0.45f)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(role = Role.Button, onClick = onCreatePostPhoto),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.AddPhotoAlternate,
+                        contentDescription = stringResource(R.string.home_photo_shortcut),
+                        tint = Color(0xFF28B463),
+                        modifier = Modifier.size(21.dp)
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        stringResource(R.string.post_add_image),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface
+                    )
+                }
+                Box(
+                    Modifier
+                        .width(0.8.dp)
+                        .height(22.dp)
+                        .background(colors.outlineVariant.copy(alpha = 0.5f))
                 )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(role = Role.Button, onClick = onCreateStory),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.AutoAwesome,
+                        contentDescription = stringResource(R.string.story_create_title),
+                        tint = Color(0xFFDD2A7B),
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        stringResource(R.string.home_story_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface
+                    )
+                }
             }
         }
     }
@@ -882,33 +1022,42 @@ private fun FeedSectionTitle(
             label = "refresh_angle"
         ).value
     } else 0f
-    Row(
-        modifier = modifier.fillMaxWidth().padding(top = NexaSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm),
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = colors.surface
     ) {
-        Box(
-            Modifier.size(width = 5.dp, height = 23.dp).clip(CircleShape)
-                .background(Brush.verticalGradient(listOf(colors.primary, colors.tertiary)))
-        )
-        Text(
-            text = stringResource(R.string.feed_posts_title),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = colors.onBackground,
-            modifier = Modifier.weight(1f).semantics { heading() },
-        )
-        if (onGathering != null) {
-            IconButton(onClick = onGathering) {
-                Icon(Icons.Filled.Event, contentDescription = stringResource(R.string.home_gathering_label), tint = colors.primary)
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = NexaSpacing.lg, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm),
+            ) {
+                Text(
+                    text = stringResource(R.string.feed_posts_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                if (onGathering != null) {
+                    IconButton(onClick = onGathering, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Filled.Event, contentDescription = stringResource(R.string.home_gathering_label), tint = colors.primary, modifier = Modifier.size(20.dp))
+                    }
+                }
+                IconButton(onClick = onRefresh, enabled = !isRefreshing, modifier = Modifier.size(38.dp)) {
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = stringResource(R.string.action_refresh_home),
+                        tint = if (isRefreshing) colors.primary else colors.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp).rotate(rotation)
+                    )
+                }
             }
-        }
-        IconButton(onClick = onRefresh, enabled = !isRefreshing) {
-            Icon(
-                Icons.Filled.Refresh,
-                contentDescription = stringResource(R.string.action_refresh_home),
-                tint = if (isRefreshing) colors.primary else colors.onSurface,
-                modifier = Modifier.rotate(rotation)
+            androidx.compose.material3.HorizontalDivider(
+                thickness = 0.6.dp,
+                color = colors.outlineVariant.copy(alpha = 0.35f)
             )
         }
     }

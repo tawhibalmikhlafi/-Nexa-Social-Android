@@ -1395,4 +1395,6 @@
     <string name="profile_action_activity">Activity</string>
     <string name="profile_view_mode_list">List</string>
     <string name="profile_view_mode_grid">Grid</string>
+    <string name="home_story_label">Story</string>
+    <string name="story_create_short">Create story</string>
 </resources>

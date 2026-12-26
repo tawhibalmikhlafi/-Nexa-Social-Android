@@ -1451,7 +1451,8 @@ private fun CommentRow(
     var showCommentReactionPicker by remember { mutableStateOf(false) }
     var expandedText by remember(comment.id) { mutableStateOf(false) }
     var truncatedText by remember(comment.id) { mutableStateOf(false) }
-    val indent = (depth.coerceAtMost(3) * 14).dp
+    val colors = MaterialTheme.colorScheme
+    val indent = (depth.coerceAtMost(3) * 18).dp
     val isReply = depth > 0
 
     Row(
@@ -1459,116 +1460,145 @@ private fun CommentRow(
             .fillMaxWidth()
             .padding(start = 12.dp + indent, end = 12.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (isReply) {
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .height(34.dp)
+                    .background(colors.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(50))
+            )
+        }
         NexaAvatar(
             displayName = authorName,
             avatarUri = comment.author.avatarUri,
             size = if (!isReply) 38.dp else 30.dp,
-            modifier = Modifier.clickable { onOpenProfile(comment.author.id) }
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable { onOpenProfile(comment.author.id) }
         )
         Column(modifier = Modifier.weight(1f)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .combinedClickable(onClick = {}, onLongClick = { showActions = true })
-                    .padding(vertical = 2.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .padding(bottom = if (comment.likeCount > 0 || comment.likedByMe) 6.dp else 0.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.surfaceVariant.copy(alpha = if (isReply) 0.48f else 0.62f))
+                        .combinedClickable(onClick = {}, onLongClick = { showActions = true })
+                        .padding(horizontal = 13.dp, vertical = 9.dp)
+                ) {
                     Text(
                         text = authorName,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .clickable { onOpenProfile(comment.author.id) }
+                        modifier = Modifier.clickable { onOpenProfile(comment.author.id) }
                     )
-                    Text(relativeTimeLabel(comment.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-                if (comment.text.isNotBlank() || !replyToName.isNullOrBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-                    val replyNameColor = if (darkSurface) Color(0xFF64B5FF) else Color(0xFF0055B8)
-                    val replyBodyColor = if (darkSurface) Color.White else Color(0xFF111111)
-                    val inlineReply = buildAnnotatedString {
-                        if (!replyToName.isNullOrBlank()) {
-                            withStyle(SpanStyle(color = replyNameColor, fontWeight = FontWeight.Bold)) {
-                                append(replyToName)
+                    if (comment.text.isNotBlank() || !replyToName.isNullOrBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        val replyNameColor = colors.primary
+                        val inlineReply = buildAnnotatedString {
+                            if (!replyToName.isNullOrBlank()) {
+                                withStyle(SpanStyle(color = replyNameColor, fontWeight = FontWeight.Bold)) {
+                                    append(replyToName)
+                                }
+                                if (comment.text.isNotBlank()) append("  ")
                             }
-                            if (comment.text.isNotBlank()) append("  ")
+                            append(com.nexa.social.ui.components.socialAnnotated(comment.text, replyNameColor))
                         }
-                        append(com.nexa.social.ui.components.socialAnnotated(comment.text, replyNameColor))
+                        Text(
+                            text = inlineReply,
+                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
+                            color = colors.onSurface,
+                            maxLines = if (expandedText) Int.MAX_VALUE else 6,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { if (!expandedText) truncatedText = it.hasVisualOverflow }
+                        )
+                        if (truncatedText) TextButton(
+                            onClick = { expandedText = !expandedText },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                        ) {
+                            Text(stringResource(if (expandedText) R.string.comment_show_less else R.string.post_see_more))
+                        }
                     }
-                    Text(
-                        text = inlineReply,
-                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
-                        color = replyBodyColor,
-                        maxLines = if (expandedText) Int.MAX_VALUE else 6,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { if (!expandedText) truncatedText = it.hasVisualOverflow }
-                    )
-                    if (truncatedText) TextButton(onClick = { expandedText = !expandedText }) {
-                        Text(stringResource(if (expandedText) R.string.comment_show_less else R.string.post_see_more))
+                    comment.voicePath?.let { path ->
+                        Spacer(Modifier.height(4.dp))
+                        CompactCommentVoice(comment.id, comment.voiceDurationMs, comment.voiceWaveform.orEmpty(), voicePlayer,
+                            resolve = { resolveVoice(path) })
+                    }
+                    if (!imageUrl.isNullOrBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        AsyncImage(
+                            model = imageUrl,
+                            contentDescription = stringResource(R.string.comment_image_desc),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 220.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onOpenImage(imageUrl) }
+                        )
                     }
                 }
-                comment.voicePath?.let { path ->
-                    CompactCommentVoice(comment.id, comment.voiceDurationMs, comment.voiceWaveform.orEmpty(), voicePlayer,
-                        resolve = { resolveVoice(path) })
-                }
-                if (!imageUrl.isNullOrBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    AsyncImage(
-                        model = imageUrl,
-                        contentDescription = stringResource(R.string.comment_image_desc),
-                        contentScale = ContentScale.Crop,
+                if (comment.likeCount > 0 || comment.likedByMe) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = colors.surface,
+                        shadowElevation = 2.dp,
+                        border = androidx.compose.foundation.BorderStroke(0.6.dp, colors.outlineVariant.copy(alpha = 0.6f)),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 240.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onOpenImage(imageUrl) }
-                    )
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 8.dp)
+                            .clickable(onClick = onOpenReactions)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = comment.myReaction ?: "❤",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            Text(
+                                text = com.nexa.social.core.common.formatCompactCount(maxOf(comment.likeCount, if (comment.likedByMe) 1 else 0)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurface,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = NexaSpacing.xs, top = NexaSpacing.xs),
+                    .padding(start = 8.dp, top = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (comment.isEdited) {
-                    Text(
-                        text = "· $editedLabel",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
                 Text(
-                    text = stringResource(R.string.comment_reply),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onReply)
-                        .padding(horizontal = NexaSpacing.sm, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
+                    text = relativeTimeLabel(comment.createdAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1
                 )
                 Box {
                     Text(
-                        text = comment.myReaction ?: "♡",
+                        text = if (comment.myReaction != null) "${comment.myReaction} ${stringResource(R.string.post_like)}" else stringResource(R.string.post_like),
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .combinedClickable(
-                                onClick = { onToggleLike(comment.myReaction ?: "👍") },
+                                onClick = { onToggleLike(comment.myReaction ?: "❤️") },
                                 onLongClick = { showCommentReactionPicker = true }
                             )
-                            .padding(horizontal = 5.dp, vertical = 3.dp),
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (comment.likedByMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        fontWeight = if (comment.likedByMe) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (comment.likedByMe) colors.primary else colors.onSurfaceVariant
                     )
                     ReactionPicker(
                         expanded = showCommentReactionPicker,
@@ -1580,38 +1610,34 @@ private fun CommentRow(
                         }
                     )
                 }
-                Spacer(Modifier.weight(1f))
-                if (comment.likeCount > 0 || comment.likedByMe) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onOpenReactions)
-                            .padding(horizontal = NexaSpacing.xs, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = comment.myReaction ?: "❤️",
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                        Text(
-                            text = comment.likeCount.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                Text(
+                    text = stringResource(R.string.comment_reply),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onReply)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurfaceVariant
+                )
+                if (comment.isEdited) {
+                    Text(
+                        text = "· $editedLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant
+                    )
                 }
+                Spacer(Modifier.weight(1f))
                 Box {
                     IconButton(
                         onClick = { showActions = true },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
                             Icons.Filled.MoreHoriz,
                             contentDescription = stringResource(R.string.comment_actions),
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            modifier = Modifier.size(16.dp),
+                            tint = colors.onSurfaceVariant
                         )
                     }
                     DropdownMenu(
@@ -1663,14 +1689,14 @@ private fun CommentRow(
                                 text = {
                                     Text(
                                         stringResource(R.string.post_comment_delete),
-                                        color = MaterialTheme.colorScheme.error
+                                        color = colors.error
                                     )
                                 },
                                 leadingIcon = {
                                     Icon(
                                         Icons.Filled.Delete,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error
+                                        tint = colors.error
                                     )
                                 },
                                 onClick = {
@@ -1685,12 +1711,14 @@ private fun CommentRow(
             if (hiddenRepliesCount > 0) {
                 TextButton(
                     onClick = onShowReplies,
-                    modifier = Modifier.padding(start = NexaSpacing.xs)
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.padding(start = 4.dp)
                 ) {
                     Text(
                         text = if (repliesExpanded) "إخفاء الردود" else "عرض $hiddenRepliesCount من الردود",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
+                        fontWeight = FontWeight.Bold,
+                        color = colors.primary
                     )
                 }
             }
@@ -1727,7 +1755,6 @@ private fun CommentComposer(
     onSend: () -> Unit,
     focusRequester: FocusRequester
 ) {
-    var attachmentsExpanded by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
@@ -1894,26 +1921,47 @@ private fun CommentComposer(
                     }
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            if (attachmentsExpanded) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconButton(onClick = onPickImage, enabled = !sending) { Icon(Icons.Filled.Image, stringResource(R.string.comment_add_image)) }
-                    IconButton(onClick = onToggleEmoji, enabled = !sending) { Icon(Icons.Filled.EmojiEmotions, stringResource(R.string.comment_emoji)) }
+            HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                IconButton(
+                    onClick = onPickImage,
+                    enabled = !sending,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        Icons.Filled.Image,
+                        contentDescription = stringResource(R.string.comment_add_image),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp)
+                    )
                 }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { attachmentsExpanded = !attachmentsExpanded }, enabled = !sending) {
-                    Icon(if (attachmentsExpanded) Icons.Filled.Close else Icons.Filled.AddCircleOutline,
-                        contentDescription = if (attachmentsExpanded) stringResource(R.string.action_close) else stringResource(R.string.comment_add_image))
+                IconButton(
+                    onClick = onToggleEmoji,
+                    enabled = !sending,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        Icons.Filled.EmojiEmotions,
+                        contentDescription = stringResource(R.string.comment_emoji),
+                        tint = if (showEmojiPicker) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp)
+                    )
                 }
                 OutlinedTextField(
                     value = text,
                     onValueChange = onTextChange,
-                    visualTransformation = com.nexa.social.ui.components.socialTransformation(if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF64B5FF) else Color(0xFF0055B8)),
+                    visualTransformation = com.nexa.social.ui.components.socialTransformation(MaterialTheme.colorScheme.primary),
                     placeholder = {
                         Text(
                             if (replyingTo != null) stringResource(R.string.post_reply_hint)
-                            else stringResource(R.string.post_comment_hint)
+                            else stringResource(R.string.post_comment_hint),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     modifier = Modifier
@@ -1923,31 +1971,41 @@ private fun CommentComposer(
                     maxLines = 4,
                     shape = RoundedCornerShape(24.dp),
                     colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
                         unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
                     ),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         imeAction = ImeAction.Default
                     )
                 )
                 if (selectedVoice == null) CommentVoiceRecorder(enabled = !sending, onReady = onVoiceReady, onError = onVoiceError, onRecordingChanged = onRecordingChanged)
-                IconButton(
-                    onClick = onSend,
-                    enabled = !sending && !recordingVoice && (text.isNotBlank() || selectedImage != null || selectedVoice != null),
-                    modifier = Modifier.size(44.dp)
+                val canSend = !sending && !recordingVoice && (text.isNotBlank() || selectedImage != null || selectedVoice != null)
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (canSend) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        .clickable(enabled = canSend, onClick = onSend),
+                    contentAlignment = Alignment.Center
                 ) {
                     if (sending) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
                         )
                     } else {
                         Icon(
                             Icons.AutoMirrored.Filled.Send,
                             contentDescription = stringResource(R.string.action_send),
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = if (canSend) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
