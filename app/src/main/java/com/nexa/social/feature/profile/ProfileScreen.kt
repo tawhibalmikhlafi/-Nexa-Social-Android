@@ -1,5 +1,6 @@
 package com.nexa.social.feature.profile
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import android.app.DownloadManager
 import android.content.Context
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -48,6 +50,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Cake
@@ -62,8 +65,11 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInHorizontally
@@ -118,6 +124,7 @@ import coil.compose.AsyncImage
 import com.nexa.social.R
 import com.nexa.social.core.common.TimeUtils
 import com.nexa.social.core.common.Resource
+import com.nexa.social.core.common.formatCompactCount
 import com.nexa.social.core.navigation.DeepLinkRouter
 import com.nexa.social.core.ui.LocalSnackbarHostState
 import com.nexa.social.feature.presence.PresenceViewModel
@@ -130,6 +137,7 @@ import com.nexa.social.ui.components.NexaCover
 import com.nexa.social.ui.components.NexaVerifiedBadge
 import com.nexa.social.ui.components.NexaEmptyState
 import com.nexa.social.ui.components.NexaPrimaryButton
+import com.nexa.social.ui.components.NexaPullToRefresh
 import com.nexa.social.ui.components.NexaSecondaryButton
 import com.nexa.social.ui.components.OnlineAvatar
 import com.nexa.social.ui.components.initialsOf
@@ -193,6 +201,7 @@ fun ProfileScreen(
     val canMessage by viewModel.canMessage.collectAsStateWithLifecycle()
     val messageBusy by viewModel.messageBusy.collectAsStateWithLifecycle()
     val messageError by viewModel.messageError.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val remoteMode = rememberRemoteMode()
     val profileExperienceDataSource = rememberAppContainer().profileExperienceDataSource
     val ownerAdminDataSource = rememberAppContainer().ownerAdminDataSource
@@ -614,7 +623,7 @@ fun ProfileScreen(
     }
     val profileTabs: @Composable ()->Unit = {
             ScrollableTabRow(
-                selectedTabIndex = when(selectedTab){4->3;3->4;else->selectedTab},
+                selectedTabIndex = when (selectedTab) { 4 -> 3; 3 -> 4; else -> selectedTab },
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = themeColor,
                 edgePadding = NexaSpacing.lg,
@@ -622,8 +631,8 @@ fun ProfileScreen(
             ) {
                 Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text(stringResource(R.string.profile_posts), fontWeight = FontWeight.Bold) })
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(stringResource(R.string.profile_photos), fontWeight = FontWeight.Bold) })
-                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("الريلز", fontWeight = FontWeight.Bold) }) 
-                Tab(selected = selectedTab == 4,onClick={selectedTab=4},text={Text("حول")})
+                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(stringResource(R.string.profile_tab_reels), fontWeight = FontWeight.Bold) })
+                Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text(stringResource(R.string.profile_tab_about), fontWeight = FontWeight.Bold) })
                 if (ownerActions) {
                     Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text(stringResource(R.string.profile_saved_tab), fontWeight = FontWeight.Bold) })
                     Tab(
@@ -634,6 +643,14 @@ fun ProfileScreen(
                 }
             }
     }
+    NexaPullToRefresh(
+        refreshing = isRefreshing,
+        onRefresh = {
+            profileRefresh++
+            viewModel.refreshProfile()
+        },
+        modifier = Modifier.fillMaxSize()
+    ) {
     Box(Modifier.fillMaxSize()){
     LazyVerticalGrid(
         state=gridState,
@@ -814,7 +831,9 @@ fun ProfileScreen(
                     if (!current.coverUri.isNullOrBlank()) {
                         Box(
                             modifier = Modifier
-                                .matchParentSize()
+                                .fillMaxWidth()
+                                .height(coverHeight)
+                                .align(Alignment.TopCenter)
                                 .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
                                 .clickable {
                                     fullImageUri = current.coverUri
@@ -1075,10 +1094,36 @@ fun ProfileScreen(
                     .padding(horizontal = NexaSpacing.lg),
                 horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
             ) {
-                StatBox(icon = Icons.Filled.Person, value = if (!isOwnProfile && followersCount == 0 && current.followersCount > 0) "—" else followersCount.toString(), label = stringResource(R.string.profile_followers), iconColor = neonBlue, modifier = Modifier.weight(1f), onClick = { onOpenFollowers(current.id) })
-                StatBox(icon = Icons.Filled.Person, value = if (!isOwnProfile && followingCount == 0 && current.followingCount > 0) "—" else followingCount.toString(), label = stringResource(R.string.profile_following), iconColor = neonPurple, modifier = Modifier.weight(1f), onClick = { onOpenFollowing(current.id) })
-                StatBox(icon = Icons.Filled.GridView, value = posts.size.toString(), label = stringResource(R.string.profile_posts), iconColor = neonPurple, modifier = Modifier.weight(1f))
-                StatBox(icon = Icons.Filled.Favorite, value = totalLikes.toString(), label = stringResource(R.string.profile_stats_likes), iconColor = Color(0xFFF72585), modifier = Modifier.weight(1f))
+                StatBox(
+                    icon = Icons.Filled.Person,
+                    value = if (!isOwnProfile && followersCount == 0 && current.followersCount > 0) "—" else formatCompactCount(followersCount),
+                    label = stringResource(R.string.profile_followers),
+                    iconColor = neonBlue,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenFollowers(current.id) }
+                )
+                StatBox(
+                    icon = Icons.Filled.Person,
+                    value = if (!isOwnProfile && followingCount == 0 && current.followingCount > 0) "—" else formatCompactCount(followingCount),
+                    label = stringResource(R.string.profile_following),
+                    iconColor = neonPurple,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenFollowing(current.id) }
+                )
+                StatBox(
+                    icon = Icons.Filled.GridView,
+                    value = formatCompactCount(posts.size),
+                    label = stringResource(R.string.profile_posts),
+                    iconColor = neonPurple,
+                    modifier = Modifier.weight(1f)
+                )
+                StatBox(
+                    icon = Icons.Filled.Favorite,
+                    value = formatCompactCount(totalLikes),
+                    label = stringResource(R.string.profile_stats_likes),
+                    iconColor = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
@@ -1122,17 +1167,47 @@ fun ProfileScreen(
         if (allowedContent) item(span = { GridItemSpan(maxLineSpan) }) {
             ProfileOverviewCard(current, if(previewVisitor)null else overview, ownerActions, onOpenAchievements, onOpenProfileDetails)
         }
-        if(ownerActions) item(span = { GridItemSpan(maxLineSpan) }) {
-            Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick={showArchive=true},modifier=Modifier.weight(1f),enabled=remoteMode){Text("الأرشيف")}
-                OutlinedButton(onClick={showVisitorPrivacy=true},modifier=Modifier.weight(1f),enabled=remoteMode){Text("معاينة الزائر")}
-                OutlinedButton(onClick={launchProfileShare(false)},modifier=Modifier.weight(1f)){Text("مشاركة")}
-            }
-        }
-        if(ownerActions&&remoteMode)item(span={GridItemSpan(maxLineSpan)}) {
-            Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                OutlinedButton(onClick={showFieldPrivacy=true},modifier=Modifier.weight(1f)){Text("خصوصية المعلومات")}
-                OutlinedButton(onClick={showActivity=true},modifier=Modifier.weight(1f)){Text("سجل النشاط")}
+        if (ownerActions) item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.xxs),
+                horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ProfileQuickActionChip(
+                    icon = Icons.Filled.Archive,
+                    label = stringResource(R.string.profile_action_archive),
+                    enabled = remoteMode,
+                    onClick = { showArchive = true }
+                )
+                ProfileQuickActionChip(
+                    icon = Icons.Filled.Visibility,
+                    label = stringResource(R.string.profile_action_visitor_preview),
+                    enabled = remoteMode,
+                    onClick = { showVisitorPrivacy = true }
+                )
+                ProfileQuickActionChip(
+                    icon = Icons.Filled.Share,
+                    label = stringResource(R.string.profile_action_share),
+                    enabled = true,
+                    onClick = { launchProfileShare(false) }
+                )
+                if (remoteMode) {
+                    ProfileQuickActionChip(
+                        icon = Icons.Filled.PrivacyTip,
+                        label = stringResource(R.string.profile_action_privacy),
+                        enabled = true,
+                        onClick = { showFieldPrivacy = true }
+                    )
+                    ProfileQuickActionChip(
+                        icon = Icons.Filled.History,
+                        label = stringResource(R.string.profile_action_activity),
+                        enabled = true,
+                        onClick = { showActivity = true }
+                    )
+                }
             }
         }
         if(previewVisitor) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -1195,18 +1270,67 @@ fun ProfileScreen(
                         }
                     }
                 } else {
-                    item(span={GridItemSpan(maxLineSpan)}) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                            FilterChip(selected=!gridPosts,onClick={gridPosts=false},label={Text("قائمة")})
-                            FilterChip(selected=gridPosts,onClick={gridPosts=true},label={Text("شبكة")})
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.lg),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = !gridPosts,
+                                onClick = { gridPosts = false },
+                                leadingIcon = { Icon(Icons.Filled.ViewAgenda, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                label = { Text(stringResource(R.string.profile_view_mode_list), maxLines = 1) }
+                            )
+                            FilterChip(
+                                selected = gridPosts,
+                                onClick = { gridPosts = true },
+                                leadingIcon = { Icon(Icons.Filled.GridView, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                label = { Text(stringResource(R.string.profile_view_mode_grid), maxLines = 1) }
+                            )
                         }
                     }
-                    items(visibleProfilePosts,key={it.id},span={GridItemSpan(if(gridPosts)1 else maxLineSpan)}){post->
+                    items(visibleProfilePosts, key = { it.id }, span = { GridItemSpan(if (gridPosts) 1 else maxLineSpan) }) { post ->
                         Column {
-                            if(post.id in pinnedIds) Text("📌 منشور مثبت",color=MaterialTheme.colorScheme.primary,modifier=Modifier.padding(8.dp))
-                            if(gridPosts) ProfilePostGridItem(post,{onOpenPost(post.id)},{viewModel.toggleLike(post.id)},{onOpenPost(post.id)})
-                            else com.nexa.social.ui.components.PostCard(post=post,onLike={viewModel.toggleLike(post.id)},onReaction={viewModel.toggleLike(post.id,it)},onComment={onOpenPost(post.id)},onShare={com.nexa.social.ui.share.requestPostShare(post.id,post.text)},onSave={viewModel.toggleSave(post.id)},onOpenPost={onOpenPost(post.id)})
-                            if(ownerActions && remoteMode) TextButton(onClick={showPostAction=post},modifier=Modifier.fillMaxWidth()){Text("إدارة المنشور")}
+                            if (post.id in pinnedIds) {
+                                Text(
+                                    text = "📌 منشور مثبت",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.xs)
+                                )
+                            }
+                            if (gridPosts) {
+                                ProfilePostGridItem(
+                                    post = post,
+                                    onOpenPost = { onOpenPost(post.id) },
+                                    onLike = { viewModel.toggleLike(post.id) },
+                                    onComment = { onOpenPost(post.id) }
+                                )
+                            } else {
+                                com.nexa.social.ui.components.PostCard(
+                                    post = post,
+                                    onLike = { viewModel.toggleLike(post.id) },
+                                    onReaction = { viewModel.toggleLike(post.id, it) },
+                                    onComment = { onOpenPost(post.id) },
+                                    onShare = { com.nexa.social.ui.share.requestPostShare(post.id, post.text) },
+                                    onSave = { viewModel.toggleSave(post.id) },
+                                    onOpenPost = { onOpenPost(post.id) }
+                                )
+                            }
+                            if (ownerActions && remoteMode) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.md),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    TextButton(
+                                        onClick = { showPostAction = post },
+                                        contentPadding = PaddingValues(horizontal = NexaSpacing.sm, vertical = 2.dp)
+                                    ) {
+                                        Text("إدارة المنشور", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1228,7 +1352,7 @@ fun ProfileScreen(
                         Box(Modifier.aspectRatio(.72f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable{DeepLinkRouter.handle(Uri.parse(DeepLinkRouter.clipLink(clip.id)))},contentAlignment=Alignment.Center){
                             if(!clip.coverUrl.isNullOrBlank()) AsyncImage(clip.coverUrl,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
                             Icon(Icons.Filled.PlayArrow,"تشغيل",tint=Color.White,modifier=Modifier.size(36.dp))
-                            Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth(),color=Color.Black.copy(alpha=.65f)){Text("▶ "+clip.viewCount+"   ♥ "+clip.likeCount,color=Color.White,modifier=Modifier.padding(6.dp))}
+                            Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth(),color=Color.Black.copy(alpha=.65f)){Text("▶ ${formatCompactCount(clip.viewCount)}   ♥ ${formatCompactCount(clip.likeCount)}",color=Color.White,modifier=Modifier.padding(6.dp))}
                         }
                     }
                     if(reelMore && !reelLoading && !reelRows.isNullOrEmpty())item(span={GridItemSpan(maxLineSpan)}){TextButton(onClick={scope.launch{reelLoading=true;try{val next=container.clipRepository.profileClips(current.id,reelRows.orEmpty().size);if(next!=null){reelRows=(reelRows.orEmpty()+next).distinctBy{it.id};reelMore=next.size>=30}}finally{reelLoading=false}}}){Text("تحميل المزيد")}}
@@ -1263,6 +1387,34 @@ fun ProfileScreen(
 
     }
     if(tabsStuck)Surface(Modifier.align(Alignment.TopCenter).fillMaxWidth(),shadowElevation=3.dp){profileTabs()}
+    }
+    }
+}
+
+@Composable
+private fun ProfileQuickActionChip(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(50),
+        color = colors.surfaceVariant.copy(alpha = if (enabled) 0.7f else 0.35f),
+        contentColor = colors.onSurface.copy(alpha = if (enabled) 1f else 0.5f),
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = colors.primary.copy(alpha = if (enabled) 1f else 0.45f), modifier = Modifier.size(16.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
     }
 }
 
@@ -1299,25 +1451,35 @@ private fun StatBox(
     label: String,
     iconColor: Color,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit = {}
+    onClick: (() -> Unit)? = null
 ) {
+    val colors = MaterialTheme.colorScheme
     Card(
-        modifier = modifier.clickable(enabled = onClick != {}, onClick = onClick),
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant.copy(alpha = 0.34f)),
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 14.dp, horizontal = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(vertical = 12.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(14.dp))
-                Text(text = value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(text = value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
             }
-            Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1404,7 +1566,7 @@ private fun ProfilePostGridItem(
                         modifier = Modifier.size(16.dp).clickable { onLike() }
                     )
                 }
-                Text(text = post.likeCount.toString(), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                Text(text = formatCompactCount(post.likeCount), color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(
@@ -1413,7 +1575,7 @@ private fun ProfilePostGridItem(
                     tint = Color.White,
                     modifier = Modifier.size(16.dp).clickable { onComment() }
                 )
-                Text(text = post.commentCount.toString(), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                Text(text = formatCompactCount(post.commentCount), color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
         }
     }

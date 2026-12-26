@@ -25,6 +25,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.draw.scale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bookmark
@@ -76,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.nexa.social.R
 import com.nexa.social.core.common.TimeUtils
+import com.nexa.social.core.common.formatCompactCount
 import com.nexa.social.domain.model.Audience
 import com.nexa.social.domain.model.Post
 import com.nexa.social.domain.model.PostComment
@@ -129,7 +135,7 @@ fun PostCard(
         contentColor = colors.onSurface,
     ) {
         Column {
-            Column(modifier = Modifier.padding(start = NexaSpacing.lg, end = NexaSpacing.lg, top = NexaSpacing.xs, bottom = NexaSpacing.sm)) {
+            Column(modifier = Modifier.padding(start = NexaSpacing.lg, end = NexaSpacing.lg, top = NexaSpacing.sm, bottom = NexaSpacing.sm)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -142,14 +148,14 @@ fun PostCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
-                            modifier = Modifier.size(42.dp).clip(CircleShape)
+                            modifier = Modifier.size(44.dp).clip(CircleShape)
                                 .clearAndSetSemantics { },
                             contentAlignment = Alignment.Center,
                         ) {
-                            NexaAvatar(displayName = authorName, avatarUri = post.author.avatarUri, size = 42.dp)
+                            NexaAvatar(displayName = authorName, avatarUri = post.author.avatarUri, size = 44.dp)
                         }
                         Spacer(Modifier.width(NexaSpacing.sm))
-                        Column(Modifier.weight(1f).padding(vertical = NexaSpacing.xs)) {
+                        Column(Modifier.weight(1f).padding(vertical = NexaSpacing.xxs)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = authorName,
@@ -223,7 +229,7 @@ fun PostCard(
                 if (post.text.isNotBlank()) {
                     Spacer(Modifier.height(NexaSpacing.xs))
                     Text(
-                        text = socialAnnotated(post.text, if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF64B5FF) else Color(0xFF0055B8)),
+                        text = socialAnnotated(post.text, colors.primary),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = if (expanded) Int.MAX_VALUE else 6,
@@ -262,7 +268,7 @@ fun PostCard(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.sm, vertical = NexaSpacing.xxs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ReactionLikeButton(
@@ -271,65 +277,93 @@ fun PostCard(
                     withLabel = true, count = post.likeCount,
                     modifier = Modifier.weight(1f)
                 )
-                PostAction(icon = Icons.Filled.ChatBubbleOutline, label = post.commentCount.toString(),
-                    contentDescription = stringResource(R.string.post_comment), onClick = onComment,
-                    modifier = Modifier.weight(1f))
-                PostAction(icon = Icons.Filled.Share, label = post.shareCount.toString(),
-                    contentDescription = stringResource(R.string.post_share), onClick = onShare,
-                    modifier = Modifier.weight(1f))
-                PostAction(icon = if (post.savedByMe) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                PostAction(
+                    icon = Icons.Filled.ChatBubbleOutline,
+                    label = formatCompactCount(post.commentCount),
+                    contentDescription = stringResource(R.string.post_comment),
+                    onClick = onComment,
+                    modifier = Modifier.weight(1f)
+                )
+                PostAction(
+                    icon = Icons.Filled.Share,
+                    label = formatCompactCount(post.shareCount),
+                    contentDescription = stringResource(R.string.post_share),
+                    onClick = onShare,
+                    modifier = Modifier.weight(1f)
+                )
+                PostAction(
+                    icon = if (post.savedByMe) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                     contentDescription = stringResource(if (post.savedByMe) R.string.post_unsave else R.string.post_save),
-                    onClick = onSave, active = post.savedByMe, modifier = Modifier.weight(0.8f))
+                    onClick = onSave,
+                    active = post.savedByMe,
+                    modifier = Modifier.weight(0.75f)
+                )
             }
             if (commentPreview.isNotEmpty() || post.commentCount > 0) {
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.xs),
-                    color = MaterialTheme.colorScheme.outlineVariant
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
                 )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.xxs),
+                    verticalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
                 ) {
-                    commentPreview.take(previewLimit.coerceIn(0,2)).forEach { comment ->
+                    commentPreview.take(previewLimit.coerceIn(0, 2)).forEach { comment ->
+                        val commenterName = comment.author.displayName.ifBlank { comment.author.username }
+                        val voiceDurationLabel = "${comment.voiceDurationMs / 60000}:${(comment.voiceDurationMs / 1000 % 60).toString().padStart(2, '0')}"
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.surfaceVariant.copy(alpha = 0.35f))
                                 .clickable { onComment() }
-                                .padding(vertical = 4.dp),
+                                .padding(horizontal = NexaSpacing.sm, vertical = 6.dp),
                             verticalAlignment = Alignment.Top
                         ) {
-                            NexaAvatar(
-                                displayName = comment.author.displayName.ifBlank { comment.author.username },
-                                avatarUri = comment.author.avatarUri,
-                                size = 32.dp
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button) { onOpenProfile(comment.author.id) }
+                            ) {
+                                NexaAvatar(
+                                    displayName = commenterName,
+                                    avatarUri = comment.author.avatarUri,
+                                    size = 30.dp
+                                )
+                            }
                             Spacer(Modifier.width(NexaSpacing.sm))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = comment.author.displayName.ifBlank { comment.author.username },
+                                    text = commenterName,
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(role = Role.Button) { onOpenProfile(comment.author.id) }
                                 )
                                 Text(
                                     text = comment.text.ifBlank {
-                                        if (comment.voicePath != null) "🎙 تعليق صوتي · ${comment.voiceDurationMs / 60000}:${(comment.voiceDurationMs / 1000 % 60).toString().padStart(2, '0')}"
+                                        if (comment.voicePath != null) stringResource(R.string.comment_voice_preview, voiceDurationLabel)
                                         else stringResource(R.string.comment_image_only)
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                             if (comment.likeCount > 0) {
                                 Text(
-                                    text = "♥ ${comment.likeCount}",
+                                    text = "♥ ${formatCompactCount(comment.likeCount)}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(start = NexaSpacing.xs)
                                 )
                             }
                         }
@@ -341,24 +375,44 @@ fun PostCard(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .align(Alignment.End)
-                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(NexaRadius.pill))
+                            .heightIn(min = 40.dp)
                             .clickable(role = Role.Button) { onComment() }
-                            .padding(vertical = 8.dp)
+                            .padding(horizontal = NexaSpacing.sm, vertical = 8.dp)
                     )
                 }
             }
             onQuickComment?.let { open ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(24.dp)).background(colors.surfaceVariant)
-                    .clickable(role = Role.Button, onClick = open).heightIn(min = 44.dp)
-                    .padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.post_comment_hint), color = colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    Icon(Icons.Filled.AddCircleOutline, contentDescription = null, tint = colors.onSurfaceVariant)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = NexaSpacing.md, vertical = 6.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(colors.surfaceVariant.copy(alpha = 0.72f))
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(24.dp))
+                        .clickable(role = Role.Button, onClick = open)
+                        .heightIn(min = 44.dp)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        stringResource(R.string.post_comment_hint),
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(Icons.Filled.AddCircleOutline, contentDescription = null, tint = colors.primary)
                 }
             }
-            HorizontalDivider(thickness = 6.dp, color = colors.background)
-
+            HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.45f))
+            Spacer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .background(colors.background)
+            )
         }
     }
 }
@@ -507,12 +561,17 @@ private fun ReactionLikeButton(
     val likeLabel = stringResource(R.string.post_like)
     val description = if (displayEmoji == null) likeLabel
         else stringResource(R.string.feed_selected_reaction, displayEmoji)
+    val visibleLabel = when {
+        !withLabel -> null
+        count > 0 -> formatCompactCount(count)
+        else -> likeLabel
+    }
     Box(modifier = modifier) {
         if (displayEmoji != null) {
             PostAction(
                 emoji = displayEmoji,
                 active = true,
-                label = count.toString().takeIf { withLabel },
+                label = visibleLabel,
                 contentDescription = description,
                 onClick = onLike,
                 onLongClick = { showPicker = true },
@@ -521,7 +580,7 @@ private fun ReactionLikeButton(
         } else {
             PostAction(
                 icon = Icons.Filled.FavoriteBorder,
-                label = likeLabel.takeIf { withLabel },
+                label = visibleLabel,
                 contentDescription = description,
                 onClick = onLike,
                 onLongClick = { showPicker = true },
@@ -595,7 +654,18 @@ private fun PostAction(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val tint = if (active) colors.primary else colors.onSurface
+    val tint by animateColorAsState(
+        targetValue = if (active) colors.primary else colors.onSurfaceVariant,
+        label = "post_action_tint"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (active) 1.08f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "post_action_scale"
+    )
     val interaction = if (onLongClick != null) {
         Modifier.combinedClickable(
             onClick = onClick,
@@ -615,19 +685,29 @@ private fun PostAction(
                 if (active) selected = true
             }
             .then(interaction)
-            .padding(horizontal = 2.dp, vertical = NexaSpacing.xs),
+            .padding(horizontal = 4.dp, vertical = NexaSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
     ) {
         if (emoji != null) {
-            Text(emoji, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.clearAndSetSemantics { })
+            Text(
+                emoji,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.scale(scale).clearAndSetSemantics { }
+            )
         } else if (icon != null) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(22.dp).scale(scale)
+            )
         }
         if (label != null) {
             Text(
                 label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                 color = tint,
                 modifier = Modifier.clearAndSetSemantics { },
                 maxLines = 1,

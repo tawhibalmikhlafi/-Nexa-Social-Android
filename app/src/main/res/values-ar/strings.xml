@@ -1383,4 +1383,20 @@
     <string name="feed_likes_count">%1$d تفاعل</string>
     <string name="home_photo_shortcut">إضافة صورة إلى المنشور</string>
     <string name="action_refresh_home">تحديث الرئيسية</string>
+    <string name="home_scroll_to_top">العودة للأعلى</string>
+    <string name="home_create_first_post">أنشئ أول منشور</string>
+    <string name="home_loading_more">جارٍ تحميل المزيد…</string>
+    <string name="home_offline_notice">بدون إنترنت • عرض المحتوى المحمّل سابقًا</string>
+    <string name="home_ad_hide_failed">تعذر إخفاء الإعلان، حاول مجدداً</string>
+    <string name="home_ad_open_failed">تعذر فتح رابط الإعلان</string>
+    <string name="comment_voice_preview">تعليق صوتي · %1$s</string>
+    <string name="profile_tab_reels">الريلز</string>
+    <string name="profile_tab_about">حول</string>
+    <string name="profile_action_archive">الأرشيف</string>
+    <string name="profile_action_visitor_preview">معاينة الزائر</string>
+    <string name="profile_action_share">مشاركة</string>
+    <string name="profile_action_privacy">خصوصية المعلومات</string>
+    <string name="profile_action_activity">سجل النشاط</string>
+    <string name="profile_view_mode_list">قائمة</string>
+    <string name="profile_view_mode_grid">شبكة</string>
 </resources>

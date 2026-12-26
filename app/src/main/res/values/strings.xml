@@ -1379,4 +1379,20 @@
     <string name="feed_likes_count">%1$d reactions</string>
     <string name="home_photo_shortcut">Add photo to post</string>
     <string name="action_refresh_home">Refresh home</string>
+    <string name="home_scroll_to_top">Back to top</string>
+    <string name="home_create_first_post">Create first post</string>
+    <string name="home_loading_more">Loading more posts…</string>
+    <string name="home_offline_notice">Offline • Showing cached posts</string>
+    <string name="home_ad_hide_failed">Could not hide ad, try again</string>
+    <string name="home_ad_open_failed">Could not open ad link</string>
+    <string name="comment_voice_preview">Voice comment · %1$s</string>
+    <string name="profile_tab_reels">Reels</string>
+    <string name="profile_tab_about">About</string>
+    <string name="profile_action_archive">Archive</string>
+    <string name="profile_action_visitor_preview">Visitor preview</string>
+    <string name="profile_action_share">Share</string>
+    <string name="profile_action_privacy">Field privacy</string>
+    <string name="profile_action_activity">Activity</string>
+    <string name="profile_view_mode_list">List</string>
+    <string name="profile_view_mode_grid">Grid</string>
 </resources>

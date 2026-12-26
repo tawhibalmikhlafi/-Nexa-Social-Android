@@ -1,5 +1,16 @@
 package com.nexa.social.feature.home
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,12 +34,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Brush
 import coil.compose.AsyncImage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.AddPhotoAlternate
@@ -38,6 +51,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -92,11 +106,14 @@ import com.nexa.social.domain.model.FeedType
 import com.nexa.social.domain.model.Gathering
 import com.nexa.social.domain.model.Post
 import com.nexa.social.domain.model.StoryGroup
+import com.nexa.social.domain.model.User
 import com.nexa.social.ui.components.LocalDataBanner
 import com.nexa.social.ui.components.NexaAvatar
 import com.nexa.social.ui.components.NexaCard
 import com.nexa.social.ui.components.NexaConfirmDialog
 import com.nexa.social.ui.components.NexaEmptyState
+import com.nexa.social.ui.components.NexaPrimaryButton
+import com.nexa.social.ui.components.NexaPullToRefresh
 import com.nexa.social.ui.components.NexaWordmark
 import com.nexa.social.ui.components.PostCard
 import com.nexa.social.ui.share.sharePost
@@ -130,6 +147,9 @@ fun HomeScreen(
     val stories by viewModel.storyGroups.collectAsStateWithLifecycle()
     val unread by viewModel.unreadCount.collectAsStateWithLifecycle()
     val userId by viewModel.userId.collectAsStateWithLifecycle()
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+    val isLoadingMore by viewModel.isLoadingMore.collectAsStateWithLifecycle()
     val wellbeing by viewModel.wellbeingPlan.collectAsStateWithLifecycle()
     val nextGathering by viewModel.nextGathering.collectAsStateWithLifecycle()
     val now by com.nexa.social.feature.labs.rememberLabsTime(30_000)
@@ -144,7 +164,8 @@ fun HomeScreen(
     val context = LocalContext.current
     val remoteMode = rememberRemoteMode()
     val online by com.nexa.social.core.ui.rememberAppContainer().isOnline.collectAsStateWithLifecycle(initialValue = true)
-    val shareFailedMessage = stringResource(R.string.post_share_failed)
+    val adHideFailedMessage = stringResource(R.string.home_ad_hide_failed)
+    val adOpenFailedMessage = stringResource(R.string.home_ad_open_failed)
     val listState = rememberLazyListState()
     val adSource = com.nexa.social.core.ui.rememberAppContainer().ownerAdminDataSource
     val uriHandler = LocalUriHandler.current
@@ -179,7 +200,7 @@ fun HomeScreen(
             scope.launch {
                 try {
                     if (adSource.hideFeedAd(ad.id)) hiddenAds = hiddenAds + ad.id
-                    else snackbarHost?.showSnackbar("تعذر إخفاء الإعلان، حاول مجدداً")
+                    else snackbarHost?.showSnackbar(adHideFailedMessage)
                 } finally { hidingAds = hidingAds - ad.id }
             }
         }
@@ -188,7 +209,7 @@ fun HomeScreen(
         if (ad.clickUrl.startsWith("https://", ignoreCase = true)) {
             runCatching { uriHandler.openUri(ad.clickUrl) }.onSuccess {
                 scope.launch { adSource?.recordFeedAd(ad.id, "CLICK") }
-            }.onFailure { scope.launch { snackbarHost?.showSnackbar("تعذر فتح رابط الإعلان") } }
+            }.onFailure { scope.launch { snackbarHost?.showSnackbar(adOpenFailedMessage) } }
         }
     }
     val shouldLoadMore by remember(listState) {
@@ -197,6 +218,9 @@ fun HomeScreen(
             val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
             layout.totalItemsCount > 0 && last >= layout.totalItemsCount - 3
         }
+    }
+    val showScrollTop by remember(listState) {
+        derivedStateOf { listState.firstVisibleItemIndex >= 4 }
     }
 
     // A single unified feed replaces the hidden Following/For You toggle.
@@ -207,107 +231,190 @@ fun HomeScreen(
         if (shouldLoadMore && feed.isNotEmpty()) viewModel.loadMore()
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = NexaSpacing.xxxl),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+    NexaPullToRefresh(
+        refreshing = isRefreshing,
+        onRefresh = viewModel::refreshHome,
+        modifier = Modifier.fillMaxSize()
     ) {
-        item(key = "home_header") {
-            HomeHeader(
-                unread = unread,
-                onOpenLabs = onOpenLabs,
-                onSearch = onSearch,
-                onNotifications = onNotifications
-            )
-        }
-
-        if (remoteMode && !online) {
-            item(key = "offline_read_notice") {
-                Text("بدون إنترنت • عرض المحتوى المحمّل سابقًا", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = NexaSpacing.xxxl),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            item(key = "home_header") {
+                HomeHeader(
+                    unread = unread,
+                    onOpenLabs = onOpenLabs,
+                    onSearch = onSearch,
+                    onNotifications = onNotifications
+                )
             }
-        }
-        if (!remoteMode) {
-            item {
-                LocalDataBanner(
-                    text = stringResource(R.string.home_local_feed_notice),
+
+            if (remoteMode && !online) {
+                item(key = "offline_read_notice") {
+                    Text(
+                        text = stringResource(R.string.home_offline_notice),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = NexaSpacing.lg, vertical = 4.dp)
+                    )
+                }
+            }
+            if (!remoteMode) {
+                item {
+                    LocalDataBanner(
+                        text = stringResource(R.string.home_local_feed_notice),
+                        modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+                    )
+                }
+            }
+
+            // Keep the social feed intact regardless of wellbeing preferences.
+            // Focus and intention remain available in Wellbeing, not as blocking home banners.
+            item(key = "home_stories") {
+                StoryTray(stories = stories, onCreateStory = onCreateStory, onOpenStory = onOpenStory)
+            }
+            item(key = "home_composer") {
+                CreatePostCard(
+                    currentUser = currentUser,
+                    onCreatePost = onCreatePost,
+                    onCreatePostPhoto = onCreatePostPhoto,
                     modifier = Modifier.padding(horizontal = NexaSpacing.lg)
                 )
             }
-        }
 
-        // Keep the social feed intact regardless of wellbeing preferences.
-        // Focus and intention remain available in Wellbeing, not as blocking home banners.
-        item(key = "home_stories") {
-            StoryTray(stories = stories, onCreateStory = onCreateStory, onOpenStory = onOpenStory)
-        }
-        item(key = "home_composer") {
-            CreatePostCard(
-                onCreatePost = onCreatePost,
-                onCreatePostPhoto = onCreatePostPhoto,
-                modifier = Modifier.padding(horizontal = NexaSpacing.lg)
-            )
-        }
-
-        item(key = "feed_section_title") {
-            FeedSectionTitle(Modifier.padding(horizontal = NexaSpacing.lg), onRefresh = viewModel::refreshHome,
-                onGathering = onOpenGatherings.takeIf { showGatheringShortcut })
-        }
-
-        topAds.forEach { ad ->
-            item(key = "feed_ad:" + ad.id) {
-                FeedAdvertisementCard(ad, { hideAd(ad) }, { openAd(ad) }, ad.id in hidingAds)
-            }
-        }
-        if (feed.isEmpty()) {
-            inlineAds.firstOrNull()?.let { ad ->
-                item(key = "feed_ad:" + ad.id) { FeedAdvertisementCard(ad, { hideAd(ad) }, { openAd(ad) }, ad.id in hidingAds) }
-            }
-            item {
-                NexaEmptyState(
-                    icon = Icons.Filled.Groups,
-                    title = stringResource(R.string.home_empty_title),
-                    body = stringResource(R.string.home_empty_body),
-                    modifier = Modifier.padding(horizontal = NexaSpacing.lg)
+            item(key = "feed_section_title") {
+                FeedSectionTitle(
+                    modifier = Modifier.padding(horizontal = NexaSpacing.lg),
+                    isRefreshing = isRefreshing,
+                    onRefresh = viewModel::refreshHome,
+                    onGathering = onOpenGatherings.takeIf { showGatheringShortcut }
                 )
             }
-        } else {
-            feed.forEachIndexed { index, post ->
-              item(key = post.id) {
-                val previewFlow = remember(post.id, post.commentCount, userId) { viewModel.observeCommentPreview(post.id, post.commentCount) }
-                val commentPreview by previewFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-                PostCard(
-                    post = post,
-                    commentPreview = commentPreview.take(1),
-                    previewLimit = 1,
-                    onLike = { viewModel.toggleLike(post.id) },
-                    onReaction = { emoji -> viewModel.toggleLike(post.id, emoji) },
-                    onComment = { focusCommentInput = false; commentsPostId = post.id },
-                    onQuickComment = { focusCommentInput = true; commentsPostId = post.id },
-                    onShare = {
-                        com.nexa.social.ui.share.requestPostShare(post.id, post.text)
-                    },
-                    onSave = { viewModel.toggleSave(post.id) },
-                    onDelete = if (post.author.id == userId) {
-                        { postToDelete = post }
-                    } else {
-                        null
-                    },
-                    onOpenProfile = onOpenProfile,
-                    onOpenPost = { onOpenPost(post.id) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-              }
-              // First campaign after three posts; subsequent campaigns at least six posts apart.
-              val adIndex = if (index == minOf(2, feed.lastIndex)) 0
-                  else if (index >= 8 && (index - 2) % 6 == 0) (index - 2) / 6 else -1
-              inlineAds.getOrNull(adIndex)?.let { ad ->
-                  item(key = "feed_ad:" + ad.id) {
-                      FeedAdvertisementCard(ad, { hideAd(ad) }, { openAd(ad) }, ad.id in hidingAds)
-                  }
-              }
+
+            topAds.forEach { ad ->
+                item(key = "feed_ad:" + ad.id) {
+                    FeedAdvertisementCard(ad, { hideAd(ad) }, { openAd(ad) }, ad.id in hidingAds)
+                }
+            }
+            if (feed.isEmpty()) {
+                inlineAds.firstOrNull()?.let { ad ->
+                    item(key = "feed_ad:" + ad.id) { FeedAdvertisementCard(ad, { hideAd(ad) }, { openAd(ad) }, ad.id in hidingAds) }
+                }
+                if (isRefreshing) {
+                    items(3, key = { "feed_skeleton_$it" }) {
+                        PostSkeletonCard()
+                    }
+                } else {
+                    item(key = "feed_empty") {
+                        NexaEmptyState(
+                            icon = Icons.Filled.Groups,
+                            title = stringResource(R.string.home_empty_title),
+                            body = stringResource(R.string.home_empty_body),
+                            modifier = Modifier.padding(horizontal = NexaSpacing.lg),
+                            action = {
+                                NexaPrimaryButton(
+                                    text = stringResource(R.string.home_create_first_post),
+                                    onClick = onCreatePost,
+                                    icon = Icons.Filled.Edit
+                                )
+                            }
+                        )
+                    }
+                }
+            } else {
+                feed.forEachIndexed { index, post ->
+                    item(key = post.id) {
+                        val previewFlow = remember(post.id, post.commentCount, userId) { viewModel.observeCommentPreview(post.id, post.commentCount) }
+                        val commentPreview by previewFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+                        PostCard(
+                            post = post,
+                            commentPreview = commentPreview.take(1),
+                            previewLimit = 1,
+                            onLike = { viewModel.toggleLike(post.id) },
+                            onReaction = { emoji -> viewModel.toggleLike(post.id, emoji) },
+                            onComment = { focusCommentInput = false; commentsPostId = post.id },
+                            onQuickComment = { focusCommentInput = true; commentsPostId = post.id },
+                            onShare = {
+                                com.nexa.social.ui.share.requestPostShare(post.id, post.text)
+                            },
+                            onSave = { viewModel.toggleSave(post.id) },
+                            onDelete = if (post.author.id == userId) {
+                                { postToDelete = post }
+                            } else {
+                                null
+                            },
+                            onOpenProfile = onOpenProfile,
+                            onOpenPost = { onOpenPost(post.id) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    // First campaign after three posts; subsequent campaigns at least six posts apart.
+                    val adIndex = if (index == minOf(2, feed.lastIndex)) 0
+                        else if (index >= 8 && (index - 2) % 6 == 0) (index - 2) / 6 else -1
+                    inlineAds.getOrNull(adIndex)?.let { ad ->
+                        item(key = "feed_ad:" + ad.id) {
+                            FeedAdvertisementCard(ad, { hideAd(ad) }, { openAd(ad) }, ad.id in hidingAds)
+                        }
+                    }
+                }
+                if (isLoadingMore) {
+                    item(key = "feed_loading_more") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = NexaSpacing.lg),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(NexaSpacing.sm))
+                            Text(
+                                text = stringResource(R.string.home_loading_more),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showScrollTop,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = NexaSpacing.xl)
+        ) {
+            Surface(
+                onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                shape = RoundedCornerShape(NexaRadius.pill),
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shadowElevation = 6.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = NexaSpacing.md, vertical = NexaSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(NexaSpacing.xs)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ArrowUpward,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.home_scroll_to_top),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }
@@ -426,19 +533,26 @@ private fun CompactIconButton(
     contentDescription: String,
     emphasized: Boolean = false
 ) {
+    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = Modifier
             .size(48.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(shape)
             .background(
-                if (emphasized) androidx.compose.ui.graphics.Brush.linearGradient(
+                if (emphasized) Brush.linearGradient(
                     listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
-                ) else androidx.compose.ui.graphics.Brush.linearGradient(
+                ) else Brush.linearGradient(
                     listOf(
                         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f),
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.83f)
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
                     )
                 )
+            )
+            .border(
+                width = 1.dp,
+                color = if (emphasized) Color.Transparent
+                else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                shape = shape
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -679,6 +793,7 @@ private fun StoryPreviewTile(
 
 @Composable
 private fun CreatePostCard(
+    currentUser: User?,
     onCreatePost: () -> Unit,
     onCreatePostPhoto: () -> Unit,
     modifier: Modifier = Modifier,
@@ -689,32 +804,45 @@ private fun CreatePostCard(
         modifier = modifier.fillMaxWidth()
             .clip(shape)
             .background(colors.surface)
-            .border(1.dp, colors.outline.copy(alpha = 0.7f), shape)
-            .padding(8.dp),
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.75f), shape)
+            .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (currentUser != null) {
+            NexaAvatar(
+                displayName = currentUser.displayName.ifBlank { currentUser.username },
+                avatarUri = currentUser.avatarUri,
+                size = 42.dp
+            )
+        }
         Surface(
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
                 .clickable(role = Role.Button, onClick = onCreatePost),
-            shape = RoundedCornerShape(14.dp),
-            color = colors.surfaceVariant,
+            shape = RoundedCornerShape(24.dp),
+            color = colors.surfaceVariant.copy(alpha = 0.75f),
             contentColor = colors.onSurface
         ) {
             Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Filled.Edit, contentDescription = null,
-                    tint = colors.primary, modifier = Modifier.size(22.dp))
+                if (currentUser == null) {
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
                 Text(
                     stringResource(R.string.home_create_hint),
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurface,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -724,18 +852,36 @@ private fun CreatePostCard(
             color = colors.primaryContainer,
             contentColor = colors.onPrimaryContainer
         ) {
-            IconButton(onClick = onCreatePostPhoto, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Filled.AddPhotoAlternate,
+            IconButton(onClick = onCreatePostPhoto, modifier = Modifier.size(46.dp)) {
+                Icon(
+                    Icons.Filled.AddPhotoAlternate,
                     contentDescription = stringResource(R.string.home_photo_shortcut),
-                    modifier = Modifier.size(25.dp))
+                    modifier = Modifier.size(23.dp)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun FeedSectionTitle(modifier: Modifier = Modifier, onRefresh: () -> Unit, onGathering: (() -> Unit)? = null) {
+private fun FeedSectionTitle(
+    modifier: Modifier = Modifier,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit,
+    onGathering: (() -> Unit)? = null
+) {
     val colors = MaterialTheme.colorScheme
+    val rotation = if (isRefreshing) {
+        val transition = rememberInfiniteTransition(label = "refresh_spin")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 850, easing = LinearEasing)
+            ),
+            label = "refresh_angle"
+        ).value
+    } else 0f
     Row(
         modifier = modifier.fillMaxWidth().padding(top = NexaSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
@@ -752,8 +898,57 @@ private fun FeedSectionTitle(modifier: Modifier = Modifier, onRefresh: () -> Uni
             color = colors.onBackground,
             modifier = Modifier.weight(1f).semantics { heading() },
         )
-        if (onGathering != null) IconButton(onClick = onGathering) { Icon(Icons.Filled.Event, contentDescription = stringResource(R.string.home_gathering_label), tint = colors.primary) }
-        IconButton(onClick = onRefresh) { Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.action_refresh_home), tint = colors.onSurface) }
+        if (onGathering != null) {
+            IconButton(onClick = onGathering) {
+                Icon(Icons.Filled.Event, contentDescription = stringResource(R.string.home_gathering_label), tint = colors.primary)
+            }
+        }
+        IconButton(onClick = onRefresh, enabled = !isRefreshing) {
+            Icon(
+                Icons.Filled.Refresh,
+                contentDescription = stringResource(R.string.action_refresh_home),
+                tint = if (isRefreshing) colors.primary else colors.onSurface,
+                modifier = Modifier.rotate(rotation)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PostSkeletonCard() {
+    val transition = rememberInfiniteTransition(label = "feed_skeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 0.62f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "skeleton_alpha"
+    )
+    val blockColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = alpha)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = NexaSpacing.lg, vertical = NexaSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
+            ) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(blockColor))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.width(140.dp).height(13.dp).clip(RoundedCornerShape(6.dp)).background(blockColor))
+                    Box(Modifier.width(86.dp).height(10.dp).clip(RoundedCornerShape(6.dp)).background(blockColor))
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(6.dp)).background(blockColor))
+            Box(Modifier.fillMaxWidth(0.76f).height(14.dp).clip(RoundedCornerShape(6.dp)).background(blockColor))
+            Box(Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(14.dp)).background(blockColor))
+        }
     }
 }
 

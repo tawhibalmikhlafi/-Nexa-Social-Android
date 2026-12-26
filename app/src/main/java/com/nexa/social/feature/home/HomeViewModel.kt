@@ -7,15 +7,20 @@ import com.nexa.social.domain.repository.GatheringRepository
 import com.nexa.social.domain.repository.NotificationRepository
 import com.nexa.social.domain.repository.PostRepository
 import com.nexa.social.domain.repository.StoryRepository
+import com.nexa.social.domain.repository.UserRepository
 import com.nexa.social.domain.repository.WellbeingRepository
+import com.nexa.social.domain.model.User
 import com.nexa.social.domain.model.accountUserId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -50,13 +55,24 @@ class HomeViewModel(
     gatheringRepository: GatheringRepository,
     authRepository: AuthRepository,
     wellbeingRepository: WellbeingRepository,
-    online: Flow<Boolean> = flowOf(true)
+    online: Flow<Boolean> = flowOf(true),
+    userRepository: UserRepository? = null
 ) : ViewModel() {
 
 
     val userId: StateFlow<String?> = authRepository.session
         .map { it.accountUserId }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val currentUser: StateFlow<User?> = (userRepository?.currentUser ?: flowOf(null))
+        .catch { emit(null) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    private val _isLoadingMore = MutableStateFlow(false)
+    val isLoadingMore: StateFlow<Boolean> = _isLoadingMore.asStateFlow()
 
     val feedType: StateFlow<FeedType> = preferenceStorage.feedType
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FeedType.LATEST)
@@ -105,11 +121,30 @@ class HomeViewModel(
     }.catch { emit(emptyList()) }
 
     fun refreshHome() {
-        viewModelScope.launch { runCatching { postRepository.refresh() }; runCatching { storyRepository.refresh() } }
+        if (_isRefreshing.value) return
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            try {
+                runCatching { postRepository.refresh() }
+                runCatching { storyRepository.refresh() }
+                // Keep pull-to-refresh feedback visible briefly on fast local/cached responses.
+                delay(350)
+            } finally {
+                _isRefreshing.value = false
+            }
+        }
     }
 
     fun loadMore() {
-        viewModelScope.launch { postRepository.loadMoreFeed() }
+        if (_isLoadingMore.value || _isRefreshing.value) return
+        viewModelScope.launch {
+            _isLoadingMore.value = true
+            try {
+                runCatching { postRepository.loadMoreFeed() }
+            } finally {
+                _isLoadingMore.value = false
+            }
+        }
     }
 
     fun toggleLike(postId: String, reaction: String? = null) {
@@ -144,7 +179,8 @@ class HomeViewModel(
                     gatheringRepository = container.gatheringRepository,
                     authRepository = container.authRepository,
                     wellbeingRepository = container.wellbeingRepository,
-                    online = container.isOnline
+                    online = container.isOnline,
+                    userRepository = container.userRepository
                 )
             }
         }

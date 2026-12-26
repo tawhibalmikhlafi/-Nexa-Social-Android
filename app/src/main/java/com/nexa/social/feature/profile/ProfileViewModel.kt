@@ -119,6 +119,9 @@ class ProfileViewModel(
     private val _followRequestActionId = MutableStateFlow<String?>(null)
     val followRequestActionId: StateFlow<String?> = _followRequestActionId.asStateFlow()
 
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
     val isFollowRequestPending: StateFlow<Boolean> = followRequestPending
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
@@ -171,6 +174,21 @@ class ProfileViewModel(
                         _incomingFollowRequests.value = emptyList()
                     }
                 }
+            }
+        }
+    }
+
+    fun refreshProfile() {
+        if (_isRefreshing.value) return
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            try {
+                runCatching { userRepository.refresh() }
+                runCatching { postRepository.refresh() }
+                if (isSelf) refreshIncomingFollowRequests()
+                delay(350)
+            } finally {
+                _isRefreshing.value = false
             }
         }
     }
