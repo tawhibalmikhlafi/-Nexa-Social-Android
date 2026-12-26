@@ -204,6 +204,7 @@ private fun SuggestionsTab(
         currentUserId = currentUserId,
         overrides = overrides,
         pending = pending,
+        requestPending = requestPending,
         emptyTitle = stringResource(FollowListMode.SUGGESTIONS.emptyTitleRes),
         emptyBody = stringResource(FollowListMode.SUGGESTIONS.emptyBodyRes),
         emptyIcon = Icons.Filled.AutoAwesome,

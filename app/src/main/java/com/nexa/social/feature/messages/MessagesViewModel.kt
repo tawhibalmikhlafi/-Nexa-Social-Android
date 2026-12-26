@@ -92,6 +92,9 @@ class MessagesViewModel(
 
     val requestCount = messageRepository.observeMessageRequests().map { it.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    val unreadConversationsCount: StateFlow<Int> = messageRepository.observeConversations()
+        .map { list -> list.count { !it.archivedLocally && it.unreadCount > 0 } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     private val _refreshing = MutableStateFlow(false)
     val refreshing = _refreshing.asStateFlow()
     suspend fun chatExtended(op:String,args:com.google.gson.JsonObject)=messageRepository.chatExtended(op,args)
@@ -103,6 +106,13 @@ class MessagesViewModel(
     fun setPinned(id: String, value: Boolean) { viewModelScope.launch { messageRepository.setPinned(id,value) } }
     fun setMuted(id: String, value: Boolean) { viewModelScope.launch { messageRepository.setMuted(id,value) } }
     fun markRead(id: String) { viewModelScope.launch { messageRepository.markConversationRead(id) } }
+
+    fun markConversationsRead(ids: Set<String>, onComplete: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val results = ids.map { id -> runCatching { messageRepository.markConversationRead(id) }.isSuccess }
+            onComplete(results.isNotEmpty() && results.all { it })
+        }
+    }
 
     fun archiveConversations(ids: Set<String>, archived: Boolean = true, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {

@@ -215,7 +215,13 @@ fun OwnerDashboardScreen(onBack: () -> Unit) {
                     }
                 }
                 if (tab == -1) {
-                    OwnerControlHome(stats, { tab = it }, Modifier.weight(1f))
+                    OwnerControlHome(
+                        stats = stats,
+                        onOpen = { tab = it },
+                        modifier = Modifier.weight(1f),
+                        capturedAtMs = dashboardVm.statsCapturedAt.value,
+                        onRefresh = { refresh() }
+                    )
                 } else {
                     OutlinedButton(onClick = { tab = -1 }, modifier = Modifier.fillMaxWidth()) { Text("مراكز الإدارة") }
                 }

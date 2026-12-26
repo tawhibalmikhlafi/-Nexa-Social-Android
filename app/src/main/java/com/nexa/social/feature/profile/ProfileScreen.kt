@@ -1338,7 +1338,7 @@ fun ProfileScreen(
             1 -> {
                 val pictures=if(allowedContent) photos.filter{!previewVisitor||it.audience==com.nexa.social.domain.model.Audience.PUBLIC_LOCAL}.flatMap{p->p.allImages().mapIndexed{idx,url->Triple(p.id,idx,url)}} else emptyList()
                 if(pictures.isEmpty()) item(span={GridItemSpan(maxLineSpan)}){NexaEmptyState(icon=Icons.Filled.GridView,title=if(allowedContent)"لا توجد صور" else "المحتوى غير متاح",body="")}
-                items(pictures,key={"photo_"+it.first+"_"+it.second}){(id,idx,url)->
+                items(pictures,key={"photo_"+it.first+"_"+it.second}){(_,_,url)->
                     AsyncImage(model=url,contentDescription="صورة منشور",modifier=Modifier.padding(3.dp).aspectRatio(1f).clip(RoundedCornerShape(8.dp)).clickable{fullImageUri=url;fullImageTitle="صورة منشور"},contentScale=ContentScale.Crop)
                 }
             }

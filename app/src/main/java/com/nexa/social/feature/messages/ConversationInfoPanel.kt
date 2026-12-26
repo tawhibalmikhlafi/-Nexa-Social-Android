@@ -57,7 +57,19 @@ import kotlinx.coroutines.launch
     var reportReason by remember{mutableStateOf(ReportReason.HARASSMENT)}
     var note by remember{mutableStateOf("")}
     var filter by remember(conversation.id){mutableStateOf("VISUAL")}
-    val activeMedia=remember(messages){messages.filter{it.hasChatMedia()}}
+    val linkRegex = remember { Regex("(?:https?://|nexasocial://)[^\\s]+") }
+    val categoryCounts = remember(messages) {
+        val active = messages.filter { !it.isDeleted }
+        mapOf(
+            "VISUAL" to active.count { it.hasChatMedia() && it.chatMediaKind() in setOf(ChatMediaKind.IMAGE, ChatMediaKind.VIDEO) },
+            "IMAGE" to active.count { it.hasChatMedia() && it.chatMediaKind() == ChatMediaKind.IMAGE },
+            "VIDEO" to active.count { it.hasChatMedia() && it.chatMediaKind() == ChatMediaKind.VIDEO },
+            "AUDIO" to active.count { it.hasChatMedia() && it.chatMediaKind() == ChatMediaKind.AUDIO },
+            "FILES" to active.count { it.hasChatMedia() && it.chatMediaKind() == ChatMediaKind.FILE },
+            "LINKS" to active.count { linkRegex.containsMatchIn(it.text) },
+            "STAR" to active.count { it.isStarred }
+        )
+    }
     LaunchedEffect(peer.id,source){
         restricted=source?.restrictedChatIds()?.contains(peer.id)
         common=source?.commonChatGroups(peer.id)
@@ -69,7 +81,7 @@ import kotlinx.coroutines.launch
         "VIDEO"->it.hasChatMedia()&&it.chatMediaKind()==ChatMediaKind.VIDEO
         "AUDIO"->it.hasChatMedia()&&it.chatMediaKind()==ChatMediaKind.AUDIO
         "FILES"->it.hasChatMedia()&&it.chatMediaKind()==ChatMediaKind.FILE
-        "LINKS"->Regex("(?:https?://|nexasocial://)[^\\s]+").containsMatchIn(it.text)
+        "LINKS"->linkRegex.containsMatchIn(it.text)
         else->it.isStarred
     }}.sortedByDescending{it.timestamp}}
     fun openProfile(){onDismiss();DeepLinkRouter.handle(android.net.Uri.parse(DeepLinkRouter.userLink(peer.id)))}
@@ -104,7 +116,14 @@ import kotlinx.coroutines.launch
             item{InfoSection("الوسائط والملفات والروابط")}
             item{
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    listOf("VISUAL" to "الوسائط","IMAGE" to "الصور","VIDEO" to "الفيديو","AUDIO" to "الصوت","FILES" to "الملفات","LINKS" to "الروابط","STAR" to "المميزة").forEach{(k,l)->FilterChip(selected=filter==k,onClick={filter=k},label={Text(l)})}
+                    listOf("VISUAL" to "الوسائط","IMAGE" to "الصور","VIDEO" to "الفيديو","AUDIO" to "الصوت","FILES" to "الملفات","LINKS" to "الروابط","STAR" to "المميزة").forEach{(k,l)->
+                        val count = categoryCounts[k] ?: 0
+                        FilterChip(
+                            selected = filter == k,
+                            onClick = { filter = k },
+                            label = { Text(if (count > 0) "$l ($count)" else l) }
+                        )
+                    }
                 }
             }
             item{Text("${filtered.size} عنصر في السجل المحمّل",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}

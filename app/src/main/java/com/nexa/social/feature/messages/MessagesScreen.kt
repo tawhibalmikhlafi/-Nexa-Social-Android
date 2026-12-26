@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,10 +46,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Edit
@@ -57,6 +60,7 @@ import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -151,6 +155,7 @@ fun MessagesScreen(
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
     var pinnedOnly by rememberSaveable { mutableStateOf(false) }
     val requestCount by viewModel.requestCount.collectAsStateWithLifecycle()
+    val unreadChatsCount by viewModel.unreadConversationsCount.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val pullRefreshState=rememberPullRefreshState(refreshing,viewModel::refreshInbox)
     val online by viewModel.online.collectAsStateWithLifecycle(initialValue=true)
@@ -158,6 +163,10 @@ fun MessagesScreen(
     var searchExpanded by rememberSaveable(accountId){mutableStateOf(false)}
     val context=androidx.compose.ui.platform.LocalContext.current
     val draftStore=remember(context.applicationContext){ChatLocalPreferences(context.applicationContext)}
+    val lockedIds = remember(accountId, conversations) {
+        val uid = accountId ?: return@remember emptySet<String>()
+        conversations.filter { draftStore.isLocked(uid, it.id) }.map { it.id }.toSet()
+    }
     val drafts by androidx.compose.runtime.produceState<Map<String,String>>(emptyMap(),accountId,conversations){value=emptyMap();val uid=accountId;if(uid!=null)value=conversations.take(150).mapNotNull{c->draftStore.read(uid,c.id).takeIf{it.isNotBlank()}?.let{c.id to it}}.toMap()}
     var selectedConversationIds by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })) { mutableStateOf(emptySet<String>()) }
     var bulkActionMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -352,7 +361,7 @@ fun MessagesScreen(
                             FilterChip(
                                 selected = unreadOnly,
                                 onClick = { showRestricted=false; showArchived = false; unreadOnly = true; pinnedOnly = false },
-                                label = { Text("غير المقروءة") }
+                                label = { Text(if (unreadChatsCount > 0) "غير المقروءة ($unreadChatsCount)" else "غير المقروءة") }
                             )
                         }
                         item { FilterChip(selected=showRestricted,onClick={showRestricted=true;showArchived=false;unreadOnly=false;pinnedOnly=false},label={Text("المقيّدة")}) }
@@ -373,18 +382,30 @@ fun MessagesScreen(
                         }
                     }
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         TextButton(onClick = {
                             selectionMode = !selectionMode
                             selectedConversationIds = emptySet()
                             bulkActionMessage = null
                         }) { Text(if (selectionMode) "إلغاء التحديد" else "تحديد الدردشات") }
+                        if (selectionMode && displayedConversations.isNotEmpty()) {
+                            val allIds = displayedConversations.map { it.id }.toSet()
+                            val allSelected = selectedConversationIds.containsAll(allIds)
+                            TextButton(onClick = {
+                                selectedConversationIds = if (allSelected) emptySet() else allIds
+                            }) { Text(if (allSelected) "إلغاء الكل" else "تحديد الكل") }
+                        }
                         if (selectionMode && selectedConversationIds.isNotEmpty()) {
                             Text("${selectedConversationIds.size} محددة", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = {
+                                viewModel.markConversationsRead(selectedConversationIds) { ok ->
+                                    bulkActionMessage = if (ok) "تم تحديد الدردشات كمقروءة" else "تعذر تحديث حالة القراءة"
+                                    if (ok) { selectionMode = false; selectedConversationIds = emptySet() }
+                                }
+                            }) { Text("مقروءة") }
                             TextButton(onClick = {
                                 viewModel.archiveConversations(selectedConversationIds, archived = !showArchived) { ok ->
                                     bulkActionMessage = if (ok) "تم تحديث الأرشفة" else "تعذرت أرشفة بعض الدردشات"
@@ -449,27 +470,34 @@ fun MessagesScreen(
                     items(inbox, key = { entry -> entry.second?.let { "dm:"+it.id } ?: "room:"+roomValue(entry.third!!,"id") }) { entry ->
                         val conversation = entry.second
                         val room = entry.third
-                        if (conversation != null) ChatListItem(
-                            conversation = if(accountId?.let{draftStore.isLocked(it,conversation.id)}==true)conversation.copy(lastMessagePreview="🔒 محادثة مقفلة") else conversation,
-                            draft = if(accountId?.let{draftStore.isLocked(it,conversation.id)}==true)null else drafts[conversation.id],
-                            onSwipe = { actionConversationId=conversation.id;showConversationActions=true },
-                            presenceViewModel = presenceViewModel,
-                            selectionMode = selectionMode,
-                            selected = conversation.id in selectedConversationIds,
-                            onClick = {
-                                if (selectionMode) {
-                                    selectedConversationIds = if (conversation.id in selectedConversationIds) selectedConversationIds - conversation.id else selectedConversationIds + conversation.id
-                                } else onOpenConversation(conversation.id)
-                            },
-                            onLongClick = {
-                                if (!selectionMode) {
-                                    actionConversationId = conversation.id
-                                    showConversationActions = true
-                                } else {
-                                    selectedConversationIds = selectedConversationIds + conversation.id
+                        if (conversation != null) {
+                            val isLocked = conversation.id in lockedIds
+                            ChatListItem(
+                                conversation = if (isLocked) conversation.copy(lastMessagePreview = "🔒 محادثة مقفلة") else conversation,
+                                draft = if (isLocked) null else drafts[conversation.id],
+                                onSwipe = { actionConversationId = conversation.id; showConversationActions = true },
+                                presenceViewModel = presenceViewModel,
+                                selectionMode = selectionMode,
+                                selected = conversation.id in selectedConversationIds,
+                                onClick = {
+                                    if (selectionMode) {
+                                        selectedConversationIds = if (conversation.id in selectedConversationIds) selectedConversationIds - conversation.id else selectedConversationIds + conversation.id
+                                    } else onOpenConversation(conversation.id)
+                                },
+                                onLongClick = {
+                                    if (!selectionMode) {
+                                        actionConversationId = conversation.id
+                                        showConversationActions = true
+                                    } else {
+                                        selectedConversationIds = selectedConversationIds + conversation.id
+                                    }
                                 }
-                            }
-                        ) else if (room != null) {
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 76.dp, end = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                            )
+                        } else if (room != null) {
                             Row(Modifier.fillMaxWidth().clickable { selectedRoom=room;showChatRooms=true }.padding(horizontal=16.dp,vertical=12.dp),
                                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                                 Box(Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),contentAlignment=Alignment.Center) {
@@ -482,6 +510,10 @@ fun MessagesScreen(
                                 }
                                 if(entry.first>0L) Text(TimeUtils.relativeFromNow(entry.first),fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 80.dp, end = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                            )
                         }
                     }
                 }
@@ -535,8 +567,11 @@ fun TopBarSection(
                 if (unreadCount > 0) {
                     Box(
                         modifier = Modifier
-                            .size(17.dp)
-                            .background(BadgeRed, CircleShape)
+                            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                            .height(18.dp)
+                            .clip(CircleShape)
+                            .background(BadgeRed)
+                            .padding(horizontal = 4.dp)
                             .align(Alignment.TopEnd),
                         contentAlignment = Alignment.Center
                     ) {
@@ -544,7 +579,8 @@ fun TopBarSection(
                             if (unreadCount > 99) "99+" else unreadCount.toString(),
                             color = Color.White,
                             fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
                     }
                 }
@@ -600,7 +636,7 @@ fun NotificationBanner(
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Text("تفعيل الإشعارات", color = Color.White, fontSize = 12.sp)
+                Text("تفعيل الإشعارات", color = MaterialTheme.colorScheme.onPrimary, fontSize = 12.sp)
             }
         }
         
@@ -650,8 +686,22 @@ fun ChatListItem(
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp, maxLines=1, overflow=TextOverflow.Ellipsis, modifier=Modifier.weight(1f,fill=false)
             )
-            if(conversation.pinnedLocally) Text("📌",fontSize=12.sp)
-            if(muted) Text("🔕",fontSize=12.sp)
+            if (conversation.pinnedLocally) {
+                Icon(
+                    Icons.Filled.PushPin,
+                    contentDescription = "مثبتة",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            if (muted) {
+                Icon(
+                    Icons.AutoMirrored.Filled.VolumeOff,
+                    contentDescription = "مكتومة",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -678,15 +728,19 @@ fun ChatListItem(
             if (conversation.unreadCount > 0) {
                 Box(
                     modifier = Modifier
-                        .size(20.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape),
+                        .defaultMinSize(minWidth = 22.dp, minHeight = 20.dp)
+                        .height(20.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                        .padding(horizontal = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = if (conversation.unreadCount > 99) "99+" else conversation.unreadCount.toString(),
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onPrimary,
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
             }

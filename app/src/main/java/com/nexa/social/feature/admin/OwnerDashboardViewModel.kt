@@ -21,10 +21,11 @@ internal class OwnerDashboardViewModel:ViewModel(){
     val auditRows=mutableStateOf<List<JsonObject>>(emptyList())
     val settings=mutableStateOf<JsonObject?>(null)
     val offlineSnapshot=mutableStateOf<OwnerMetricsSnapshot?>(null)
+    val statsCapturedAt=mutableStateOf<Long?>(null)
     private var job:Job?=null
     private var generation=0
     fun clearData(){
-        stats.value=null;users.value=emptyList();reports.value=emptyList();settings.value=null;ads.value=emptyList();auditRows.value=emptyList()
+        stats.value=null;statsCapturedAt.value=null;users.value=emptyList();reports.value=emptyList();settings.value=null;ads.value=emptyList();auditRows.value=emptyList()
         ownerUserId.value=null
     }
     fun refresh(source:SupabaseOwnerAdminDataSource?,cache:OwnerMetricsCache,section:Int,search:String,offset:Int,reportFilter:String,onDenied:()->Unit){
@@ -45,7 +46,7 @@ internal class OwnerDashboardViewModel:ViewModel(){
                 if(ownerUserId.value!=uid)clearData()
                 ownerUserId.value=uid
                 when(section){
-                    -1,8,13->{val result=source.dashboardStats();if(current==generation){stats.value=result;if(!uid.isNullOrBlank()&&result!=null)cache.save(uid,result)}}
+                    -1,8,13->{val result=source.dashboardStats();if(current==generation){stats.value=result;if(result!=null){statsCapturedAt.value=System.currentTimeMillis();if(!uid.isNullOrBlank())cache.save(uid,result)}}}
                     0->{val result=source.listUsers(search,offset);if(current==generation)users.value=result}
                     1->{val result=source.listReports(reportFilter);if(current==generation)reports.value=result}
                     4->{val result=source.getSettings();if(current==generation)settings.value=result}
