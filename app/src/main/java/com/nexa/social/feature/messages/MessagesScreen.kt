@@ -49,6 +49,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PushPin
@@ -65,6 +66,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -84,6 +86,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -102,6 +105,7 @@ import com.nexa.social.data.remote.UserNote
 import com.nexa.social.feature.presence.PresenceViewModel
 import com.nexa.social.ui.components.OnlineAvatar
 import com.nexa.social.ui.components.initialsOf
+import com.nexa.social.ui.components.nexaGradient
 
 val DarkBackground = Color(0xFF0B0E14)
 val SurfaceDark = Color(0xFF161A23)
@@ -346,74 +350,143 @@ fun MessagesScreen(
                 }
 
                 item {
+                    val pillShape = RoundedCornerShape(20.dp)
+                    val chipColors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    val chipBorder = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = false,
+                        borderColor = Color.Transparent,
+                        selectedBorderColor = Color.Transparent
+                    )
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp)
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
                     ) {
                         item {
                             FilterChip(
                                 selected = !showRestricted && !showArchived && !unreadOnly && !pinnedOnly,
-                                onClick = { showRestricted=false; showArchived = false; unreadOnly = false; pinnedOnly = false },
-                                label = { Text("الكل") }
+                                onClick = { showRestricted = false; showArchived = false; unreadOnly = false; pinnedOnly = false },
+                                label = { Text("الكل", fontWeight = FontWeight.Medium) },
+                                shape = pillShape,
+                                colors = chipColors,
+                                border = chipBorder
                             )
                         }
                         item {
                             FilterChip(
                                 selected = unreadOnly,
-                                onClick = { showRestricted=false; showArchived = false; unreadOnly = true; pinnedOnly = false },
-                                label = { Text(if (unreadChatsCount > 0) "غير المقروءة ($unreadChatsCount)" else "غير المقروءة") }
+                                onClick = { showRestricted = false; showArchived = false; unreadOnly = true; pinnedOnly = false },
+                                label = { Text(if (unreadChatsCount > 0) "غير مقروءة ($unreadChatsCount)" else "غير مقروءة", fontWeight = FontWeight.Medium) },
+                                shape = pillShape,
+                                colors = chipColors,
+                                border = chipBorder
                             )
                         }
-                        item { FilterChip(selected=showRestricted,onClick={showRestricted=true;showArchived=false;unreadOnly=false;pinnedOnly=false},label={Text("المقيّدة")}) }
-                        item { FilterChip(selected=pinnedOnly,onClick={showRestricted=false;showArchived=false;unreadOnly=false;pinnedOnly=true},label={Text("المثبتة")}) }
                         item {
                             FilterChip(
                                 selected = false,
-                                onClick = { showChatRooms=true },
-                                label = { Text("دردشات جماعية") }
+                                onClick = { showChatRooms = true },
+                                leadingIcon = { Icon(Icons.Filled.Groups, null, modifier = Modifier.size(16.dp)) },
+                                label = { Text("المجموعات", fontWeight = FontWeight.Medium) },
+                                shape = pillShape,
+                                colors = chipColors,
+                                border = chipBorder
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = false,
+                                onClick = onOpenFriends,
+                                label = { Text(if (requestCount > 0) "الطلبات ($requestCount)" else "الطلبات", fontWeight = FontWeight.Medium) },
+                                shape = pillShape,
+                                colors = chipColors,
+                                border = chipBorder
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = pinnedOnly,
+                                onClick = { showRestricted = false; showArchived = false; unreadOnly = false; pinnedOnly = true },
+                                label = { Text("المثبتة", fontWeight = FontWeight.Medium) },
+                                shape = pillShape,
+                                colors = chipColors,
+                                border = chipBorder
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = false,
+                                onClick = onOpenSaved,
+                                label = { Text("المميزة", fontWeight = FontWeight.Medium) },
+                                shape = pillShape,
+                                colors = chipColors,
+                                border = chipBorder
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = showRestricted,
+                                onClick = { showRestricted = true; showArchived = false; unreadOnly = false; pinnedOnly = false },
+                                label = { Text("المقيّدة", fontWeight = FontWeight.Medium) },
+                                shape = pillShape,
+                                colors = chipColors,
+                                border = chipBorder
                             )
                         }
                         item {
                             FilterChip(
                                 selected = showArchived,
-                                onClick = { showRestricted=false; showArchived = true; unreadOnly = false; pinnedOnly = false },
-                                label = { Text("المؤرشفة") }
+                                onClick = { showRestricted = false; showArchived = true; unreadOnly = false; pinnedOnly = false },
+                                label = { Text("المؤرشفة", fontWeight = FontWeight.Medium) },
+                                shape = pillShape,
+                                colors = chipColors,
+                                border = chipBorder
                             )
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        TextButton(onClick = {
-                            selectionMode = !selectionMode
-                            selectedConversationIds = emptySet()
-                            bulkActionMessage = null
-                        }) { Text(if (selectionMode) "إلغاء التحديد" else "تحديد الدردشات") }
-                        if (selectionMode && displayedConversations.isNotEmpty()) {
-                            val allIds = displayedConversations.map { it.id }.toSet()
-                            val allSelected = selectedConversationIds.containsAll(allIds)
+                    if (selectionMode) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             TextButton(onClick = {
-                                selectedConversationIds = if (allSelected) emptySet() else allIds
-                            }) { Text(if (allSelected) "إلغاء الكل" else "تحديد الكل") }
-                        }
-                        if (selectionMode && selectedConversationIds.isNotEmpty()) {
-                            Text("${selectedConversationIds.size} محددة", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                            TextButton(onClick = {
-                                viewModel.markConversationsRead(selectedConversationIds) { ok ->
-                                    bulkActionMessage = if (ok) "تم تحديد الدردشات كمقروءة" else "تعذر تحديث حالة القراءة"
-                                    if (ok) { selectionMode = false; selectedConversationIds = emptySet() }
+                                selectionMode = false
+                                selectedConversationIds = emptySet()
+                                bulkActionMessage = null
+                            }) { Text("إلغاء") }
+                            if (displayedConversations.isNotEmpty()) {
+                                val allIds = displayedConversations.map { it.id }.toSet()
+                                val allSelected = selectedConversationIds.containsAll(allIds)
+                                TextButton(onClick = {
+                                    selectedConversationIds = if (allSelected) emptySet() else allIds
+                                }) { Text(if (allSelected) "إلغاء الكل" else "تحديد الكل") }
+                            }
+                            if (selectedConversationIds.isNotEmpty()) {
+                                Text("${selectedConversationIds.size} محددة", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                TextButton(onClick = {
+                                    viewModel.markConversationsRead(selectedConversationIds) { ok ->
+                                        bulkActionMessage = if (ok) "تم تحديد الدردشات كمقروءة" else "تعذر تحديث حالة القراءة"
+                                        if (ok) { selectionMode = false; selectedConversationIds = emptySet() }
+                                    }
+                                }) { Text("مقروءة") }
+                                TextButton(onClick = {
+                                    viewModel.archiveConversations(selectedConversationIds, archived = !showArchived) { ok ->
+                                        bulkActionMessage = if (ok) "تم تحديث الأرشفة" else "تعذرت أرشفة بعض الدردشات"
+                                        if (ok) { selectionMode = false; selectedConversationIds = emptySet() }
+                                    }
+                                }) { Text(if (showArchived) "استعادة" else "أرشفة") }
+                                TextButton(onClick = { showDeleteChoice = true }) {
+                                    Text("حذف", color = MaterialTheme.colorScheme.error)
                                 }
-                            }) { Text("مقروءة") }
-                            TextButton(onClick = {
-                                viewModel.archiveConversations(selectedConversationIds, archived = !showArchived) { ok ->
-                                    bulkActionMessage = if (ok) "تم تحديث الأرشفة" else "تعذرت أرشفة بعض الدردشات"
-                                    if (ok) { selectionMode = false; selectedConversationIds = emptySet() }
-                                }
-                            }) { Text(if (showArchived) "استعادة" else "أرشفة") }
-                            TextButton(onClick = { showDeleteChoice = true }) {
-                                Text("حذف", color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -427,21 +500,48 @@ fun MessagesScreen(
                         currentUserId = accountId,
                         onMyNoteClick = {
                             noteDraft = myNote
-                            val own=notes.firstOrNull { it.userId == accountId }
-                            noteVisibility=own?.visibility?:"FOLLOWING";noteDuration=own?.durationHours?:24
+                            val own = notes.firstOrNull { it.userId == accountId }
+                            noteVisibility = own?.visibility ?: "FOLLOWING"; noteDuration = own?.durationHours ?: 24
                             viewModel.clearNoteError()
                             showNotesEditor = true
                         },
-                        onNoteClick = { noteReply="";noteInteractionStatus="";selectedNote = it }
+                        onNoteClick = { noteReply = ""; noteInteractionStatus = ""; selectedNote = it }
                     )
                 }
-                item {
-                    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
-                        TextButton(onClick=onOpenFriends){Text(if(requestCount>0)"الطلبات ($requestCount)" else "الطلبات")}
-                        TextButton(onClick=onOpenSaved){Text("المميزة")}
-                        TextButton(onClick=viewModel::refreshInbox,enabled=!refreshing){Text(if(refreshing)"جارٍ التحديث…" else "تحديث")}
+                if (refreshing) item {
+                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                if (!selectionMode && inbox.isNotEmpty()) item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = when {
+                                showRestricted -> "المحادثات المقيّدة"
+                                showArchived -> "المحادثات المؤرشفة"
+                                unreadOnly -> "غير المقروءة"
+                                pinnedOnly -> "المثبتة"
+                                else -> "الدردشات"
+                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        TextButton(
+                            onClick = {
+                                selectionMode = true
+                                selectedConversationIds = emptySet()
+                                bulkActionMessage = null
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                        ) {
+                            Text("تحديد", fontSize = 12.sp)
+                        }
                     }
-                    if(refreshing) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
 
                 if (inbox.isEmpty()) {
@@ -494,25 +594,94 @@ fun MessagesScreen(
                                 }
                             )
                             HorizontalDivider(
-                                modifier = Modifier.padding(start = 76.dp, end = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                modifier = Modifier.padding(start = 82.dp, end = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
                             )
                         } else if (room != null) {
-                            Row(Modifier.fillMaxWidth().clickable { selectedRoom=room;showChatRooms=true }.padding(horizontal=16.dp,vertical=12.dp),
-                                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Box(Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),contentAlignment=Alignment.Center) {
-                                    Icon(Icons.Filled.People, "دردشة جماعية", tint=MaterialTheme.colorScheme.onPrimaryContainer, modifier=Modifier.size(27.dp))
+                            val roomTitle = roomValue(room, "title")
+                            val isInvited = roomValue(room, "status") == "INVITED"
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { selectedRoom = room; showChatRooms = true }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(54.dp)
+                                        .clip(CircleShape)
+                                        .background(nexaGradient(roomTitle.hashCode().toLong())),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Groups,
+                                        contentDescription = "دردشة جماعية",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(26.dp)
+                                    )
                                 }
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                                    Text(roomValue(room,"title"), fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onSurface,maxLines=1,overflow=TextOverflow.Ellipsis)
-                                    Text(if(roomValue(room,"status")=="INVITED") "دعوة إلى دردشة جماعية" else roomValue(room,"last_message").ifBlank{"دردشة جماعية"},
-                                        color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                Column(
+                                    Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            roomTitle,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 16.sp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                        ) {
+                                            Text(
+                                                "مجموعة",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = if (isInvited) "دعوة إلى دردشة جماعية" else roomValue(room, "last_message").ifBlank { "دردشة جماعية" },
+                                        color = if (isInvited) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = if (isInvited) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                if(entry.first>0L) Text(TimeUtils.relativeFromNow(entry.first),fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (entry.first > 0L) {
+                                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            TimeUtils.relativeFromNow(entry.first),
+                                            fontSize = 11.sp,
+                                            color = if (isInvited) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (isInvited) {
+                                            Box(
+                                                Modifier
+                                                    .size(9.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             HorizontalDivider(
-                                modifier = Modifier.padding(start = 80.dp, end = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                modifier = Modifier.padding(start = 82.dp, end = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
                             )
                         }
                     }
@@ -535,44 +704,62 @@ fun TopBarSection(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = "المراسلات",
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 23.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onSettings) {
+        Text(
+            text = "الدردشات",
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                    .clickable(onClick = onSearchClick),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
-                    Icons.Filled.Settings,
-                    contentDescription = "إعدادات الرسائل والنشاط",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    Icons.Default.Search,
+                    contentDescription = "بحث المحادثات",
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurface
                 )
             }
-            IconButton(onClick=onSearchClick,modifier=Modifier.size(44.dp)) { Icon(Icons.Default.Search,"بحث المحادثات",modifier=Modifier.size(19.dp),tint=MaterialTheme.colorScheme.onSurface) }
-            IconButton(onClick = onNotifications) {
-            Box {
-                Icon(
-                    Icons.Outlined.Notifications,
-                    contentDescription = "الإشعارات",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Box(modifier = Modifier.size(40.dp)) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                        .clickable(onClick = onNotifications),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Outlined.Notifications,
+                        contentDescription = "الإشعارات",
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
                 if (unreadCount > 0) {
                     Box(
                         modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 3.dp, y = (-3).dp)
                             .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                             .height(18.dp)
                             .clip(CircleShape)
                             .background(BadgeRed)
-                            .padding(horizontal = 4.dp)
-                            .align(Alignment.TopEnd),
+                            .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
+                            .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -585,6 +772,20 @@ fun TopBarSection(
                     }
                 }
             }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                    .clickable(onClick = onSettings),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.Settings,
+                    contentDescription = "إعدادات الرسائل والنشاط",
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }
@@ -663,14 +864,14 @@ fun ChatListItem(
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .pointerInput(conversation.id,selectionMode){var drag=0f;detectHorizontalDragGestures(onDragStart={drag=0f},onHorizontalDrag={change,amount->drag+=amount;if(kotlin.math.abs(drag)>24f)change.consume()},onDragEnd={if(!selectionMode&&kotlin.math.abs(drag)>72.dp.toPx())currentSwipe()},onDragCancel={drag=0f})}
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
             OnlineAvatar(
                 userId = participant.id,
                 imageUrl = participant.avatarUri,
-                size = 48.dp,
+                size = 54.dp,
                 fallbackInitials = initialsOf(participant.displayName),
                 presenceViewModel = presenceViewModel
             )
@@ -678,36 +879,40 @@ fun ChatListItem(
         
         Spacer(modifier = Modifier.width(12.dp))
         
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-            Text(
-                text = participant.displayName,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp, maxLines=1, overflow=TextOverflow.Ellipsis, modifier=Modifier.weight(1f,fill=false)
-            )
-            if (conversation.pinnedLocally) {
-                Icon(
-                    Icons.Filled.PushPin,
-                    contentDescription = "مثبتة",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(14.dp)
+                Text(
+                    text = participant.displayName,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (conversation.unreadCount > 0) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    fontSize = 16.sp, maxLines=1, overflow=TextOverflow.Ellipsis, modifier=Modifier.weight(1f,fill=false)
                 )
-            }
-            if (muted) {
-                Icon(
-                    Icons.AutoMirrored.Filled.VolumeOff,
-                    contentDescription = "مكتومة",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp)
-                )
-            }
+                if (conversation.pinnedLocally) {
+                    Icon(
+                        Icons.Filled.PushPin,
+                        contentDescription = "مثبتة",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                if (muted) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.VolumeOff,
+                        contentDescription = "مكتومة",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = draft?.let{"مسودة: "+it} ?: conversation.lastMessagePreview.ifBlank { "..." },
-                    color = if(draft!=null)MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface.copy(alpha=if(conversation.unreadCount>0)1f else 0.82f),
-                    fontWeight = if(conversation.unreadCount>0)FontWeight.SemiBold else FontWeight.Normal,
+                    text = draft?.let { "مسودة: $it" } ?: conversation.lastMessagePreview.ifBlank { "..." },
+                    color = when {
+                        draft != null -> MaterialTheme.colorScheme.tertiary
+                        conversation.unreadCount > 0 -> MaterialTheme.colorScheme.onSurface
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    fontWeight = if (conversation.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
                     fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -718,13 +923,14 @@ fun ChatListItem(
         if (selectionMode) {
             Checkbox(checked = selected, onCheckedChange = null)
         }
-        Column(horizontalAlignment = Alignment.End) {
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(
                 text = TimeUtils.relativeFromNow(conversation.lastTimestamp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (conversation.unreadCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (conversation.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 12.sp
             )
-            Spacer(modifier = Modifier.height(4.dp))
             if (conversation.unreadCount > 0) {
                 Box(
                     modifier = Modifier
@@ -759,52 +965,135 @@ private fun noteRemaining(note:UserNote):String{
 }
 
 @Composable
-private fun NotePortrait(title:String,url:String?,size:androidx.compose.ui.unit.Dp){
-    Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),contentAlignment=Alignment.Center){
-        if(!url.isNullOrBlank())AsyncImage(url,title,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
-        else Text(initialsOf(title),color=MaterialTheme.colorScheme.onPrimaryContainer,fontWeight=FontWeight.Bold,fontSize=16.sp)
-    }
-}
-
-@Composable
-private fun NotesSection(notes:List<UserNote>,currentUserId:String?,onMyNoteClick:()->Unit,onNoteClick:(UserNote)->Unit){
-    var now by remember{mutableStateOf(java.time.Instant.now())}
-    LaunchedEffect(Unit){while(true){kotlinx.coroutines.delay(60000);now=java.time.Instant.now()}}
-    val active=notes.filter{note->runCatching{java.time.Instant.parse(note.expiresAt.orEmpty()).isAfter(now)}.getOrDefault(true)}
-    val own=active.firstOrNull{it.userId==currentUserId}
-    val others=active.filterNot{it.userId==currentUserId}.distinctBy{it.userId}
-    Column(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically){
-            Text("الملاحظات",color=MaterialTheme.colorScheme.onSurface,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            Text("لحظات قصيرة",color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
-        }
-        LazyRow(contentPadding=PaddingValues(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-            if(currentUserId!=null)item(key="my-note"){NoteAvatar(own,true,onMyNoteClick)}
-            items(others,key={"note:"+it.userId}){note->NoteAvatar(note,false){onNoteClick(note)}}
+private fun NotePortrait(title: String, url: String?, size: androidx.compose.ui.unit.Dp) {
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(nexaGradient(title.hashCode().toLong())),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!url.isNullOrBlank()) {
+            AsyncImage(url, title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            Text(
+                initialsOf(title),
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp
+            )
         }
     }
 }
 
 @Composable
-private fun NoteAvatar(note:UserNote?,isMine:Boolean,onClick:()->Unit){
-    val shape=RoundedCornerShape(18.dp)
-    val accent=MaterialTheme.colorScheme.primary
-    Column(Modifier.width(108.dp).clip(shape).clickable(onClick=onClick).background(MaterialTheme.colorScheme.surfaceVariant)
-        .border(1.dp,if(isMine)accent.copy(alpha=.75f) else MaterialTheme.colorScheme.outline.copy(alpha=.32f),shape)
-        .padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)){
-        Box(Modifier.fillMaxWidth().height(53.dp).clip(RoundedCornerShape(12.dp))
-            .background(if(isMine)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
-            .padding(horizontal=6.dp,vertical=4.dp),contentAlignment=Alignment.Center){
-            Text(note?.note?.takeIf{it.isNotBlank()}?:"أضف ملاحظة",fontSize=12.sp,lineHeight=15.sp,
-                color=if(isMine)MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                fontWeight=FontWeight.Medium,textAlign=TextAlign.Center,maxLines=3,overflow=TextOverflow.Ellipsis)
+private fun NotesSection(
+    notes: List<UserNote>,
+    currentUserId: String?,
+    onMyNoteClick: () -> Unit,
+    onNoteClick: (UserNote) -> Unit
+) {
+    var now by remember { mutableStateOf(java.time.Instant.now()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60000); now = java.time.Instant.now() } }
+    val active = notes.filter { note ->
+        runCatching { java.time.Instant.parse(note.expiresAt.orEmpty()).isAfter(now) }.getOrDefault(true)
+    }
+    val own = active.firstOrNull { it.userId == currentUserId }
+    val others = active.filterNot { it.userId == currentUserId }.distinctBy { it.userId }
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        if (currentUserId != null) item(key = "my-note") { NoteAvatar(own, true, onMyNoteClick) }
+        items(others, key = { "note:" + it.userId }) { note -> NoteAvatar(note, false) { onNoteClick(note) } }
+    }
+}
+
+@Composable
+private fun NoteAvatar(note: UserNote?, isMine: Boolean, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    val bubbleText = note?.note?.takeIf { it.isNotBlank() } ?: if (isMine) "ملاحظة؟" else ""
+    Column(
+        modifier = Modifier
+            .width(76.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .width(76.dp)
+                .height(82.dp),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(62.dp)
+                    .align(Alignment.BottomCenter)
+                    .border(
+                        width = if (note != null || isMine) 2.dp else 1.dp,
+                        color = if (note != null && !isMine) accent.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        shape = CircleShape
+                    )
+                    .padding(2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                NotePortrait(note?.displayName ?: "أنا", note?.avatarUrl, 58.dp)
+            }
+            if (isMine) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = (-6).dp, y = (-1).dp)
+                        .size(21.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                        .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        if (note == null) Icons.Default.Add else Icons.Outlined.Edit,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+            if (bubbleText.isNotBlank()) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .heightIn(max = 32.dp)
+                        .shadow(2.dp, RoundedCornerShape(12.dp), clip = false),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isMine && note == null) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 2.dp
+                ) {
+                    Text(
+                        text = bubbleText,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        color = if (isMine && note == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        fontWeight = if (note != null) FontWeight.Medium else FontWeight.Normal,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                    )
+                }
+            }
         }
-        Box(contentAlignment=Alignment.Center){
-            NotePortrait(note?.displayName?:"أنا",note?.avatarUrl,44.dp)
-            if(isMine)Box(Modifier.align(Alignment.BottomEnd).offset(x=4.dp,y=2.dp).size(19.dp).background(accent,CircleShape).border(1.dp,MaterialTheme.colorScheme.surface,CircleShape),contentAlignment=Alignment.Center){Icon(if(note==null)Icons.Default.Add else Icons.Outlined.Edit,null,tint=MaterialTheme.colorScheme.onPrimary,modifier=Modifier.size(12.dp))}
-        }
-        Text(if(isMine)"ملاحظتك" else note?.displayName.orEmpty(),color=MaterialTheme.colorScheme.onSurface,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
-        Text(if(note!=null)noteRemaining(note) else "شارك الآن",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=10.sp,maxLines=1)
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = if (isMine) "ملاحظتك" else note?.displayName.orEmpty(),
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

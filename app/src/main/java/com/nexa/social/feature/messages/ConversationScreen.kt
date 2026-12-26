@@ -978,23 +978,27 @@ private fun MessageBubble(
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom
     ) {
-        if (!mine && isFirstInGroup) {
-            Box(
-                modifier = Modifier.size(30.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!senderAvatarUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = senderAvatarUrl,
-                        contentDescription = senderDisplayName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().clip(CircleShape)
-                    )
-                } else {
-                    Text(initialsOf(senderDisplayName), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!mine) {
+            if (isLastInGroup) {
+                Box(
+                    modifier = Modifier.size(30.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!senderAvatarUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = senderAvatarUrl,
+                            contentDescription = senderDisplayName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().clip(CircleShape)
+                        )
+                    } else {
+                        Text(initialsOf(senderDisplayName), style = MaterialTheme.typography.labelSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
+                Spacer(Modifier.width(6.dp))
+            } else {
+                Spacer(Modifier.width(36.dp))
             }
-            Spacer(Modifier.width(6.dp))
         }
         Column(
             horizontalAlignment = if (mine) Alignment.End else Alignment.Start,

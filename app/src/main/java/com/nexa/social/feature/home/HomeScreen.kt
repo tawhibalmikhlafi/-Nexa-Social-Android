@@ -529,11 +529,20 @@ private fun NotificationButton(unread: Int, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(40.dp)
-            .clip(CircleShape)
-            .background(colors.surfaceVariant.copy(alpha = 0.72f))
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
+        val circleContent: @Composable () -> Unit = {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceVariant.copy(alpha = 0.72f)),
+                contentAlignment = Alignment.Center
+            ) {
+                NotificationIcon()
+            }
+        }
         if (unread > 0) {
             BadgedBox(
                 badge = {
@@ -546,10 +555,10 @@ private fun NotificationButton(unread: Int, onClick: () -> Unit) {
                     }
                 }
             ) {
-                NotificationIcon()
+                circleContent()
             }
         } else {
-            NotificationIcon()
+            circleContent()
         }
     }
 }

@@ -30,11 +30,17 @@ fun nexaGradient(seed: Long): Brush {
     return Brush.linearGradient(listOf(start, end))
 }
 
+private fun isArabicLetter(ch: Char): Boolean = ch in '\u0600'..'\u06FF' || ch in '\u0750'..'\u077F' || ch in '\u08A0'..'\u08FF'
+
 fun initialsOf(name: String): String {
-    val parts = name.trim().split(" ").filter { it.isNotBlank() }
-    return when {
-        parts.isEmpty() -> "?"
-        parts.size == 1 -> parts[0].take(1).uppercase()
+    val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (parts.isEmpty()) return "?"
+    val first = parts[0].first()
+    if (isArabicLetter(first)) {
+        return first.toString()
+    }
+    return when (parts.size) {
+        1 -> first.uppercaseChar().toString()
         else -> (parts[0].take(1) + parts[1].take(1)).uppercase()
     }
 }
