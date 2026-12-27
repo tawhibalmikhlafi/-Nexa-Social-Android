@@ -8,6 +8,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -398,8 +399,15 @@ internal fun ChatRoomsPanel(
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         val colors = MaterialTheme.colorScheme
-        val outgoingGradient = Brush.linearGradient(listOf(Color(0xFF5B6AF0), Color(0xFF8B5CF6)))
         val activeRoom = selected
+        var roomThemeKey by remember(activeRoomId) {
+            mutableStateOf(
+                if (activeRoomId.isNotBlank()) prefs.getString("theme_$activeRoomId", "VIOLET") ?: "VIOLET"
+                else "VIOLET"
+            )
+        }
+        val activePalette = remember(roomThemeKey) { chatPalette(roomThemeKey, dark = true) }
+        val outgoingGradient = Brush.linearGradient(listOf(activePalette.outgoing, activePalette.outgoingEnd))
 
         if (activeRoom == null) {
             // MESSENGER-STYLE GROUPS DIRECTORY & CREATION VIEW
@@ -1418,6 +1426,12 @@ internal fun ChatRoomsPanel(
                                     Text(roomTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(memberSubtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                                 }
+                                IconButton(onClick = {
+                                    clipboard.setText(AnnotatedString(roomTitle))
+                                    Toast.makeText(context, "تم نسخ اسم المجموعة", Toast.LENGTH_SHORT).show()
+                                }) {
+                                    Icon(Icons.Filled.ContentCopy, contentDescription = "نسخ اسم المجموعة")
+                                }
                                 IconButton(onClick = { scope.launch { refresh(manual = true) } }) {
                                     Icon(Icons.Filled.Refresh, contentDescription = "تحديث")
                                 }
@@ -1454,6 +1468,76 @@ internal fun ChatRoomsPanel(
                                     Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text("${invitedCount}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = colors.primary)
                                         Text("دعوات معلّقة", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = colors.surfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "سمة وألوان المجموعة",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.onSurface
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CHAT_THEME_OPTIONS.forEach { (key, label) ->
+                                            val p = chatPalette(key, dark = true)
+                                            val selectedTheme = roomThemeKey == key
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable {
+                                                        roomThemeKey = key
+                                                        if (activeRoomId.isNotBlank()) {
+                                                            prefs.edit().putString("theme_$activeRoomId", key).apply()
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(40.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Brush.linearGradient(listOf(p.outgoing, p.outgoingEnd)))
+                                                        .then(
+                                                            if (selectedTheme) Modifier.border(2.5.dp, colors.onSurface, CircleShape)
+                                                            else Modifier
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (selectedTheme) {
+                                                        Icon(
+                                                            Icons.Filled.Check,
+                                                            contentDescription = label,
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (selectedTheme) colors.primary else colors.onSurfaceVariant,
+                                                    fontWeight = if (selectedTheme) FontWeight.Bold else FontWeight.Normal
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

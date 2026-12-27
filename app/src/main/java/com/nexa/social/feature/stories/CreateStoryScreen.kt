@@ -189,67 +189,92 @@ fun CreateStoryScreen(
         modifier = Modifier.fillMaxSize().imePadding()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Compact, high-contrast header like the provided mockup.
+        // Modern studio header
         Row(
-            modifier = Modifier.fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            IconButton(onClick = ::requestExit, enabled = !busy) {
-                Icon(Icons.Filled.Close, contentDescription = "إغلاق إنشاء القصة",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(26.dp))
-            }
-            Text(
-                text = "إنشاء قصة",
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-            TextButton(
-                enabled = hasArtwork && !publishing && !savingDraft,
-                onClick = {
-                    savingDraft = true
-                    scope.launch {
-                        val ok = StoryDraftStore.save(
-                            context,
-                            StoryDraft(imageUri, caption, palette, filter, sticker, cropFill)
-                        )
-                        savingDraft = false
-                        snackbarHost?.showSnackbar(
-                            if (ok) "تم حفظ المسودة على جهازك" else "تعذر حفظ المسودة"
-                        )
-                    }
-                }
+            Surface(
+                onClick = ::requestExit,
+                enabled = !busy,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier.size(40.dp)
             ) {
-                Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(5.dp))
-                Text(if (savingDraft) "جارٍ الحفظ" else "حفظ مسودة", fontWeight = FontWeight.SemiBold)
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = "إغلاق إنشاء القصة",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "إنشاء قصة",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "تظهر لمدة 24 ساعة",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Surface(
+                onClick = {
+                    if (hasArtwork && !publishing && !savingDraft) {
+                        savingDraft = true
+                        scope.launch {
+                            val ok = StoryDraftStore.save(
+                                context,
+                                StoryDraft(imageUri, caption, palette, filter, sticker, cropFill)
+                            )
+                            savingDraft = false
+                            snackbarHost?.showSnackbar(
+                                if (ok) "تم حفظ المسودة على جهازك" else "تعذر حفظ المسودة"
+                            )
+                        }
+                    }
+                },
+                enabled = hasArtwork && !publishing && !savingDraft,
+                shape = RoundedCornerShape(50),
+                color = if (hasArtwork) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        Icons.Filled.Save,
+                        contentDescription = null,
+                        tint = if (hasArtwork) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        if (savingDraft) "حفظ…" else "مسودة",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (hasArtwork) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 
         Column(
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(13.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "صمّم لحظتك",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "قصة لمدة 24 ساعة",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
             val canvasHeight = ((maxWidth - 78.dp) * (16f / 9f)).coerceIn(180.dp, 445.dp)
             Row(
@@ -375,30 +400,65 @@ fun CreateStoryScreen(
                         minLines = 2,
                         maxLines = 4,
                         shape = RoundedCornerShape(16.dp),
-                        supportingText = { Text(caption.length.toString() + "/180") }
+                        supportingText = { Text("${caption.length}/180") }
                     )
-                }
-                if (activeTool == "sticker") {
-                    Text("اختر ملصقًا", fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface)
                     Row(
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf("✨", "💜", "🤍", "🌸", "☀️", "🎉").forEach { emoji ->
+                        listOf("صباح الخير ☀️", "مساء الورد 🌹", "الحمد لله 🤍", "فكرة جديدة 💡", "يوم جميل ✨").forEach { phrase ->
                             Surface(
-                                color = if (sticker == emoji) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(13.dp),
-                                modifier = Modifier.clickable(enabled = !busy) { sticker = if (sticker == emoji) null else emoji }
+                                onClick = { if (!busy) caption = phrase },
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                             ) {
-                                Text(emoji, fontSize = 23.sp,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp))
+                                Text(
+                                    phrase,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
                             }
                         }
                     }
-                    if (sticker != null) TextButton(onClick = { sticker = null }, enabled = !busy) {
-                        Text("إزالة الملصق", color = MaterialTheme.colorScheme.error)
+                }
+                if (activeTool == "sticker") {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "اختر ملصقاً",
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (sticker != null) {
+                            TextButton(onClick = { sticker = null }, enabled = !busy) {
+                                Text("إزالة", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("✨", "💜", "🤍", "🌸", "☀️", "🎉", "🔥", "❤️", "🌹", "😍", "🙏", "🌙").forEach { emoji ->
+                            val isSelected = sticker == emoji
+                            Surface(
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(14.dp),
+                                border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                                modifier = Modifier.clickable(enabled = !busy) {
+                                    sticker = if (isSelected) null else emoji
+                                }
+                            ) {
+                                Text(
+                                    emoji,
+                                    fontSize = 24.sp,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp)
+                                )
+                            }
+                        }
                     }
                 }
                 if (activeTool == "filter" && imageUri != null) {

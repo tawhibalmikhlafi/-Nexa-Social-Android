@@ -126,7 +126,7 @@ data class QuickAction(
     val onClick: () -> Unit = {}
 )
 
-@OptIn(ExperimentalMaterialApi::class)
+@OptIn(ExperimentalMaterialApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun MessagesScreen(
     onOpenConversation: (String) -> Unit,
@@ -224,23 +224,116 @@ fun MessagesScreen(
             )
             return@CompositionLocalProvider
         }
-        if(showNewChat) NewDirectChatDialog(accountId,onDismiss={showNewChat=false},onOpen={id->showNewChat=false;onOpenConversation(id)})
-        if(showComposeMenu)AlertDialog(onDismissRequest={showComposeMenu=false},title={Text("إنشاء جديد")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-            TextButton(onClick={showComposeMenu=false;showNewChat=true},modifier=Modifier.fillMaxWidth()){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){Icon(Icons.Outlined.Edit,null);Column{Text("محادثة فردية",fontWeight=FontWeight.Bold);Text("اختر شخصاً وابدأ المراسلة",style=MaterialTheme.typography.bodySmall)}}}
-            TextButton(onClick={showComposeMenu=false;selectedRoom=null;createRoomFirst=true;showChatRooms=true},modifier=Modifier.fillMaxWidth()){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){Icon(Icons.Filled.People,null);Column{Text("دردشة جماعية",fontWeight=FontWeight.Bold);Text("أنشئ مجموعة وادعُ الأعضاء",style=MaterialTheme.typography.bodySmall)}}}
-        }},confirmButton={TextButton(onClick={showComposeMenu=false}){Text("إلغاء")}})
+        if (showNewChat) NewDirectChatDialog(accountId, onDismiss = { showNewChat = false }, onOpen = { id -> showNewChat = false; onOpenConversation(id) })
+        if (showComposeMenu) {
+            androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showComposeMenu = false }) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 26.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("بدء محادثة جديدة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp))
+                    Surface(
+                        onClick = { showComposeMenu = false; showNewChat = true },
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                Modifier.size(46.dp).clip(CircleShape).background(nexaGradient(101L)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Outlined.Edit, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text("محادثة فردية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("اختر صديقاً وابدأ المراسلة المباشرة", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    Surface(
+                        onClick = { showComposeMenu = false; selectedRoom = null; createRoomFirst = true; showChatRooms = true },
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                Modifier.size(46.dp).clip(CircleShape).background(nexaGradient(202L)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.Groups, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text("دردشة جماعية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("أنشئ مجموعة وادعُ أعضاءك في مكان واحد", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (showConversationActions && actionConversationId != null) {
             val target = conversations.firstOrNull { it.id == actionConversationId }
             if (target != null) {
                 fun closeActions() { showConversationActions = false; actionConversationId = null }
-                AlertDialog(onDismissRequest = ::closeActions, title = { Text(target.participant.displayName) },
-                    text = { Column(Modifier.fillMaxWidth()) {
-                        TextButton(onClick = { viewModel.setPinned(target.id,!target.pinnedLocally); closeActions() }) { Text(if(target.pinnedLocally) "إلغاء التثبيت" else "تثبيت المحادثة") }
-                        TextButton(onClick = { viewModel.setMuted(target.id,!target.mutedLocally); closeActions() }) { Text(if(target.mutedLocally) "إلغاء الكتم" else "كتم المحادثة") }
-                        TextButton(onClick = { viewModel.markRead(target.id); closeActions() }) { Text("تحديد كمقروءة") }
-                        TextButton(onClick = { viewModel.archiveConversations(setOf(target.id), !target.archivedLocally) { ok -> bulkActionMessage = if(ok) "تم تحديث الأرشفة" else "تعذرت الأرشفة" }; closeActions() }) { Text(if(target.archivedLocally) "استعادة من الأرشيف" else "أرشفة") }
-                        TextButton(onClick = { selectedConversationIds=setOf(target.id);selectionMode=true;closeActions();showDeleteChoice=true }) { Text("حذف المحادثة",color=MaterialTheme.colorScheme.error) }
-                    } }, confirmButton = { TextButton(onClick=::closeActions){Text("إغلاق")} })
+                androidx.compose.material3.ModalBottomSheet(onDismissRequest = ::closeActions) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 26.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            com.nexa.social.ui.components.NexaAvatar(target.participant.displayName, target.participant.avatarUri, size = 46.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(target.participant.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("@${target.participant.username}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        HorizontalDivider(Modifier.padding(bottom = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        TextButton(onClick = { viewModel.setPinned(target.id, !target.pinnedLocally); closeActions() }, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(Icons.Filled.PushPin, null, tint = MaterialTheme.colorScheme.primary)
+                                Text(if (target.pinnedLocally) "إلغاء التثبيت" else "تثبيت المحادثة", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                        TextButton(onClick = { viewModel.setMuted(target.id, !target.mutedLocally); closeActions() }, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(Icons.AutoMirrored.Filled.VolumeOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(if (target.mutedLocally) "إلغاء الكتم" else "كتم المحادثة", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                        TextButton(onClick = { viewModel.markRead(target.id); closeActions() }, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(Icons.Filled.DoneAll, null, tint = MaterialTheme.colorScheme.primary)
+                                Text("تحديد كمقروءة", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                        TextButton(onClick = { viewModel.archiveConversations(setOf(target.id), !target.archivedLocally) { ok -> bulkActionMessage = if (ok) "تم تحديث الأرشفة" else "تعذرت الأرشفة" }; closeActions() }, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(Icons.Outlined.Star, null, tint = MaterialTheme.colorScheme.secondary)
+                                Text(if (target.archivedLocally) "استعادة من الأرشيف" else "أرشفة المحادثة", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                        TextButton(onClick = { selectedConversationIds = setOf(target.id); selectionMode = true; closeActions(); showDeleteChoice = true }, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(Icons.Filled.Close, null, tint = MaterialTheme.colorScheme.error)
+                                Text("حذف المحادثة", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
             }
         }
         if (showDeleteChoice) {
@@ -543,27 +636,59 @@ fun MessagesScreen(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
-                        TextButton(
-                            onClick = {
-                                selectionMode = true
-                                selectedConversationIds = emptySet()
-                                bulkActionMessage = null
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
-                        ) {
-                            Text("تحديد", fontSize = 12.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (unreadChatsCount > 0 && !showRestricted && !showArchived) {
+                                TextButton(
+                                    onClick = {
+                                        val unreadIds = conversations.filter { it.unreadCount > 0 }.map { it.id }.toSet()
+                                        if (unreadIds.isNotEmpty()) {
+                                            viewModel.markConversationsRead(unreadIds) { ok ->
+                                                bulkActionMessage = if (ok) "تم تحديد الكل كمقروءة" else "تعذر تحديث حالة القراءة"
+                                            }
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text("قراءة الكل", fontSize = 12.sp)
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    selectionMode = true
+                                    selectedConversationIds = emptySet()
+                                    bulkActionMessage = null
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            ) {
+                                Text("تحديد", fontSize = 12.sp)
+                            }
                         }
                     }
                 }
 
                 if (inbox.isEmpty()) {
                     item {
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(32.dp),
-                            contentAlignment = Alignment.Center
+                                .padding(horizontal = 32.dp, vertical = 48.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(70.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    if (search.isNotBlank()) Icons.Default.Search else Icons.Outlined.Edit,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
                             Text(
                                 text = when {
                                     search.isNotBlank() -> "لا توجد نتائج مطابقة"
@@ -573,9 +698,27 @@ fun MessagesScreen(
                                     pinnedOnly -> "لا توجد محادثات مثبتة"
                                     else -> "لا توجد رسائل حالياً"
                                 },
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 14.sp
+                                color = MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
                             )
+                            if (search.isBlank() && !showRestricted && !showArchived && !unreadOnly && !pinnedOnly) {
+                                Text(
+                                    text = "ابدأ محادثة فردية أو أنشئ دردشة جماعية مع أصدقائك.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    textAlign = TextAlign.Center
+                                )
+                                Button(
+                                    onClick = { showComposeMenu = true },
+                                    shape = RoundedCornerShape(50),
+                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+                                ) {
+                                    Icon(Icons.Outlined.Edit, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("بدء محادثة", fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
                 } else {

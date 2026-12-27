@@ -156,16 +156,47 @@ private fun ConversationTopBar(
     onBack: () -> Unit,
     onSearch: () -> Unit,
     onInfo: () -> Unit,
+    onExtras: (() -> Unit)? = null
 ) {
     NexaTopBar(
         title = peer.displayName,
         onBack = onBack,
-        titleContent = { Box(Modifier.clickable(onClick=onInfo)){ConversationHeader(peer, presenceViewModel)} },
+        titleContent = { Box(Modifier.clickable(onClick = onInfo)) { ConversationHeader(peer, presenceViewModel) } },
         actions = {
-            IconButton(onClick = onSearch, modifier = Modifier.size(44.dp)) {
-                Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.chat_search_title), modifier = Modifier.size(19.dp), tint=MaterialTheme.colorScheme.onSurface)
+            if (onExtras != null) {
+                Surface(
+                    onClick = onExtras,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.AutoAwesome, contentDescription = "الاستطلاعات والرسائل المؤقتة", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
             }
-            IconButton(onClick=onInfo){Icon(Icons.Filled.MoreVert,contentDescription="معلومات المحادثة")}
+            Surface(
+                onClick = onSearch,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.chat_search_title), modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+            Surface(
+                onClick = onInfo,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "معلومات المحادثة", modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurface)
+                }
+            }
         },
     )
 }
@@ -474,13 +505,19 @@ fun ConversationScreen(
     ) {
         val peer = conversation?.participant
         if (peer != null) {
-            ConversationTopBar(peer, presenceViewModel, onBack, onSearch = { searchOpen = true }, onInfo = { showInfo = true })
+            ConversationTopBar(
+                peer = peer,
+                presenceViewModel = presenceViewModel,
+                onBack = onBack,
+                onSearch = { searchOpen = true },
+                onInfo = { showInfo = true },
+                onExtras = if (isRemote) ({ showExtras = true }) else null
+            )
         } else {
             NexaTopBar(title = stringResource(R.string.chat_screen_title), onBack = onBack)
         }
 
         if(isBlocked) Text("هذا الحساب محظور. يمكنك إلغاء الحظر من معلومات المحادثة.", color=MaterialTheme.colorScheme.error, modifier=Modifier.padding(12.dp))
-        if(isRemote)TextButton(onClick={showExtras=true},modifier=Modifier.fillMaxWidth()){Text("الاستطلاعات والرسائل المؤقتة")}
         if(selectedIds.isNotEmpty()){Surface(color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){Text("المحدد: "+selectedIds.size,modifier=Modifier.weight(1f));TextButton(enabled=!selectBusy,onClick={clipboard.setText(AnnotatedString(messages.filter{it.id in selectedIds}.joinToString("\n"){it.text}));selectedIds=emptySet()}){Text("نسخ")};TextButton(enabled=!selectBusy,onClick={confirmSelectionDelete=true}){Text("حذف")};IconButton(enabled=!selectBusy,onClick={selectedIds=emptySet()}){Icon(Icons.Filled.Close,contentDescription="إلغاء التحديد")}}}}
         if(online&&(peerActivity=="typing"||peerActivity=="recording")){Text(if(peerActivity=="typing")conversation?.participant?.displayName.orEmpty()+" يكتب الآن…" else conversation?.participant?.displayName.orEmpty()+" يسجل رسالة صوتية…",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium,modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=4.dp))}
         pinnedMessage?.let{p -> Surface(color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()) { Row(Modifier.padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f).clickable{val index=messages.indexOfFirst{it.id==p.id};if(index>=0)scope.launch{listState.animateScrollToItem(index+messageOffset)}}){Text("📌 رسالة مثبتة على هذا الجهاز",color=androidx.compose.ui.graphics.Color(0xFF80ACFF),style=MaterialTheme.typography.labelSmall);Text(p.text.ifBlank{p.attachmentName?:"مرفق"},maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick={pinnedId=null}){Icon(Icons.Filled.Close,contentDescription="إلغاء التثبيت")}} } }
@@ -1044,7 +1081,13 @@ private fun MessageBubble(
             Column(
                 modifier = Modifier
                     .clip(shape)
-                    .background(bubbleColor)
+                    .then(
+                        if (mine) Modifier.background(
+                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                listOf(palette.outgoing, palette.outgoingEnd)
+                            )
+                        ) else Modifier.background(bubbleColor)
+                    )
                     .then(
                         if(checked) Modifier.border(2.dp,MaterialTheme.colorScheme.primary,shape) else if (isSearchMatch) {
                             Modifier.border(
