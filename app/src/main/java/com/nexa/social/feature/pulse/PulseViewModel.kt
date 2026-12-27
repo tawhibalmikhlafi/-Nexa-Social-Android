@@ -18,11 +18,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import java.util.Calendar
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 data class PulseTag(
     val name: String,
@@ -104,9 +106,26 @@ class PulseViewModel(
     val commentsState = _commentsState.asStateFlow()
     private val _friendsState = MutableStateFlow(FriendsState())
     val friendsState = _friendsState.asStateFlow()
+    private val _isOwner = MutableStateFlow(false)
+    val isOwner: StateFlow<Boolean> = _isOwner.asStateFlow()
+    private val _unreadNoticesCount = MutableStateFlow(0)
+    val unreadNoticesCount: StateFlow<Int> = _unreadNoticesCount.asStateFlow()
+    private val _activeTagFilter = MutableStateFlow<String?>(null)
+    val activeTagFilter: StateFlow<String?> = _activeTagFilter.asStateFlow()
     val availableWorlds: StateFlow<List<Community>> = communityRepository.observeCommunities()
         .map { worlds -> worlds.filter { it.privacy == WorldPrivacy.PUBLIC_LISTED } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun selectTagFilter(tag: String?) {
+        _activeTagFilter.update { current ->
+            val normalized = tag?.trim()?.removePrefix("#")?.lowercase()?.takeIf { it.isNotBlank() }
+            if (current == normalized) null else normalized
+        }
+    }
+
+    fun clearMessage() {
+        _dailyState.update { it.copy(message = null) }
+    }
 
     data class ArchiveState(
         val prompts: List<DailyPulsePrompt> = emptyList(),
@@ -158,7 +177,26 @@ class PulseViewModel(
 
     private var dailyGeneration = 0
     private var commentsGeneration = 0
-    init { refreshDaily() }
+    init {
+        refreshDaily()
+        refreshMeta()
+    }
+
+    fun refreshMeta() {
+        viewModelScope.launch {
+            val repo = dailyRepository ?: return@launch
+            _isOwner.value = runCatching {
+                repo.pulseModuleRpc("nexa_is_owner")?.asBoolean == true
+            }.getOrDefault(false)
+            val notices = repo.pulseModuleRows("notices").orEmpty()
+            _unreadNoticesCount.value = notices.count { row ->
+                runCatching {
+                    val v = row.get("read_at")
+                    v == null || v.isJsonNull || v.asString.isBlank()
+                }.getOrDefault(false)
+            }
+        }
+    }
 
     fun refreshDailyIfIdle() {
         val state = _dailyState.value
@@ -362,8 +400,14 @@ class PulseViewModel(
                     message = if (ok) null else "تعذر نشر التعليق. قد يكون التحدي انتهى أو انقطع الاتصال.")
             }
             if (ok) {
+                _dailyState.update { current ->
+                    current.copy(
+                        entries = current.entries.map {
+                            if (it.id == entryId) it.copy(commentCount = it.commentCount + 1) else it
+                        }
+                    )
+                }
                 loadComments(entryId)
-                refreshDaily()
             }
         }
     }
@@ -416,24 +460,45 @@ class PulseViewModel(
                     message = "تعذر حذف التعليق. تحقق من الاتصال."
                 )
             }
+            if (ok && activeEntryId != null) {
+                _dailyState.update { current ->
+                    current.copy(
+                        entries = current.entries.map {
+                            if (it.id == activeEntryId) it.copy(commentCount = (it.commentCount - 1).coerceAtLeast(0)) else it
+                        }
+                    )
+                }
+            }
         }
     }
 
     fun toggleReaction(entry: DailyPulseEntry) {
         if (entry.id in _dailyState.value.pendingEntryReactions) return
-        _dailyState.update { it.copy(pendingEntryReactions = it.pendingEntryReactions + entry.id) }
+        val wasLiked = entry.likedByMe
+        val delta = if (wasLiked) -1 else 1
+        // Optimistic update for snappy feedback; rolls back cleanly on failure.
+        _dailyState.update { current ->
+            current.copy(
+                pendingEntryReactions = current.pendingEntryReactions + entry.id,
+                entries = current.entries.map {
+                    if (it.id != entry.id) it else it.copy(
+                        likedByMe = !wasLiked,
+                        reactions = (it.reactions + delta).coerceAtLeast(0)
+                    )
+                }
+            )
+        }
         viewModelScope.launch {
-            val ok = dailyRepository?.setReaction(entry.id, !entry.likedByMe) == true
+            val ok = dailyRepository?.setReaction(entry.id, !wasLiked) == true
             _dailyState.update { current ->
-                if (!ok) current.copy(
+                if (ok) current.copy(pendingEntryReactions = current.pendingEntryReactions - entry.id)
+                else current.copy(
                     pendingEntryReactions = current.pendingEntryReactions - entry.id,
-                    message = "تعذر تسجيل الإعجاب."
-                ) else current.copy(
-                    pendingEntryReactions = current.pendingEntryReactions - entry.id,
+                    message = "تعذر تسجيل الإعجاب. تم التراجع.",
                     entries = current.entries.map {
                         if (it.id != entry.id) it else it.copy(
-                            likedByMe = !entry.likedByMe,
-                            reactions = (it.reactions + if (entry.likedByMe) -1 else 1).coerceAtLeast(0)
+                            likedByMe = wasLiked,
+                            reactions = (it.reactions - delta).coerceAtLeast(0)
                         )
                     }
                 )
@@ -456,6 +521,7 @@ class PulseViewModel(
 
     val snapshot: StateFlow<PulseSnapshot> = dailyState
         .map { state -> computePulseStats(state.entries) }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PulseSnapshot())
 
     /**
@@ -463,12 +529,10 @@ class PulseViewModel(
      * pulse_reactions. World activity uses world_id/world_name stored on those same entry rows.
      */
     private fun computePulseStats(entries: List<DailyPulseEntry>): PulseSnapshot {
-        val startOfDay = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+        val startOfDay = LocalDate.now(ZoneOffset.UTC)
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli()
 
         val tagScores = mutableMapOf<String, Pair<Int, Int>>()
         entries.forEach { entry ->

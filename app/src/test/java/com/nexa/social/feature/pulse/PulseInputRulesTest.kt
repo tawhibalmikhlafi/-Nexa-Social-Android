@@ -17,13 +17,24 @@ class PulseInputRulesTest {
         assertTrue(PulseInputRules.validEntry("", null, "content://video/1"))
     }
 
+    @Test fun acceptsAudioOnlyEntry() {
+        assertTrue(PulseInputRules.validEntry("", null, null, "file:///cache/pulse_1.m4a"))
+    }
+
     @Test fun rejectsImageAndVideoTogether() {
         assertFalse(PulseInputRules.validEntry("caption", "content://image/1", "content://video/1"))
+    }
+
+    @Test fun rejectsAudioCombinedWithImageOrVideo() {
+        assertFalse(PulseInputRules.validEntry("caption", "content://image/1", null, "file:///cache/a.m4a"))
+        assertFalse(PulseInputRules.validEntry("caption", null, "content://video/1", "file:///cache/a.m4a"))
+        assertFalse(PulseInputRules.validEntry("", "content://image/1", "content://video/1", "file:///cache/a.m4a"))
     }
 
     @Test fun enforcesEntryLimit() {
         assertTrue(PulseInputRules.validEntry("x".repeat(1000), null))
         assertFalse(PulseInputRules.validEntry("x".repeat(1001), null))
+        assertFalse(PulseInputRules.validEntry("x".repeat(1001), null, null, "file:///cache/a.m4a"))
     }
 
     @Test fun enforcesCommentBounds() {
