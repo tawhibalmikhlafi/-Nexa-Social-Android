@@ -30,7 +30,7 @@ android {
         applicationId "com.nexa.social"
         minSdk 26
         targetSdk 35
-        versionCode 1
+        versionCode((System.getenv("NEXA_VERSION_CODE") ?: "1").toInteger())
         versionName "1.0"
 
         buildConfigField "String", "SUPABASE_URL", "\"${escapedSupabaseUrl}\""

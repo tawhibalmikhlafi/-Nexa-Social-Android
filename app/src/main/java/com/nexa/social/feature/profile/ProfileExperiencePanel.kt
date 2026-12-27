@@ -34,6 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -491,23 +492,98 @@ fun ProfileExperiencePanel(
                 val topSkill = analytics.filter { it.get("event_type")?.takeUnless { it.isJsonNull }?.asString == "SKILL_CLICK" }
                     .mapNotNull { it.get("event_key")?.takeIf { value -> !value.isJsonNull }?.asString }
                     .groupingBy { it }.eachCount().maxByOrNull { it.value }
-                Text("👁️ مشاهدات الملف: $views")
-                Text("📅 مشاهدات آخر 7 أيام: $weeklyViews")
+                val delta = weeklyViews - previousWeeklyViews
+                val trendColor = when {
+                    delta > 0 -> androidx.compose.ui.graphics.Color(0xFF10B981)
+                    delta < 0 -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val trendText = when {
+                    delta > 0 -> "↗ +$delta عن الأسبوع السابق"
+                    delta < 0 -> "↘ $delta عن الأسبوع السابق"
+                    else -> "مساوية للأسبوع السابق"
+                }
+                Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                    color = trendColor.copy(alpha = 0.12f)
+                ) {
+                    Text(
+                        text = trendText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        color = trendColor,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                val kpis = listOf(
+                    Triple("👁️", views.toString(), "إجمالي المشاهدات"),
+                    Triple("📅", weeklyViews.toString(), "مشاهدات آخر 7 أيام"),
+                    Triple("⚡", weeklyInteractions.toString(), "تفاعلات آخر 7 أيام"),
+                    Triple("🎯", skills.toString(), "نقرات المهارات"),
+                    Triple("🔗", links.toString(), "نقرات الروابط"),
+                    Triple("📄", downloads.toString(), "تحميلات السيرة"),
+                    Triple("📱", qr.toString(), "مسحات QR"),
+                    Triple("💬", testimonials.size.toString(), "التوصيات المستلمة")
+                )
+                kpis.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { (emoji, value, label) ->
+                            Surface(
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(emoji, style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            value,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Text(
+                                        label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                topSkill?.let {
+                    Surface(
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    ) {
+                        Text(
+                            text = "⭐ أكثر مهارة اهتماماً: ${it.key} (${it.value} نقرة)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
                 Text(
-                    if (weeklyViews > previousWeeklyViews) "📈 ارتفعت المشاهدات ${weeklyViews - previousWeeklyViews} عن الأسبوع السابق"
-                    else if (weeklyViews < previousWeeklyViews) "📉 انخفضت المشاهدات ${previousWeeklyViews - weeklyViews} عن الأسبوع السابق"
-                    else "➖ المشاهدات مساوية للأسبوع السابق",
+                    "البيانات المعروضة هي الأحداث المسجلة منذ تفعيل التتبع.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Text("⚡ تفاعلات الملف آخر 7 أيام: $weeklyInteractions")
-                Text("🎯 نقرات المهارات: $skills")
-                topSkill?.let { Text("⭐ أكثر مهارة اهتماماً: ${it.key} (${it.value})") }
-                Text("🔗 نقرات الروابط: $links")
-                Text("📄 تحميلات السيرة: $downloads")
-                Text("📱 مسحات QR: $qr")
-                Text("💬 التوصيات المستلمة: ${testimonials.size}")
-                Text("البيانات المعروضة هي الأحداث المسجلة منذ تفعيل التتبع.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 

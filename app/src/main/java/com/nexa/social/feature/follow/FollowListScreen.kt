@@ -1,5 +1,6 @@
 package com.nexa.social.feature.follow
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,23 +9,42 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -33,11 +53,9 @@ import com.nexa.social.core.ui.LocalSnackbarHostState
 import com.nexa.social.domain.model.User
 import com.nexa.social.feature.presence.PresenceViewModel
 import com.nexa.social.ui.components.NexaEmptyState
-import com.nexa.social.ui.components.NexaTextButton
 import com.nexa.social.ui.components.NexaTopBar
 import com.nexa.social.ui.components.OnlineAvatar
 import com.nexa.social.ui.components.initialsOf
-import com.nexa.social.ui.theme.NexaSpacing
 
 val FollowListMode.titleRes: Int
     get() = when (this) {
@@ -108,8 +126,8 @@ fun FollowListScreen(
 }
 
 /**
- * Shared follow list body. Reused by the standalone follow screens and the friends screen so the
- * list, empty states and follow action are defined once.
+ * Shared follow list body with live search, count badge, subtle dividers, and pill action buttons.
+ * Reused by standalone follow screens and FriendsScreen so list behavior stays defined once.
  */
 @Composable
 fun FollowListContent(
@@ -132,11 +150,22 @@ fun FollowListContent(
 ) {
     val snackbarHost = LocalSnackbarHostState.current
     val errorMessage = stringResource(R.string.follow_action_failed)
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val colors = MaterialTheme.colorScheme
 
     LaunchedEffect(error) {
         if (error) {
             snackbarHost?.showSnackbar(errorMessage)
             onConsumeError()
+        }
+    }
+
+    val filtered = remember(users, searchQuery) {
+        if (searchQuery.isBlank()) users
+        else users.filter {
+            it.displayName.contains(searchQuery, ignoreCase = true) ||
+                it.username.contains(searchQuery, ignoreCase = true) ||
+                it.city.orEmpty().contains(searchQuery, ignoreCase = true)
         }
     }
 
@@ -147,26 +176,74 @@ fun FollowListContent(
             body = emptyBody
         )
     } else {
-        LazyColumn(
-            modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                horizontal = NexaSpacing.lg,
-                vertical = NexaSpacing.md
-            ),
-            verticalArrangement = Arrangement.spacedBy(NexaSpacing.sm)
-        ) {
-            items(users, key = { it.id }) { user ->
-                FollowRow(
-                    user = user,
-                    isSelf = currentUserId == null || user.id == currentUserId,
-                    isFollowing = overrides[user.id] ?: (user.id in followingIds),
-                    busy = user.id in pending,
-                    isFollowRequestPending = user.id in requestPending,
-                    onOpen = { onOpenProfile(user.id) },
-                    onToggle = { follow -> onToggleFollowing(user.id, follow) },
-                    onRemoveFollower = onRemoveFollower?.let { remove -> { remove(user.id) } },
-                    presenceViewModel = presenceViewModel
+        Column(modifier = modifier.fillMaxSize()) {
+            // Instant Search Bar + Count Header
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(50),
+                    singleLine = true,
+                    placeholder = { Text("ابحث بالاسم أو اسم المستخدم…", style = MaterialTheme.typography.bodySmall) },
+                    leadingIcon = { Icon(Icons.Filled.Search, null, modifier = Modifier.size(19.dp)) },
+                    trailingIcon = {
+                        if (searchQuery.isNotBlank()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = "مسح البحث", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedContainerColor = colors.surfaceVariant.copy(alpha = 0.55f),
+                        focusedContainerColor = colors.surfaceVariant.copy(alpha = 0.72f),
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedBorderColor = colors.primary.copy(alpha = 0.45f)
+                    )
                 )
+                Text(
+                    text = if (searchQuery.isBlank()) "العدد: ${users.size}" else "النتائج: ${filtered.size} من ${users.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+
+            if (filtered.isEmpty()) {
+                NexaEmptyState(
+                    icon = Icons.Filled.Search,
+                    title = "لا توجد نتائج مطابقة",
+                    body = "جرّب البحث باسم آخر."
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 24.dp)
+                ) {
+                    items(filtered, key = { it.id }) { user ->
+                        FollowRow(
+                            user = user,
+                            isSelf = currentUserId == null || user.id == currentUserId,
+                            isFollowing = overrides[user.id] ?: (user.id in followingIds),
+                            busy = user.id in pending,
+                            isFollowRequestPending = user.id in requestPending,
+                            onOpen = { onOpenProfile(user.id) },
+                            onToggle = { follow -> onToggleFollowing(user.id, follow) },
+                            onRemoveFollower = onRemoveFollower?.let { remove -> { remove(user.id) } },
+                            presenceViewModel = presenceViewModel
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 78.dp, end = 16.dp),
+                            color = colors.outlineVariant.copy(alpha = 0.30f)
+                        )
+                    }
+                }
             }
         }
     }
@@ -184,49 +261,114 @@ private fun FollowRow(
     onRemoveFollower: (() -> Unit)?,
     presenceViewModel: PresenceViewModel
 ) {
+    val colors = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onOpen)
-            .padding(vertical = NexaSpacing.sm),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         OnlineAvatar(
             userId = user.id,
             imageUrl = user.avatarUri,
-            size = 48.dp,
+            size = 50.dp,
             showPresence = !isSelf,
             fallbackInitials = initialsOf(user.displayName),
             presenceViewModel = presenceViewModel
         )
-        Spacer(Modifier.width(NexaSpacing.md))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = user.displayName, style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "@${user.username}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = user.displayName,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+            Text(
+                text = "@${user.username}" + (user.city?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (user.bio.isNotBlank()) {
+                Text(
+                    text = user.bio,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
+        Spacer(Modifier.width(8.dp))
         if (!isSelf) {
-            if (busy) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            } else if (onRemoveFollower != null) {
-                NexaTextButton(
-                    text = stringResource(R.string.action_remove_follower),
-                    onClick = onRemoveFollower
-                )
-            } else {
-                NexaTextButton(
-                    text = stringResource(
-                        when {
-                            isFollowRequestPending -> R.string.action_follow_requested
-                            isFollowing -> R.string.action_unfollow
-                            else -> R.string.action_follow
-                        }
-                    ),
-                    onClick = { onToggle(!isFollowing && !isFollowRequestPending) }
-                )
+            when {
+                busy -> CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                onRemoveFollower != null -> {
+                    OutlinedButton(
+                        onClick = onRemoveFollower,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, colors.error.copy(alpha = 0.45f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_remove_follower),
+                            color = colors.error,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+                isFollowRequestPending -> {
+                    OutlinedButton(
+                        onClick = { onToggle(false) },
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_follow_requested),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+                isFollowing -> {
+                    FilledTonalButton(
+                        onClick = { onToggle(false) },
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_unfollow),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = { onToggle(true) },
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_follow),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
     }

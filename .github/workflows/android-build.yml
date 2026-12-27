@@ -89,9 +89,23 @@ jobs:
           JAVA_TOOL_OPTIONS: -Xmx3g -Dfile.encoding=UTF-8
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
+      - name: Restore persistent debug keystore
+        env:
+          NEXA_DEBUG_KEYSTORE_B64: ${{ secrets.NEXA_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$NEXA_DEBUG_KEYSTORE_B64" ]; then
+            mkdir -p "$HOME/.android"
+            printf '%s' "$NEXA_DEBUG_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            chmod 600 "$HOME/.android/debug.keystore"
+            echo "Restored persistent debug keystore for consistent APK updates."
+          else
+            echo "NEXA_DEBUG_KEYSTORE_B64 not set; using runner default debug keystore."
+          fi
+
       - name: Build debug APK
         env:
           JAVA_TOOL_OPTIONS: -Xmx3g -Dfile.encoding=UTF-8
+          NEXA_VERSION_CODE: ${{ github.run_number }}
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       # Publish the verified debug APK before emulator tests; UI failures remain visible.

@@ -1,13 +1,22 @@
 package com.nexa.social.feature.profile
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,11 +24,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nexa.social.R
@@ -32,11 +44,9 @@ import com.nexa.social.feature.follow.titleRes
 import com.nexa.social.feature.presence.PresenceViewModel
 import com.nexa.social.ui.components.NexaEmptyState
 import com.nexa.social.ui.components.NexaTopBar
-import com.nexa.social.ui.theme.NexaSpacing
 
 /**
- * Friends hub opened from the profile tab. Reuses the existing follow list (content + view model)
- * for active accounts, following, followers and suggestions, so nothing is duplicated.
+ * Friends hub opened from the profile screen with cohesive icon tabs and searchable pill-button lists.
  */
 @Composable
 fun FriendsScreen(
@@ -50,80 +60,55 @@ fun FriendsScreen(
         key = "friends_suggestions"
     )
     val currentUserId by suggestionsViewModel.currentUserId.collectAsStateWithLifecycle()
+    val colors = MaterialTheme.colorScheme
 
     Column(modifier = Modifier.fillMaxSize()) {
         NexaTopBar(title = stringResource(R.string.friends_title), onBack = onBack)
 
-        ScrollableTabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.primary,
-            edgePadding = NexaSpacing.lg
-        ) {
-            FriendsTab(
-                selected = selectedTab == 0,
-                label = stringResource(FollowListMode.ACTIVE.titleRes),
-                onClick = { selectedTab = 0 }
-            )
-            FriendsTab(
-                selected = selectedTab == 1,
-                label = stringResource(FollowListMode.FOLLOWING.titleRes),
-                onClick = { selectedTab = 1 }
-            )
-            FriendsTab(
-                selected = selectedTab == 2,
-                label = stringResource(FollowListMode.FOLLOWERS.titleRes),
-                onClick = { selectedTab = 2 }
-            )
-            FriendsTab(
-                selected = selectedTab == 3,
-                label = stringResource(FollowListMode.SUGGESTIONS.titleRes),
-                onClick = { selectedTab = 3 }
-            )
+        Surface(color = colors.surface) {
+            Column {
+                ScrollableTabRow(
+                    selectedTabIndex = selectedTab,
+                    containerColor = Color.Transparent,
+                    contentColor = colors.primary,
+                    edgePadding = 12.dp,
+                    divider = {}
+                ) {
+                    FriendsTab(selectedTab == 0, stringResource(FollowListMode.ACTIVE.titleRes), Icons.Filled.Wifi) { selectedTab = 0 }
+                    FriendsTab(selectedTab == 1, stringResource(FollowListMode.FOLLOWING.titleRes), Icons.Filled.People) { selectedTab = 1 }
+                    FriendsTab(selectedTab == 2, stringResource(FollowListMode.FOLLOWERS.titleRes), Icons.Filled.Group) { selectedTab = 2 }
+                    FriendsTab(selectedTab == 3, stringResource(FollowListMode.SUGGESTIONS.titleRes), Icons.Filled.PersonAdd) { selectedTab = 3 }
+                }
+                HorizontalDivider(thickness = 0.7.dp, color = colors.outlineVariant.copy(alpha = 0.45f))
+            }
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
             when (selectedTab) {
-                0 -> FollowTab(
-                    userId = currentUserId,
-                    mode = FollowListMode.ACTIVE,
-                    onOpenProfile = onOpenProfile,
-                    presenceViewModel = presenceViewModel
-                )
-                1 -> FollowTab(
-                    userId = currentUserId,
-                    mode = FollowListMode.FOLLOWING,
-                    onOpenProfile = onOpenProfile,
-                    presenceViewModel = presenceViewModel
-                )
-                2 -> FollowTab(
-                    userId = currentUserId,
-                    mode = FollowListMode.FOLLOWERS,
-                    onOpenProfile = onOpenProfile,
-                    presenceViewModel = presenceViewModel
-                )
-                else -> SuggestionsTab(
-                    viewModel = suggestionsViewModel,
-                    onOpenProfile = onOpenProfile,
-                    presenceViewModel = presenceViewModel
-                )
+                0 -> FollowTab(currentUserId, FollowListMode.ACTIVE, onOpenProfile, presenceViewModel)
+                1 -> FollowTab(currentUserId, FollowListMode.FOLLOWING, onOpenProfile, presenceViewModel)
+                2 -> FollowTab(currentUserId, FollowListMode.FOLLOWERS, onOpenProfile, presenceViewModel)
+                else -> SuggestionsTab(suggestionsViewModel, onOpenProfile, presenceViewModel)
             }
         }
     }
 }
 
 @Composable
-private fun FriendsTab(selected: Boolean, label: String, onClick: () -> Unit) {
+private fun FriendsTab(selected: Boolean, label: String, icon: ImageVector, onClick: () -> Unit) {
     Tab(
         selected = selected,
         onClick = onClick,
         text = {
-            Text(
-                text = label,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(
+                    text = label,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     )
 }
@@ -138,11 +123,7 @@ private fun FollowTab(
     val emptyTitle = stringResource(mode.emptyTitleRes)
     val emptyBody = stringResource(mode.emptyBodyRes)
     if (userId == null) {
-        NexaEmptyState(
-            icon = Icons.Filled.People,
-            title = emptyTitle,
-            body = emptyBody
-        )
+        NexaEmptyState(icon = Icons.Filled.People, title = emptyTitle, body = emptyBody)
         return
     }
 
@@ -215,4 +196,3 @@ private fun SuggestionsTab(
         onConsumeError = viewModel::consumeError
     )
 }
-
